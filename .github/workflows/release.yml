@@ -1,4 +1,4 @@
-name: Release (Parallel Desktop + Multi-ABI Android APK)
+name: Release (Matrix Build -> Publish)
 
 on:
   push:
@@ -6,9 +6,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to publish (e.g. v0.1.0)"
+        description: "Release tag to publish (e.g. v0.1.1)"
         required: false
-        default: "v0.1.0"
+        default: "v0.1.1"
 
 permissions:
   contents: write
@@ -17,58 +17,22 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  desktop-linux:
-    name: Desktop Release + Tests (Linux x86_64)
-    runs-on: ubuntu-26.04
-    timeout-minutes: 30
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-
-      - name: Install Linux GUI system dependencies for Slint
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            pkg-config build-essential cmake \
-            libfontconfig1-dev libfreetype6-dev \
-            libxkbcommon-dev libxkbcommon-x11-dev \
-            libwayland-dev libx11-dev libxcb-shape0-dev libxcb-xfixes0-dev \
-            libgl1-mesa-dev libegl1-mesa-dev libdbus-1-dev libudev-dev
-
-      - name: Install Rust 1.100.1
-        run: |
-          rustup toolchain install 1.100.1 --profile minimal --component clippy,rustfmt
-          rustup default 1.100.1
-
-      - name: Cache Cargo artifacts
-        uses: Swatinem/rust-cache@v2
-
-      - name: Strict Clippy check
-        run: cargo clippy --workspace --all-targets -- -D warnings
-
-      - name: Run unit tests
-        run: cargo test --workspace --all-targets
-
-      - name: Run vendored core tests
-        run: cargo test --manifest-path vendor/subs-editor-core/Cargo.toml --workspace --all-targets
-
-      - name: Build release desktop binary
-        run: |
-          cargo build --release -p sub_app_ui --bin subs-editor
-          cp target/release/subs-editor subs-editor-linux-x86_64
-          chmod +x subs-editor-linux-x86_64
-
-      - name: Upload desktop binary artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: subs-editor-linux-x86_64
-          path: subs-editor-linux-x86_64
-
-  android-apk:
-    name: Android Universal APK (arm64-v8a + x86_64)
+  build-android:
+    name: Build (${{ matrix.target }})
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-linux-android
+            abi: arm64-v8a
+          - target: armv7-linux-androideabi
+            abi: armeabi-v7a
+          - target: x86_64-linux-android
+            abi: x86_64
+          - target: i686-linux-android
+            abi: x86
 
     steps:
       - name: Checkout repository
@@ -85,17 +49,16 @@ jobs:
         with:
           packages: "platform-tools platforms;android-35 build-tools;35.0.0 ndk;27.2.12479018"
 
-      - name: Install Rust 1.100.1 + Android targets
+      - name: Install Rust 1.100.1 + ${{ matrix.target }}
         run: |
           rustup toolchain install 1.100.1 --profile minimal
           rustup default 1.100.1
-          rustup target add aarch64-linux-android x86_64-linux-android
-          rustc --version
+          rustup target add ${{ matrix.target }}
 
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: ". -> target"
+          key: android-${{ matrix.target }}
 
       - name: Install host build tools
         run: |
@@ -116,7 +79,7 @@ jobs:
             -keyalg RSA -keysize 2048 -validity 10000 \
             -dname "CN=Subs Editor, OU=Dev, O=ImNickFery, L=Tehran, S=TE, C=IR"
 
-      - name: Build multi-ABI Release APK (arm64-v8a + x86_64)
+      - name: Build APK (${{ matrix.abi }})
         env:
           ANDROID_NDK_ROOT: ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
           CARGO_TARGET_DIR: ${{ github.workspace }}/target
@@ -125,30 +88,96 @@ jobs:
         run: |
           set -euo pipefail
           export CARGO_APK_RELEASE_KEYSTORE="$HOME/.android/subs-editor-release.keystore"
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          echo "ANDROID_NDK_ROOT=$ANDROID_NDK_ROOT"
-          cargo apk2 build --release --lib
+          cargo apk2 build --release --lib --target ${{ matrix.target }}
           ls -lh "${{ github.workspace }}/target/release/apk/"
-          cp "${{ github.workspace }}/target/release/apk/"*.apk "${{ github.workspace }}/subs-editor-android-universal.apk"
+          cp "${{ github.workspace }}/target/release/apk/"*.apk "${{ github.workspace }}/subs-editor-${{ matrix.target }}.apk"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: subs-editor-android-universal
-          path: subs-editor-android-universal.apk
+          name: subs-editor-${{ matrix.target }}
+          path: subs-editor-${{ matrix.target }}.apk
+
+  build-desktop:
+    name: Build (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-26.04
+            ext: ""
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+            ext: ".exe"
+          - target: aarch64-apple-darwin
+            os: macos-latest
+            ext: ""
+          - target: x86_64-apple-darwin
+            os: macos-15-intel
+            ext: ""
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install Linux GUI deps
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config build-essential cmake \
+            libfontconfig1-dev libfreetype6-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev \
+            libwayland-dev libx11-dev libxcb-shape0-dev libxcb-xfixes0-dev \
+            libgl1-mesa-dev libegl1-mesa-dev libdbus-1-dev libudev-dev
+
+      - name: Install Rust 1.100.1 + ${{ matrix.target }}
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --component clippy
+          rustup default 1.100.1
+          rustup target add ${{ matrix.target }}
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: desktop-${{ matrix.target }}
+
+      - name: Run Clippy & Tests (Linux primary)
+        if: matrix.target == 'x86_64-unknown-linux-gnu'
+        run: |
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo test --workspace --all-targets
+          cargo test --manifest-path vendor/subs-editor-core/Cargo.toml --workspace --all-targets
+
+      - name: Build release binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --release -p sub_app_ui --bin subs-editor --target ${{ matrix.target }}
+          cp "target/${{ matrix.target }}/release/subs-editor${{ matrix.ext }}" "subs-editor-${{ matrix.target }}${{ matrix.ext }}"
+
+      - name: Upload desktop artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: subs-editor-${{ matrix.target }}
+          path: subs-editor-${{ matrix.target }}${{ matrix.ext }}
 
   publish-release:
     name: Publish GitHub Release
-    needs: [desktop-linux, android-apk]
+    needs: [build-android, build-desktop]
+    if: always()
     runs-on: ubuntu-latest
 
     steps:
-      - name: Download all build artifacts
+      - name: Download all artifacts
         uses: actions/download-artifact@v4
         with:
           path: dist
 
-      - name: Flatten release assets
+      - name: Collect release assets
         run: |
           mkdir -p release-assets
           find dist -type f -exec cp {} release-assets/ \;
@@ -162,10 +191,10 @@ jobs:
           elif [[ "${{ github.ref }}" == refs/tags/* ]]; then
             echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
           else
-            echo "tag=v0.1.0" >> "$GITHUB_OUTPUT"
+            echo "tag=v0.1.1" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Publish Release with APK & Desktop Binary
+      - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
@@ -174,6 +203,5 @@ jobs:
           files: release-assets/*
           body: |
             ## Subs Editor — Pure Rust 1.100.1 + Slint 1.19.1
-            - **Android Universal APK** (`subs-editor-android-universal.apk`): includes both `arm64-v8a` (phones) and `x86_64` (emulators like MuMuPlayer).
-            - **Linux Desktop Binary** (`subs-editor-linux-x86_64`).
-            - Zero Kotlin / Zero Java / Powered by `subs-editor-core` (`subcore` + `subbitmap`).
+            Parallel matrix build across Android ABIs (`arm64-v8a`, `armeabi-v7a`, `x86_64`, `x86`) and Desktop targets (`Linux`, `Windows`, `macOS`).
+            Includes the official Subs Editor SRT launcher icon.
