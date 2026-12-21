@@ -19,7 +19,7 @@ env:
 
 jobs:
   fetch-ffmpeg:
-    name: Fetch FFmpeg ${{ env.FFMPEG_VERSION }} (Once)
+    name: Fetch FFmpeg 9.1 (Once)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -412,10 +412,21 @@ jobs:
         with:
           path: dist
 
+      - name: Determine release tag
+        id: meta
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" && -n "${{ inputs.tag }}" ]]; then
+            echo "tag=${{ inputs.tag }}" >> "$GITHUB_OUTPUT"
+          elif [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=v0.1.7" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Collect release assets & generate update.json
         run: |
           mkdir -p release-assets
-          find dist -type f -exec cp {} release-assets/ \;
+          find dist -type f ! -name '*.tar.xz' -exec cp {} release-assets/ \;
           TAG="${{ steps.meta.outputs.tag }}"
           VER="${TAG#v}"
           IFS='.' read -r MAJ MIN PAT _ <<< "${VER%%-*}"
@@ -428,23 +439,12 @@ jobs:
             "version": "${VER}",
             "version_code": ${CODE},
             "name": "Subs Editor ${TAG}",
-            "notes": "Auto-update, per-language fonts (Vazirmatn default), and independent RTL/LTR BiDi engine.",
+            "notes": "Bundled FFmpeg 9.1 minimal, auto-update, per-language fonts (Vazirmatn default), independent RTL/LTR BiDi, import/export.",
             "apk_arm64_url": "${BASE}/subs-editor-aarch64-linux-android.apk",
             "apk_x86_64_url": "${BASE}/subs-editor-x86_64-linux-android.apk"
           }
           EOF
           ls -lh release-assets/
-
-      - name: Determine release tag
-        id: meta
-        run: |
-          if [[ "${{ github.event_name }}" == "workflow_dispatch" && -n "${{ inputs.tag }}" ]]; then
-            echo "tag=${{ inputs.tag }}" >> "$GITHUB_OUTPUT"
-          elif [[ "${{ github.ref }}" == refs/tags/* ]]; then
-            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
-          else
-            echo "tag=v0.1.7" >> "$GITHUB_OUTPUT"
-          fi
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
