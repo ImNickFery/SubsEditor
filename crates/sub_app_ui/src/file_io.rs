@@ -159,14 +159,14 @@ pub fn list_directory(dir: &Path, purpose: BrowsePurpose) -> Result<Vec<DirEntry
 
 /// Imports any subtitle file with automatic format + encoding detection via `subcore`.
 pub fn import_subtitle_file(path: &Path) -> Result<ParseReport, String> {
-    let reg = FormatRegistry::with_defaults();
+    let reg = FormatRegistry::with_builtins();
     reg.parse_file(path, &ParseOptions::default())
         .map_err(|e| format!("Subtitle import failed: {e}"))
 }
 
 /// Imports embedded SRT bytes extracted by FFmpeg.
 pub fn import_subtitle_bytes(bytes: &[u8]) -> Result<ParseReport, String> {
-    let reg = FormatRegistry::with_defaults();
+    let reg = FormatRegistry::with_builtins();
     reg.parse_bytes(
         bytes,
         &ParseOptions {
@@ -241,7 +241,7 @@ pub fn export_subtitle_file(
 
     fs::create_dir_all(folder).map_err(|e| format!("Cannot create folder: {e}"))?;
     let dest = folder.join(clean_name);
-    let reg = FormatRegistry::with_defaults();
+    let reg = FormatRegistry::with_builtins();
     let opts = SaveOptions {
         encoding,
         line_ending: "\n",

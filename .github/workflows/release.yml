@@ -38,7 +38,8 @@ jobs:
           curl -fsSL --retry 3 "https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSION}.tar.xz" \
             -o "ffmpeg-src/ffmpeg-${FFMPEG_VERSION}.tar.xz"
           ls -lh "ffmpeg-src/ffmpeg-${FFMPEG_VERSION}.tar.xz"
-          tar -tf "ffmpeg-src/ffmpeg-${FFMPEG_VERSION}.tar.xz" | head -n 5
+          tar -tf "ffmpeg-src/ffmpeg-${FFMPEG_VERSION}.tar.xz" > /dev/null
+          echo "Verified ffmpeg-${FFMPEG_VERSION}.tar.xz archive integrity."
 
       - name: Share FFmpeg tarball with all matrix builds
         uses: actions/upload-artifact@v4
