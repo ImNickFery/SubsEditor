@@ -58,3 +58,10 @@ export struct ProjectItemData {
     dirty: bool,
     updated: string,
 }
+
+export struct QcIssueItemData {
+    cue-id: int,
+    cue-number: int,
+    severity: int, // 1=info, 2=warn, 3=err
+    message: string,
+}

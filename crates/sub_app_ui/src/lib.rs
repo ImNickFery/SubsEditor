@@ -191,20 +191,32 @@ fn render_waveform_image(state: &UiState, width: u32, height: u32) -> Image {
         }
     }
 
-    // 5. Dynamic asymmetric 48/20dp overlapping cue blocks
+    // 5. Dynamic asymmetric 48/20dp overlapping cue blocks (draw inactive first, active on top)
     let qc = state.ctrl.run_qc();
-    let lanes = compute_asymmetric_lanes(&state.ctrl.subtitle, state.active_cue_id, &qc);
+    let mut lanes = compute_asymmetric_lanes(&state.ctrl.subtitle, state.active_cue_id, &qc);
+    lanes.sort_by_key(|b| b.cue_id == state.active_cue_id);
     let lane_top = vad_top + 12;
+    let lane_avail = (height as i32 - lane_top - 4).max(20);
     for blk in lanes {
         let x1 = ms_to_x(blk.start_us / 1000).max(0);
         let x2 = ms_to_x(blk.end_us / 1000).min(width as i32 - 1);
         if x2 <= x1 {
             continue;
         }
-        let bh = (blk.height_dp as i32).min((height as i32 - lane_top - 4).max(16));
-        let y1 = if blk.lane == 0 { lane_top } else { (height as i32 - bh - 2).max(lane_top) };
-        let y2 = (y1 + bh).min(height as i32 - 1);
         let is_sel = blk.cue_id == state.active_cue_id;
+        let bh = if is_sel {
+            (blk.height_dp as i32).min(lane_avail)
+        } else {
+            (blk.height_dp as i32).min((lane_avail / 2 - 2).max(16))
+        };
+        let y1 = if is_sel {
+            lane_top + (blk.lane as i32 * 4).min((lane_avail - bh).max(0))
+        } else if blk.lane == 0 {
+            lane_top
+        } else {
+            (lane_top + (blk.lane as i32 * (bh + 3))).min(height as i32 - bh - 2).max(lane_top)
+        };
+        let y2 = (y1 + bh).min(height as i32 - 1);
         let (br, bg, bb) = if is_sel {
             (237, 237, 237)
         } else if blk.severity == QcSeverity::Error {
@@ -262,7 +274,7 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
                 start_tc: SharedString::from(fmt_tc(cue.start.as_millis_rounded())),
                 end_tc: SharedString::from(fmt_tc(cue.end.as_millis_rounded())),
                 cps_text: SharedString::from(format!("{:.1}", tel.cps)),
-                text: SharedString::from(cue.text.replace('\n', " ↵ ")),
+                text: SharedString::from(cue.text.replace('\n', " / ")),
                 ref_text: SharedString::from(""),
                 severity: sev,
                 selected: cue.id == state.active_cue_id,
@@ -272,6 +284,20 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
         .collect();
 
     ui.set_cues(ModelRc::new(VecModel::from(rows)));
+    let qc_items: Vec<QcIssueItemData> = qc
+        .issues
+        .iter()
+        .filter_map(|iss| {
+            let cue = state.ctrl.subtitle.cues.get(iss.cue_number.saturating_sub(1))?;
+            Some(QcIssueItemData {
+                cue_id: cue.id as i32,
+                cue_number: iss.cue_number as i32,
+                severity: severity_to_int(iss.severity),
+                message: SharedString::from(iss.message.as_str()),
+            })
+        })
+        .collect();
+    ui.set_qc_issues(ModelRc::new(VecModel::from(qc_items)));
     ui.set_issue_count((qc.error_count + qc.warning_count) as i32);
     ui.set_can_undo(state.ctrl.history.can_undo());
     ui.set_can_redo(state.ctrl.history.can_redo());
@@ -451,11 +477,32 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
     });
     wire0!(on_next_qc, |s: &mut UiState| {
         let qc = s.ctrl.run_qc();
-        if let Some(first) = qc.issues.first()
-            && let Some(cue) = s.ctrl.subtitle.cues.get(first.cue_number.saturating_sub(1))
-        {
+        if qc.issues.is_empty() {
+            return;
+        }
+        let cur_idx = s
+            .ctrl
+            .subtitle
+            .cues
+            .iter()
+            .position(|c| c.id == s.active_cue_id)
+            .map(|i| i + 1)
+            .unwrap_or(0);
+        let picked = qc
+            .issues
+            .iter()
+            .find(|iss| iss.cue_number > cur_idx)
+            .unwrap_or(&qc.issues[0]);
+        if let Some(cue) = s.ctrl.subtitle.cues.get(picked.cue_number.saturating_sub(1)) {
             s.active_cue_id = cue.id;
             s.playhead_ms = cue.start.as_millis_rounded();
+            s.center_ms = s.playhead_ms;
+        }
+    });
+    wire!(on_jump_to_cue, |s: &mut UiState, id: i32| {
+        s.active_cue_id = id as u64;
+        if let Some(c) = s.ctrl.subtitle.cues.iter().find(|c| c.id == s.active_cue_id) {
+            s.playhead_ms = c.start.as_millis_rounded();
             s.center_ms = s.playhead_ms;
         }
     });

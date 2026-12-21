@@ -12,37 +12,45 @@ export component ProjectHubScreen inherits Rectangle {
     background: Tokens.bg-base;
 
     VerticalLayout {
-        // TopBar (48px)
+        // TopBar (48px touch-safe)
         Rectangle {
             height: 48px;
             background: Tokens.bg-deep;
             HorizontalLayout {
                 padding-left: 16px;
-                padding-right: 8px;
+                padding-right: 4px;
                 spacing: 8px;
 
                 Text {
                     text: root.is-persian ? "ویرایشگر زیرنویس" : "Subs Editor";
                     color: Tokens.text-primary;
-                    font-size: 15px;
+                    font-size: 16px;
                     font-weight: 500;
                     vertical-alignment: center;
                     horizontal-stretch: 1;
+                    horizontal-alignment: root.is-persian ? right : left;
                 }
 
                 Rectangle {
-                    min-width: 48px;
-                    height: 40px;
-                    border-radius: Tokens.radius-md;
-                    background: Tokens.bg-raised;
-                    border-width: 1px;
-                    border-color: Tokens.border-hairline;
-                    Text {
-                        text: root.is-persian ? "EN" : "FA";
-                        color: Tokens.text-primary;
-                        font-size: 12px;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
+                    width: 48px;
+                    height: 48px;
+                    Rectangle {
+                        x: 4px;
+                        y: 8px;
+                        width: 40px;
+                        height: 32px;
+                        border-radius: Tokens.radius-md;
+                        background: Tokens.bg-raised;
+                        border-width: 1px;
+                        border-color: Tokens.border-hairline;
+                        Text {
+                            text: root.is-persian ? "EN" : "FA";
+                            color: Tokens.text-primary;
+                            font-size: 12px;
+                            font-weight: 500;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
                     }
                     TouchArea { clicked => { root.toggle-language(); } }
                 }
@@ -56,10 +64,14 @@ export component ProjectHubScreen inherits Rectangle {
             content-width: self.width;
 
             VerticalLayout {
-                padding: 16px;
+                alignment: start;
+                padding-top: 16px;
+                padding-bottom: 24px;
+                padding-left: root.is-wide ? Math.max(16px, (root.width - 640px) / 2) : 16px;
+                padding-right: root.is-wide ? Math.max(16px, (root.width - 640px) / 2) : 16px;
                 spacing: 16px;
 
-                // Continue Last Project Card
+                // Continue Last Project Card (tight content-hugging layout)
                 Rectangle {
                     border-radius: Tokens.radius-lg;
                     background: Tokens.bg-card;
@@ -67,6 +79,7 @@ export component ProjectHubScreen inherits Rectangle {
                     border-color: Tokens.border-hairline;
 
                     VerticalLayout {
+                        alignment: start;
                         padding: 16px;
                         spacing: 10px;
 
@@ -76,6 +89,7 @@ export component ProjectHubScreen inherits Rectangle {
                                 font-size: 12px;
                                 color: Tokens.text-muted;
                                 horizontal-stretch: 1;
+                                horizontal-alignment: root.is-persian ? right : left;
                             }
                             Text {
                                 text: "64%";
@@ -89,12 +103,14 @@ export component ProjectHubScreen inherits Rectangle {
                             font-size: 16px;
                             font-weight: 500;
                             color: Tokens.text-primary;
+                            overflow: elide;
                         }
 
                         Text {
                             text: "PlanetEarth.S03E02.1080p.mkv · SRT · Win-1256";
                             font-size: 12px;
                             color: Tokens.text-secondary;
+                            overflow: elide;
                         }
 
                         // 2px progress track
@@ -108,6 +124,8 @@ export component ProjectHubScreen inherits Rectangle {
                                 background: Tokens.text-primary;
                             }
                         }
+
+                        Rectangle { height: 2px; }
 
                         // Primary action button (off-white fill, dark text = 16.12:1 contrast)
                         Rectangle {
@@ -185,6 +203,7 @@ export component ProjectHubScreen inherits Rectangle {
                     text: root.is-persian ? "پروژه‌های اخیر" : "Recent projects";
                     font-size: 12px;
                     color: Tokens.text-muted;
+                    horizontal-alignment: root.is-persian ? right : left;
                 }
 
                 Rectangle {
@@ -195,6 +214,7 @@ export component ProjectHubScreen inherits Rectangle {
                     clip: true;
 
                     VerticalLayout {
+                        alignment: start;
                         for p[i] in root.projects: Rectangle {
                             height: 64px;
                             background: touch.has-hover ? Tokens.bg-raised : transparent;
@@ -208,20 +228,21 @@ export component ProjectHubScreen inherits Rectangle {
                                     spacing: 4px;
                                     horizontal-stretch: 1;
                                     HorizontalLayout {
-                                        spacing: 6px;
+                                        spacing: 8px;
                                         Text {
                                             text: p.name;
                                             font-size: 14px;
                                             font-weight: 500;
                                             color: Tokens.text-primary;
                                             overflow: elide;
+                                            horizontal-stretch: 1;
                                         }
                                         if p.dirty: Rectangle {
                                             width: 6px;
                                             height: 6px;
                                             border-radius: 3px;
                                             background: Tokens.qc-warn;
-                                            y: 7px;
+                                            y: (parent.height - 6px) / 2;
                                         }
                                     }
                                     Text {
@@ -231,7 +252,7 @@ export component ProjectHubScreen inherits Rectangle {
                                     }
                                 }
                             }
-                            Rectangle {
+                            if i < root.projects.length - 1: Rectangle {
                                 y: parent.height - 1px;
                                 height: 1px;
                                 background: Tokens.border-hairline;

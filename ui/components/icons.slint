@@ -1,0 +1,120 @@
+// Pure monochrome vector Path icons — zero font-glyph dependency across Android/Windows/macOS/Linux.
+
+export component UndoIcon inherits Rectangle {
+    in property <color> icon-color: #a1a1a6;
+    width: 20px;
+    height: 20px;
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        stroke: root.icon-color;
+        stroke-width: 2px;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+        fill: transparent;
+        commands: "M 9 14 L 4 9 L 9 4 M 4 9 H 15 C 18.3 9 21 11.7 21 15 C 21 18.3 18.3 21 15 21 H 11";
+    }
+}
+
+export component RedoIcon inherits Rectangle {
+    in property <color> icon-color: #a1a1a6;
+    width: 20px;
+    height: 20px;
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        stroke: root.icon-color;
+        stroke-width: 2px;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+        fill: transparent;
+        commands: "M 15 14 L 20 9 L 15 4 M 20 9 H 9 C 5.7 9 3 11.7 3 15 C 3 18.3 5.7 21 9 21 H 13";
+    }
+}
+
+export component QcFlagIcon inherits Rectangle {
+    in property <color> icon-color: #d9a441;
+    width: 16px;
+    height: 16px;
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        stroke: root.icon-color;
+        stroke-width: 2px;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+        fill: transparent;
+        commands: "M 5 21 V 4 H 19 L 16 9 L 19 14 H 5";
+    }
+}
+
+export component LockIcon inherits Rectangle {
+    in property <bool> locked: false;
+    in property <color> icon-color: #a1a1a6;
+    width: 18px;
+    height: 18px;
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        stroke: root.icon-color;
+        stroke-width: 2px;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+        fill: transparent;
+        commands: root.locked
+            ? "M 5 11 H 19 V 21 H 5 Z M 8 11 V 7 C 8 4.8 9.8 3 12 3 C 14.2 3 16 4.8 16 7 V 11"
+            : "M 5 11 H 19 V 21 H 5 Z M 8 11 V 7 C 8 4.8 9.8 3 12 3 C 13.7 3 15.1 4.0 15.7 5.5";
+    }
+}
+
+export component MenuIcon inherits Rectangle {
+    in property <color> icon-color: #a1a1a6;
+    width: 20px;
+    height: 20px;
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        stroke: root.icon-color;
+        stroke-width: 2px;
+        stroke-line-cap: round;
+        fill: transparent;
+        commands: "M 4 6 H 20 M 4 12 H 20 M 4 18 H 20";
+    }
+}
+
+export component GridPresetIcon inherits Rectangle {
+    in property <color> icon-color: #a1a1a6;
+    width: 18px;
+    height: 18px;
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        stroke: root.icon-color;
+        stroke-width: 2px;
+        stroke-line-join: round;
+        fill: transparent;
+        commands: "M 3 3 H 10 V 10 H 3 Z M 14 3 H 21 V 10 H 14 Z M 3 14 H 10 V 21 H 3 Z M 14 14 H 21 V 21 H 14 Z";
+    }
+}
+
+export component CloseIcon inherits Rectangle {
+    in property <color> icon-color: #a1a1a6;
+    width: 16px;
+    height: 16px;
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        stroke: root.icon-color;
+        stroke-width: 2px;
+        stroke-line-cap: round;
+        fill: transparent;
+        commands: "M 6 6 L 18 18 M 18 6 L 6 18";
+    }
+}

@@ -37,10 +37,13 @@ resources = "res"
 [package.metadata.android.application]
 label = "Subs Editor"
 icon = "@mipmap/ic_launcher"
+theme = "@android:style/Theme.DeviceDefault.NoActionBar"
 
 [[package.metadata.android.application.activity]]
 name = "android.app.NativeActivity"
 exported = true
+config_changes = "orientation|keyboard|keyboardHidden|navigation|screenSize|screenLayout|smallestScreenSize|density|layoutDirection|uiMode|fontScale|locale"
+window_soft_input_mode = "stateAlwaysHidden|adjustResize"
 
 [[package.metadata.android.application.activity.meta_data]]
 name = "android.app.lib_name"
