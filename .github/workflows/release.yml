@@ -1,27 +1,76 @@
-name: Release (Matrix Build -> Publish)
+name: Subs Editor Pipeline (Verify -> FFmpeg -> Matrix Build -> Release)
 
 on:
   push:
+    branches: ["main", "master"]
     tags: ["v*"]
+  pull_request:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to publish (e.g. v0.1.5)"
+        description: "Release tag to publish (e.g. v0.1.7)"
         required: false
         default: "v0.1.7"
 
 permissions:
   contents: write
 
+concurrency:
+  group: subs-editor-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   CARGO_TERM_COLOR: always
   FFMPEG_VERSION: "9.1"
 
 jobs:
+  # ── Stage 1A: Core Tests & Strict Clippy Gate ──────────────────────────────
+  ci-verify:
+    name: Stage 1 · Verify (Clippy + Tests)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install Linux GUI system dependencies for Slint
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config build-essential cmake \
+            libfontconfig1-dev libfreetype6-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev \
+            libwayland-dev libx11-dev libxcb-shape0-dev libxcb-xfixes0-dev \
+            libgl1-mesa-dev libegl1-mesa-dev libdbus-1-dev libudev-dev
+
+      - name: Install Rust 1.100.1
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --component clippy,rustfmt
+          rustup default 1.100.1
+          rustc --version
+          cargo --version
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: verify-linux
+
+      - name: Strict Clippy check (workspace)
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Run unit tests (workspace)
+        run: cargo test --workspace --all-targets
+
+      - name: Run vendored core tests (subcore + subbitmap)
+        run: cargo test --manifest-path vendor/subs-editor-core/Cargo.toml --workspace --all-targets
+
+  # ── Stage 1B: Download FFmpeg 9.1 Source Once for All Matrix Targets ───────
   fetch-ffmpeg:
-    name: Fetch FFmpeg 9.1 (Once)
+    name: Stage 1 · Fetch FFmpeg 9.1 (Once)
     runs-on: ubuntu-latest
     timeout-minutes: 10
+
     steps:
       - name: Cache FFmpeg source tarball
         id: cache-ff
@@ -48,9 +97,10 @@ jobs:
           path: ffmpeg-src/ffmpeg-${{ env.FFMPEG_VERSION }}.tar.xz
           retention-days: 1
 
+  # ── Stage 2A: Android APKs (Parallel Matrix) ───────────────────────────────
   build-android:
-    name: Build (${{ matrix.target }})
-    needs: [fetch-ffmpeg]
+    name: Stage 2 · Build (${{ matrix.target }})
+    needs: [ci-verify, fetch-ffmpeg]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -80,10 +130,6 @@ jobs:
       - name: Select NDK matching skia-bindings libc++ ABI
         run: |
           set -euo pipefail
-          echo "=== SDK platforms ==="
-          ls -la "$ANDROID_HOME/platforms/" || true
-          echo "=== SDK build-tools ==="
-          ls -la "$ANDROID_HOME/build-tools/" || true
           echo "=== Preinstalled NDKs ==="
           ls -la "$ANDROID_HOME/ndk/" || true
 
@@ -91,21 +137,12 @@ jobs:
             local ndk_dir="$1"
             local nm="$ndk_dir/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
             local lib_static="$ndk_dir/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/${{ matrix.target }}/libc++_static.a"
-            local lib_shared="$ndk_dir/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/${{ matrix.target }}/libc++_shared.so"
             local matched=1
             if [[ -x "$nm" && -f "$lib_static" ]]; then
               "$nm" --defined-only "$lib_static" > /tmp/syms_static.txt 2>/dev/null || true
               if grep -F "_ZNSt6__ndk113__hash_memoryEPKvm" /tmp/syms_static.txt; then
                 echo "MATCH STATIC: $ndk_dir"
                 matched=0
-              else
-                echo "NO STATIC MATCH: $ndk_dir (hash_memory lines: $(grep -i hash_memory /tmp/syms_static.txt | head -n 5 || true))"
-              fi
-            fi
-            if [[ -x "$nm" && -f "$lib_shared" ]]; then
-              "$nm" -D --defined-only "$lib_shared" > /tmp/syms_shared.txt 2>/dev/null || true
-              if grep -F "_ZNSt6__ndk113__hash_memoryEPKvm" /tmp/syms_shared.txt; then
-                echo "MATCH SHARED: $ndk_dir"
               fi
             fi
             return $matched
@@ -120,7 +157,6 @@ jobs:
           done
 
           if [[ -z "$CHOSEN" ]]; then
-            echo "Fallback: picking newest installed NDK"
             CHOSEN=$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -n 1)
           fi
 
@@ -155,7 +191,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: crates/sub_app_ui/runtime_libs/${{ matrix.abi }}/libffmpeg_bin.so
-          key: ffmpeg-${{ env.FFMPEG_VERSION }}-min-v1-${{ matrix.target }}
+          key: ffmpeg-${{ env.FFMPEG_VERSION }}-min-v2-${{ matrix.target }}
 
       - name: Cross-compile ultra-lightweight FFmpeg (${{ matrix.abi }})
         if: steps.ff-bin-cache.outputs.cache-hit != 'true'
@@ -187,7 +223,7 @@ jobs:
             --sysroot="$SYSROOT" \
             --disable-everything --disable-doc --disable-htmlpages --disable-manpages \
             --disable-podpages --disable-txtpages --disable-debug --disable-avdevice \
-            --disable-postproc --disable-network --disable-ffplay --disable-ffprobe \
+            --disable-network --disable-ffplay --disable-ffprobe \
             --disable-autodetect --disable-x86asm \
             --enable-small --enable-static --disable-shared --enable-pic \
             --enable-ffmpeg --enable-avformat --enable-avcodec --enable-avutil \
@@ -224,8 +260,6 @@ jobs:
           MAJ="${MAJ:-0}"; MIN="${MIN:-0}"; PAT="${PAT:-0}"
           CODE=$(( MAJ * 1000000 + MIN * 1000 + PAT ))
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "version=$VER" >> "$GITHUB_OUTPUT"
-          echo "code=$CODE" >> "$GITHUB_OUTPUT"
           echo "SUBS_APP_VERSION=$VER" >> "$GITHUB_ENV"
           sed -i "s/^version_name = .*/version_name = \"${VER}\"/" crates/sub_app_ui/Cargo.toml
           sed -i "s/^version_code = .*/version_code = ${CODE}/" crates/sub_app_ui/Cargo.toml
@@ -266,10 +300,7 @@ jobs:
         run: |
           set -euo pipefail
           export CARGO_APK_RELEASE_KEYSTORE="$HOME/.android/subs-editor-release.keystore"
-          echo "Using ANDROID_NDK_ROOT=$ANDROID_NDK_ROOT"
-          echo "Using ANDROID_HOME=$ANDROID_HOME"
           cargo apk2 build --release --lib --target ${{ matrix.target }}
-          ls -lh "${{ github.workspace }}/target/release/apk/"
           APK="${{ github.workspace }}/subs-editor-${{ matrix.target }}.apk"
           cp "${{ github.workspace }}/target/release/apk/subs-editor.apk" "$APK"
 
@@ -292,9 +323,10 @@ jobs:
           name: subs-editor-${{ matrix.target }}
           path: subs-editor-${{ matrix.target }}.apk
 
+  # ── Stage 2B: Desktop Binaries (Parallel Matrix) ───────────────────────────
   build-desktop:
-    name: Build (${{ matrix.target }})
-    needs: [fetch-ffmpeg]
+    name: Stage 2 · Build (${{ matrix.target }})
+    needs: [ci-verify, fetch-ffmpeg]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
     strategy:
@@ -331,7 +363,7 @@ jobs:
 
       - name: Install Rust 1.100.1 + ${{ matrix.target }}
         run: |
-          rustup toolchain install 1.100.1 --profile minimal --component clippy
+          rustup toolchain install 1.100.1 --profile minimal
           rustup default 1.100.1
           rustup target add ${{ matrix.target }}
 
@@ -340,13 +372,6 @@ jobs:
         with:
           key: desktop-${{ matrix.target }}
 
-      - name: Run Clippy & Tests (Linux primary)
-        if: matrix.target == 'x86_64-unknown-linux-gnu'
-        run: |
-          cargo clippy --workspace --all-targets -- -D warnings
-          cargo test --workspace --all-targets
-          cargo test --manifest-path vendor/subs-editor-core/Cargo.toml --workspace --all-targets
-
       - name: Download shared FFmpeg source artifact (Linux/macOS)
         if: runner.os != 'Windows'
         uses: actions/download-artifact@v4
@@ -354,8 +379,16 @@ jobs:
           name: ffmpeg-src
           path: /tmp/ffmpeg-src
 
-      - name: Build minimal FFmpeg sidecar (Linux/macOS)
+      - name: Cache compiled minimal FFmpeg sidecar (Linux/macOS)
         if: runner.os != 'Windows'
+        id: ff-desk-cache
+        uses: actions/cache@v4
+        with:
+          path: ffmpeg-${{ matrix.target }}
+          key: ffmpeg-${{ env.FFMPEG_VERSION }}-min-v2-${{ matrix.target }}
+
+      - name: Build minimal FFmpeg sidecar (Linux/macOS)
+        if: runner.os != 'Windows' && steps.ff-desk-cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           mkdir -p /tmp/ff-desktop
@@ -364,7 +397,7 @@ jobs:
           ./configure \
             --disable-everything --disable-doc --disable-htmlpages --disable-manpages \
             --disable-podpages --disable-txtpages --disable-debug --disable-avdevice \
-            --disable-postproc --disable-network --disable-ffplay --disable-ffprobe \
+            --disable-network --disable-ffplay --disable-ffprobe \
             --disable-autodetect --disable-x86asm \
             --enable-small --enable-static --disable-shared \
             --enable-ffmpeg --enable-avformat --enable-avcodec --enable-avutil \
@@ -401,10 +434,11 @@ jobs:
           name: subs-editor-${{ matrix.target }}
           path: subs-editor-${{ matrix.target }}${{ matrix.ext }}
 
+  # ── Stage 3: Publish GitHub Release (tags v* or manual dispatch only) ──────
   publish-release:
-    name: Publish GitHub Release
+    name: Stage 3 · Publish GitHub Release
     needs: [build-android, build-desktop]
-    if: always()
+    if: always() && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch') && needs.build-android.result == 'success'
     runs-on: ubuntu-latest
 
     steps:
@@ -456,5 +490,5 @@ jobs:
           files: release-assets/*
           body: |
             ## Subs Editor — Pure Rust 1.100.1 + Slint 1.19.1
-            Parallel matrix build across Android 64-bit ABIs (`arm64-v8a`, `x86_64`) and Desktop targets (`Linux`, `Windows`, `macOS`).
-            Includes the official Subs Editor SRT launcher icon and NDK/libc++ ABI alignment verification.
+            Unified staged pipeline (`Verify + Fetch FFmpeg 9.1` → `Parallel Matrix Build` → `Publish Release`).
+            Includes bundled ultra-lightweight FFmpeg 9.1, per-language Persian fonts (Vazirmatn default), independent RTL/LTR BiDi, Import/Export, auto-update, and the official SRT launcher icon.
