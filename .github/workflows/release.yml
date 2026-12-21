@@ -6,9 +6,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to publish (e.g. v0.1.1)"
+        description: "Release tag to publish (e.g. v0.1.4)"
         required: false
-        default: "v0.1.3"
+        default: "v0.1.4"
 
 permissions:
   contents: write
@@ -27,12 +27,8 @@ jobs:
         include:
           - target: aarch64-linux-android
             abi: arm64-v8a
-          - target: armv7-linux-androideabi
-            abi: armeabi-v7a
           - target: x86_64-linux-android
             abi: x86_64
-          - target: i686-linux-android
-            abi: x86
 
     steps:
       - name: Checkout repository
@@ -47,7 +43,63 @@ jobs:
       - name: Set up Android SDK & NDK
         uses: android-actions/setup-android@v3
         with:
-          packages: "platform-tools platforms;android-35 build-tools;35.0.0 ndk;27.2.12479018"
+          packages: "platform-tools platforms;android-35 build-tools;35.0.0"
+
+      - name: Select NDK matching skia-bindings libc++ ABI
+        run: |
+          set -euo pipefail
+          echo "=== Preinstalled NDKs ==="
+          ls -la "$ANDROID_HOME/ndk/" || true
+
+          check_ndk() {
+            local ndk_dir="$1"
+            local nm="$ndk_dir/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
+            local lib="$ndk_dir/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/${{ matrix.target }}/libc++_static.a"
+            if [[ -x "$nm" && -f "$lib" ]]; then
+              if "$nm" --defined-only "$lib" 2>/dev/null | grep -q "_ZNSt6__ndk113__hash_memoryEPKvm"; then
+                echo "MATCH: $ndk_dir defines __hash_memory"
+                return 0
+              else
+                echo "NO MATCH: $ndk_dir lacks __hash_memory"
+                return 1
+              fi
+            fi
+            return 1
+          }
+
+          CHOSEN=""
+          for d in "$ANDROID_HOME"/ndk/*; do
+            [[ -d "$d" ]] || continue
+            if check_ndk "$d"; then
+              CHOSEN="$d"
+            fi
+          done
+
+          if [[ -z "$CHOSEN" ]]; then
+            echo "No preinstalled NDK defines __hash_memory; checking sdkmanager for latest NDK..."
+            LATEST_NDK=$(sdkmanager --list 2>/dev/null | grep -oE 'ndk;[0-9]+\.[0-9]+\.[0-9]+' | sort -V | tail -n 1 || true)
+            echo "Installing $LATEST_NDK"
+            if [[ -n "$LATEST_NDK" ]]; then
+              sdkmanager "$LATEST_NDK" >/dev/null || true
+              NDK_VER="${LATEST_NDK#ndk;}"
+              if check_ndk "$ANDROID_HOME/ndk/$NDK_VER"; then
+                CHOSEN="$ANDROID_HOME/ndk/$NDK_VER"
+              fi
+            fi
+          fi
+
+          if [[ -z "$CHOSEN" ]]; then
+            echo "Fallback: picking newest installed NDK"
+            CHOSEN=$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -n 1)
+          fi
+
+          echo "=== Selected NDK: $CHOSEN ==="
+          NDK_VER="$(basename "$CHOSEN")"
+          echo "ANDROID_NDK_ROOT=$CHOSEN" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$CHOSEN" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK=$CHOSEN" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_VERSION=$NDK_VER" >> "$GITHUB_ENV"
+          echo "ANDROID_API_LEVEL=28" >> "$GITHUB_ENV"
 
       - name: Install Rust 1.100.1 + ${{ matrix.target }}
         run: |
@@ -81,16 +133,29 @@ jobs:
 
       - name: Build APK (${{ matrix.abi }})
         env:
-          ANDROID_NDK_ROOT: ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
           CARGO_TARGET_DIR: ${{ github.workspace }}/target
           CARGO_APK_RELEASE_KEYSTORE_PASSWORD: "subs-editor-ci"
         working-directory: crates/sub_app_ui
         run: |
           set -euo pipefail
           export CARGO_APK_RELEASE_KEYSTORE="$HOME/.android/subs-editor-release.keystore"
+          echo "Using ANDROID_NDK_ROOT=$ANDROID_NDK_ROOT"
           cargo apk2 build --release --lib --target ${{ matrix.target }}
           ls -lh "${{ github.workspace }}/target/release/apk/"
-          cp "${{ github.workspace }}/target/release/apk/subs-editor.apk" "${{ github.workspace }}/subs-editor-${{ matrix.target }}.apk"
+          APK="${{ github.workspace }}/subs-editor-${{ matrix.target }}.apk"
+          cp "${{ github.workspace }}/target/release/apk/subs-editor.apk" "$APK"
+
+          echo "=== Inspecting APK native libs & undefined symbols ==="
+          unzip -l "$APK" | grep "lib/"
+          SO_PATH="/tmp/libsub_app_ui.so"
+          unzip -p "$APK" "lib/${{ matrix.abi }}/libsub_app_ui.so" > "$SO_PATH"
+          LLVM_BIN="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          "$LLVM_BIN/llvm-readelf" -d "$SO_PATH" | grep NEEDED || true
+          if "$LLVM_BIN/llvm-nm" -u "$SO_PATH" | grep -E "__ndk1|__cxa_init_primary"; then
+            echo "ERROR: unresolved libc++ symbols found in libsub_app_ui.so!"
+            exit 1
+          fi
+          echo "OK: zero unresolved libc++ symbols in libsub_app_ui.so"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -191,7 +256,7 @@ jobs:
           elif [[ "${{ github.ref }}" == refs/tags/* ]]; then
             echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
           else
-            echo "tag=v0.1.3" >> "$GITHUB_OUTPUT"
+            echo "tag=v0.1.4" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Publish GitHub Release
@@ -203,5 +268,5 @@ jobs:
           files: release-assets/*
           body: |
             ## Subs Editor — Pure Rust 1.100.1 + Slint 1.19.1
-            Parallel matrix build across Android ABIs (`arm64-v8a`, `armeabi-v7a`, `x86_64`, `x86`) and Desktop targets (`Linux`, `Windows`, `macOS`).
-            Includes the official Subs Editor SRT launcher icon.
+            Parallel matrix build across Android 64-bit ABIs (`arm64-v8a`, `x86_64`) and Desktop targets (`Linux`, `Windows`, `macOS`).
+            Includes the official Subs Editor SRT launcher icon and NDK/libc++ ABI alignment verification.

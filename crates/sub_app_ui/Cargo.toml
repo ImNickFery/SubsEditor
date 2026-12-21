@@ -21,14 +21,8 @@ subcore = { path = "../../vendor/subs-editor-core/crates/subcore" }
 slint = "1.19.0"
 
 [target.'cfg(target_os = "android")'.dependencies]
-slint = { version = "1.19.0", default-features = false, features = [
-    "std",
-    "compat-1-2",
-    "backend-android-activity-06",
-    "renderer-femtovg",
-    "renderer-software",
-    "accessibility",
-] }
+# Note: i-slint-backend-android-activity v1.19.1 unconditionally pulls i-slint-renderer-skia.
+slint = { version = "1.19.0", features = ["backend-android-activity-06", "accessibility"] }
 
 [build-dependencies]
 slint-build = "1.19.0"
