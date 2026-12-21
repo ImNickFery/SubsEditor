@@ -13,7 +13,11 @@ use sub_app_core::{
 use subcore::qc::{QcProfile, QcSeverity};
 use subcore::time::Timestamp;
 
-slint::include_modules!();
+mod ui_generated {
+    #![allow(missing_docs, clippy::all, warnings)]
+    slint::include_modules!();
+}
+pub use ui_generated::*;
 
 struct UiState {
     ctrl: AppController,
