@@ -621,13 +621,14 @@ fn spawn_update_check(
     });
 }
 
+type SharedWaveform = Arc<Mutex<Option<(WaveformMipmap, Vec<VadSegment>)>>>;
+
 /// Starts the Slint event loop shared across Windows, macOS, Linux, and Android.
 pub fn run_app() -> Result<(), slint::PlatformError> {
     let ui = AppWindow::new()?;
     let state = Rc::new(RefCell::new(UiState::sample()));
     let latest_release: Arc<Mutex<Option<ReleaseInfo>>> = Arc::new(Mutex::new(None));
-    let shared_waveform: Arc<Mutex<Option<(WaveformMipmap, Vec<VadSegment>)>>> =
-        Arc::new(Mutex::new(None));
+    let shared_waveform: SharedWaveform = Arc::new(Mutex::new(None));
 
     let fa_items: Vec<FontOptionData> = PERSIAN_FONTS
         .iter()

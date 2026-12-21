@@ -211,8 +211,8 @@ pub fn download_asset_blocking(
         }
         out.write_all(&buf[..n]).map_err(|e| format!("File write failed: {e}"))?;
         received += n as u64;
-        if total_len > 0 {
-            let pct = ((received * 100) / total_len).min(100) as i32;
+        if let Some(raw_pct) = (received * 100).checked_div(total_len) {
+            let pct = raw_pct.min(100) as i32;
             if pct != last_pct {
                 last_pct = pct;
                 on_progress(pct);

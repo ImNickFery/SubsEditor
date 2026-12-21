@@ -22,6 +22,7 @@ pub struct SubtitleTrackInfo {
 #[derive(Debug, Clone)]
 pub struct VideoProbe {
     /// Total duration in milliseconds.
+    #[allow(dead_code)]
     pub duration_ms: i64,
     /// Video frame width in pixels.
     pub width: u32,
@@ -227,7 +228,7 @@ pub fn extract_frame_rgba_raw(
 pub fn raw_frame_to_image(frame: &RawRgbaFrame) -> Image {
     let mut buf = SharedPixelBuffer::<Rgba8Pixel>::new(frame.width, frame.height);
     let dst = buf.make_mut_slice();
-    for (i, px) in frame.pixels.chunks_exact(4).enumerate() {
+    for (i, px) in frame.pixels.as_chunks::<4>().0.iter().enumerate() {
         dst[i] = Rgba8Pixel {
             r: px[0],
             g: px[1],
@@ -263,8 +264,10 @@ pub fn extract_audio_waveform(video_path: &Path) -> Result<(WaveformMipmap, Vec<
     }
 
     let samples: Vec<i16> = raw
-        .chunks_exact(2)
-        .map(|b| i16::from_le_bytes([b[0], b[1]]))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|b| i16::from_le_bytes(*b))
         .collect();
     let mipmap = WaveformMipmap::from_pcm_i16(&samples, 4000, 20);
     let vad = detect_vad_segments(&mipmap, 200, 180);
