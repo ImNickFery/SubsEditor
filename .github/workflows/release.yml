@@ -6,9 +6,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to publish (e.g. v0.1.4)"
+        description: "Release tag to publish (e.g. v0.1.5)"
         required: false
-        default: "v0.1.4"
+        default: "v0.1.5"
 
 permissions:
   contents: write
@@ -48,45 +48,44 @@ jobs:
       - name: Select NDK matching skia-bindings libc++ ABI
         run: |
           set -euo pipefail
+          echo "=== SDK platforms ==="
+          ls -la "$ANDROID_HOME/platforms/" || true
+          echo "=== SDK build-tools ==="
+          ls -la "$ANDROID_HOME/build-tools/" || true
           echo "=== Preinstalled NDKs ==="
           ls -la "$ANDROID_HOME/ndk/" || true
 
-          check_ndk() {
+          check_ndk_lib() {
             local ndk_dir="$1"
             local nm="$ndk_dir/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
-            local lib="$ndk_dir/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/${{ matrix.target }}/libc++_static.a"
-            if [[ -x "$nm" && -f "$lib" ]]; then
-              if "$nm" --defined-only "$lib" 2>/dev/null | grep -q "_ZNSt6__ndk113__hash_memoryEPKvm"; then
-                echo "MATCH: $ndk_dir defines __hash_memory"
-                return 0
+            local lib_static="$ndk_dir/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/${{ matrix.target }}/libc++_static.a"
+            local lib_shared="$ndk_dir/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/${{ matrix.target }}/libc++_shared.so"
+            local matched=1
+            if [[ -x "$nm" && -f "$lib_static" ]]; then
+              "$nm" --defined-only "$lib_static" > /tmp/syms_static.txt 2>/dev/null || true
+              if grep -F "_ZNSt6__ndk113__hash_memoryEPKvm" /tmp/syms_static.txt; then
+                echo "MATCH STATIC: $ndk_dir"
+                matched=0
               else
-                echo "NO MATCH: $ndk_dir lacks __hash_memory"
-                return 1
+                echo "NO STATIC MATCH: $ndk_dir (hash_memory lines: $(grep -i hash_memory /tmp/syms_static.txt | head -n 5 || true))"
               fi
             fi
-            return 1
+            if [[ -x "$nm" && -f "$lib_shared" ]]; then
+              "$nm" -D --defined-only "$lib_shared" > /tmp/syms_shared.txt 2>/dev/null || true
+              if grep -F "_ZNSt6__ndk113__hash_memoryEPKvm" /tmp/syms_shared.txt; then
+                echo "MATCH SHARED: $ndk_dir"
+              fi
+            fi
+            return $matched
           }
 
           CHOSEN=""
           for d in "$ANDROID_HOME"/ndk/*; do
             [[ -d "$d" ]] || continue
-            if check_ndk "$d"; then
+            if check_ndk_lib "$d"; then
               CHOSEN="$d"
             fi
           done
-
-          if [[ -z "$CHOSEN" ]]; then
-            echo "No preinstalled NDK defines __hash_memory; checking sdkmanager for latest NDK..."
-            LATEST_NDK=$(sdkmanager --list 2>/dev/null | grep -oE 'ndk;[0-9]+\.[0-9]+\.[0-9]+' | sort -V | tail -n 1 || true)
-            echo "Installing $LATEST_NDK"
-            if [[ -n "$LATEST_NDK" ]]; then
-              sdkmanager "$LATEST_NDK" >/dev/null || true
-              NDK_VER="${LATEST_NDK#ndk;}"
-              if check_ndk "$ANDROID_HOME/ndk/$NDK_VER"; then
-                CHOSEN="$ANDROID_HOME/ndk/$NDK_VER"
-              fi
-            fi
-          fi
 
           if [[ -z "$CHOSEN" ]]; then
             echo "Fallback: picking newest installed NDK"
@@ -94,12 +93,8 @@ jobs:
           fi
 
           echo "=== Selected NDK: $CHOSEN ==="
-          NDK_VER="$(basename "$CHOSEN")"
           echo "ANDROID_NDK_ROOT=$CHOSEN" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_HOME=$CHOSEN" >> "$GITHUB_ENV"
-          echo "ANDROID_NDK=$CHOSEN" >> "$GITHUB_ENV"
-          echo "ANDROID_NDK_VERSION=$NDK_VER" >> "$GITHUB_ENV"
-          echo "ANDROID_API_LEVEL=28" >> "$GITHUB_ENV"
 
       - name: Install Rust 1.100.1 + ${{ matrix.target }}
         run: |
@@ -140,6 +135,7 @@ jobs:
           set -euo pipefail
           export CARGO_APK_RELEASE_KEYSTORE="$HOME/.android/subs-editor-release.keystore"
           echo "Using ANDROID_NDK_ROOT=$ANDROID_NDK_ROOT"
+          echo "Using ANDROID_HOME=$ANDROID_HOME"
           cargo apk2 build --release --lib --target ${{ matrix.target }}
           ls -lh "${{ github.workspace }}/target/release/apk/"
           APK="${{ github.workspace }}/subs-editor-${{ matrix.target }}.apk"
@@ -151,7 +147,8 @@ jobs:
           unzip -p "$APK" "lib/${{ matrix.abi }}/libsub_app_ui.so" > "$SO_PATH"
           LLVM_BIN="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin"
           "$LLVM_BIN/llvm-readelf" -d "$SO_PATH" | grep NEEDED || true
-          if "$LLVM_BIN/llvm-nm" -u "$SO_PATH" | grep -E "__ndk1|__cxa_init_primary"; then
+          "$LLVM_BIN/llvm-nm" -u "$SO_PATH" > /tmp/undef_syms.txt || true
+          if grep -E "__ndk1|__cxa_init_primary" /tmp/undef_syms.txt; then
             echo "ERROR: unresolved libc++ symbols found in libsub_app_ui.so!"
             exit 1
           fi
@@ -256,7 +253,7 @@ jobs:
           elif [[ "${{ github.ref }}" == refs/tags/* ]]; then
             echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
           else
-            echo "tag=v0.1.4" >> "$GITHUB_OUTPUT"
+            echo "tag=v0.1.5" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Publish GitHub Release
