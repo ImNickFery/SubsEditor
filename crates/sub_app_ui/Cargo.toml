@@ -1,0 +1,35 @@
+[package]
+name = "sub_app_ui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[[bin]]
+name = "subs-editor"
+path = "src/main.rs"
+
+[dependencies]
+sub_app_core = { path = "../sub_app_core" }
+sub_media = { path = "../sub_media" }
+subcore = { path = "../../vendor/subs-editor-core/crates/subcore" }
+slint = "1.19.0"
+
+[target.'cfg(target_os = "android")'.dependencies]
+slint = { version = "1.19.0", features = ["backend-android-activity-06"] }
+
+[build-dependencies]
+slint-build = "1.19.0"
+
+[package.metadata.android]
+package = "dev.subs.editor"
+label = "Subs Editor"
+
+[package.metadata.android.application]
+label = "Subs Editor"
+
+[lints]
+workspace = true

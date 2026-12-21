@@ -1,0 +1,60 @@
+// Pure Monochrome Graphite Dark Tokens — WCAG 2.2 AA+ Verified
+// Hue is strictly reserved for semantic QC status indicators.
+export global Tokens {
+    // Neutral surfaces
+    out property <color> bg-deep: #0f0f10;
+    out property <color> bg-base: #141415;
+    out property <color> bg-card: #19191b;
+    out property <color> bg-raised: #232325;
+    out property <color> bg-active: #2c2c2f;
+
+    // Hairlines
+    out property <color> border-hairline: #ededed14; // ~8%
+    out property <color> border-strong: #ededed29;   // ~16%
+    out property <color> focus-ring: #d4d4d8;
+
+    // Text roles
+    out property <color> text-primary: #ededed;
+    out property <color> text-secondary: #a1a1a6;
+    out property <color> text-muted: #8a8a91;
+    out property <color> text-muted-raised: #919198;
+    out property <color> text-on-primary: #111112;
+
+    // Semantic QC hues
+    out property <color> qc-ok: #4cc38a;
+    out property <color> qc-warn: #d9a441;
+    out property <color> qc-err: #e5484d;
+    out property <color> qc-err-text: #f06b6e;
+    out property <color> qc-err-bg: #e5484d24;
+
+    // Metrics
+    out property <length> touch-min: 48px;
+    out property <length> radius-xs: 4px;
+    out property <length> radius-sm: 6px;
+    out property <length> radius-md: 8px;
+    out property <length> radius-lg: 12px;
+    out property <length> radius-xl: 16px;
+}
+
+export struct CueRowData {
+    id: int,
+    number: int,
+    start-tc: string,
+    end-tc: string,
+    cps-text: string,
+    text: string,
+    ref-text: string,
+    severity: int, // 0=ok, 1=info, 2=warn, 3=err
+    selected: bool,
+    align: int,
+}
+
+export struct ProjectItemData {
+    name: string,
+    video-name: string,
+    format: string,
+    cue-count: int,
+    progress: int,
+    dirty: bool,
+    updated: string,
+}

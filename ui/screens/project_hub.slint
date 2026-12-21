@@ -1,0 +1,246 @@
+import { Tokens, ProjectItemData } from "../tokens.slint";
+
+export component ProjectHubScreen inherits Rectangle {
+    in property <bool> is-wide: false;
+    in property <bool> is-persian: false;
+    in property <[ProjectItemData]> projects;
+
+    callback open-editor();
+    callback toggle-language();
+    callback open-batch();
+
+    background: Tokens.bg-base;
+
+    VerticalLayout {
+        // TopBar (48px)
+        Rectangle {
+            height: 48px;
+            background: Tokens.bg-deep;
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 8px;
+                spacing: 8px;
+
+                Text {
+                    text: root.is-persian ? "ویرایشگر زیرنویس" : "Subs Editor";
+                    color: Tokens.text-primary;
+                    font-size: 15px;
+                    font-weight: 500;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+
+                Rectangle {
+                    min-width: 48px;
+                    height: 40px;
+                    border-radius: Tokens.radius-md;
+                    background: Tokens.bg-raised;
+                    border-width: 1px;
+                    border-color: Tokens.border-hairline;
+                    Text {
+                        text: root.is-persian ? "EN" : "FA";
+                        color: Tokens.text-primary;
+                        font-size: 12px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    TouchArea { clicked => { root.toggle-language(); } }
+                }
+            }
+        }
+
+        Rectangle { height: 1px; background: Tokens.border-hairline; }
+
+        Flickable {
+            vertical-stretch: 1;
+            viewport-width: self.width;
+
+            VerticalLayout {
+                padding: 16px;
+                spacing: 16px;
+
+                // Continue Last Project Card
+                Rectangle {
+                    border-radius: Tokens.radius-lg;
+                    background: Tokens.bg-card;
+                    border-width: 1px;
+                    border-color: Tokens.border-hairline;
+
+                    VerticalLayout {
+                        padding: 16px;
+                        spacing: 10px;
+
+                        HorizontalLayout {
+                            Text {
+                                text: root.is-persian ? "ادامه آخرین پروژه" : "Continue last project";
+                                font-size: 12px;
+                                color: Tokens.text-muted;
+                                horizontal-stretch: 1;
+                            }
+                            Text {
+                                text: "64%";
+                                font-size: 12px;
+                                color: Tokens.text-muted;
+                            }
+                        }
+
+                        Text {
+                            text: "PlanetEarth.S03E02.fa.srt";
+                            font-size: 16px;
+                            font-weight: 500;
+                            color: Tokens.text-primary;
+                        }
+
+                        Text {
+                            text: "PlanetEarth.S03E02.1080p.mkv · SRT · Win-1256";
+                            font-size: 12px;
+                            color: Tokens.text-secondary;
+                        }
+
+                        // 2px progress track
+                        Rectangle {
+                            height: 2px;
+                            background: Tokens.bg-active;
+                            Rectangle {
+                                x: 0;
+                                width: parent.width * 0.64;
+                                height: parent.height;
+                                background: Tokens.text-primary;
+                            }
+                        }
+
+                        // Primary action button (off-white fill, dark text = 16.12:1 contrast)
+                        Rectangle {
+                            height: Tokens.touch-min;
+                            border-radius: Tokens.radius-md;
+                            background: Tokens.text-primary;
+                            Text {
+                                text: root.is-persian ? "ادامه ویرایش" : "Continue editing";
+                                color: Tokens.text-on-primary;
+                                font-size: 14px;
+                                font-weight: 500;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            TouchArea { clicked => { root.open-editor(); } }
+                        }
+                    }
+                }
+
+                // 3 Quick Start Actions
+                HorizontalLayout {
+                    spacing: 8px;
+                    Rectangle {
+                        height: 60px;
+                        border-radius: Tokens.radius-lg;
+                        background: Tokens.bg-card;
+                        border-width: 1px;
+                        border-color: Tokens.border-hairline;
+                        horizontal-stretch: 1;
+                        Text {
+                            text: root.is-persian ? "باز کردن زیرنویس" : "Open sub";
+                            color: Tokens.text-primary;
+                            font-size: 12px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        TouchArea { clicked => { root.open-editor(); } }
+                    }
+                    Rectangle {
+                        height: 60px;
+                        border-radius: Tokens.radius-lg;
+                        background: Tokens.bg-card;
+                        border-width: 1px;
+                        border-color: Tokens.border-hairline;
+                        horizontal-stretch: 1;
+                        Text {
+                            text: root.is-persian ? "از ویدیو (MKV)" : "From video";
+                            color: Tokens.text-primary;
+                            font-size: 12px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        TouchArea { clicked => { root.open-editor(); } }
+                    }
+                    Rectangle {
+                        height: 60px;
+                        border-radius: Tokens.radius-lg;
+                        background: Tokens.bg-card;
+                        border-width: 1px;
+                        border-color: Tokens.border-hairline;
+                        horizontal-stretch: 1;
+                        Text {
+                            text: root.is-persian ? "تبدیل دسته‌ای" : "Batch";
+                            color: Tokens.text-primary;
+                            font-size: 12px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        TouchArea { clicked => { root.open-batch(); } }
+                    }
+                }
+
+                // Recent projects list
+                Text {
+                    text: root.is-persian ? "پروژه‌های اخیر" : "Recent projects";
+                    font-size: 12px;
+                    color: Tokens.text-muted;
+                }
+
+                Rectangle {
+                    border-radius: Tokens.radius-lg;
+                    background: Tokens.bg-card;
+                    border-width: 1px;
+                    border-color: Tokens.border-hairline;
+                    clip: true;
+
+                    VerticalLayout {
+                        for p[i] in root.projects: Rectangle {
+                            height: 64px;
+                            background: touch.has-hover ? Tokens.bg-raised : transparent;
+
+                            HorizontalLayout {
+                                padding-left: 16px;
+                                padding-right: 16px;
+                                spacing: 10px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    spacing: 4px;
+                                    horizontal-stretch: 1;
+                                    HorizontalLayout {
+                                        spacing: 6px;
+                                        Text {
+                                            text: p.name;
+                                            font-size: 14px;
+                                            font-weight: 500;
+                                            color: Tokens.text-primary;
+                                            overflow: elide;
+                                        }
+                                        if p.dirty: Rectangle {
+                                            width: 6px;
+                                            height: 6px;
+                                            border-radius: 3px;
+                                            background: Tokens.qc-warn;
+                                            y: 7px;
+                                        }
+                                    }
+                                    Text {
+                                        text: p.format + " · " + p.cue-count + " · " + p.progress + "% · " + p.updated;
+                                        font-size: 12px;
+                                        color: Tokens.text-muted;
+                                    }
+                                }
+                            }
+                            Rectangle {
+                                y: parent.height - 1px;
+                                height: 1px;
+                                background: Tokens.border-hairline;
+                            }
+                            touch := TouchArea { clicked => { root.open-editor(); } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

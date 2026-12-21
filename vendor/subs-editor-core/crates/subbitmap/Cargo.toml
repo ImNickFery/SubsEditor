@@ -1,0 +1,13 @@
+[package]
+name = "subbitmap"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Zero-dependency binary bitmap subtitle codecs (Blu-ray PGS/SUP, DVD VobSub) and OCR prep"
+
+[dependencies]
+subcore = { path = "../subcore" }
+
+[lints]
+workspace = true

@@ -1,0 +1,44 @@
+import { Tokens } from "../tokens.slint";
+
+// Hardware-style CPS VU meter on 0..130% scale with 100% QC threshold tick at 76.9%.
+export component CpsVuMeter inherits Rectangle {
+    in property <float> vu-percent: 45; // 0..100
+    in property <int> severity: 0;      // 0=ok, 2=warn, 3=err
+
+    height: 6px;
+    background: Tokens.bg-deep;
+    clip: true;
+
+    accessible-role: progress-indicator;
+    accessible-label: "Reading speed meter";
+
+    // Danger zone tint beyond 100% QC threshold
+    Rectangle {
+        x: parent.width * 0.769;
+        y: 0;
+        width: parent.width * 0.231;
+        height: parent.height;
+        background: Tokens.qc-err-bg;
+    }
+
+    // Active filled bar (always fills LTR regardless of UI locale)
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width * Math.clamp(root.vu-percent, 0, 100) / 100;
+        height: parent.height;
+        background: root.severity >= 3 ? Tokens.qc-err :
+                    root.severity == 2 ? Tokens.qc-warn :
+                    Tokens.qc-ok;
+    }
+
+    // Crisp 100% limit threshold tick
+    Rectangle {
+        x: parent.width * 0.769;
+        y: 0;
+        width: 1.5px;
+        height: parent.height;
+        background: Tokens.text-primary;
+        opacity: 0.85;
+    }
+}

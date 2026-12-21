@@ -1,0 +1,185 @@
+//! Unicode- and tag-aware search & replace engine.
+
+use crate::model::Subtitle;
+
+/// Search options for [`find_all`] and [`replace_all`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SearchOptions {
+    /// Match exact letter case.
+    pub case_sensitive: bool,
+    /// Require word boundaries around the match.
+    pub whole_word: bool,
+    /// Skip matches inside `<...>` HTML or `{...}` ASS tags.
+    pub ignore_tags: bool,
+}
+
+impl Default for SearchOptions {
+    fn default() -> Self {
+        Self {
+            case_sensitive: false,
+            whole_word: false,
+            ignore_tags: true,
+        }
+    }
+}
+
+/// A single search hit inside a subtitle document.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SearchMatch {
+    /// 0-based cue index.
+    pub cue_index: usize,
+    /// Byte offset inside `cue.text`.
+    pub byte_start: usize,
+    /// Byte end offset inside `cue.text`.
+    pub byte_end: usize,
+    /// Matched substring from `cue.text`.
+    pub matched: String,
+}
+
+/// Finds all occurrences of `query` in `sub`.
+pub fn find_all(sub: &Subtitle, query: &str, opts: &SearchOptions) -> Vec<SearchMatch> {
+    if query.is_empty() {
+        return Vec::new();
+    }
+    let mut results = Vec::new();
+    for (idx, cue) in sub.cues.iter().enumerate() {
+        for (s, e) in find_in_text(&cue.text, query, opts) {
+            results.push(SearchMatch {
+                cue_index: idx,
+                byte_start: s,
+                byte_end: e,
+                matched: cue.text[s..e].to_string(),
+            });
+        }
+    }
+    results
+}
+
+/// Replaces all occurrences of `query` with `replacement`, returning the number of replacements.
+pub fn replace_all(sub: &mut Subtitle, query: &str, replacement: &str, opts: &SearchOptions) -> usize {
+    if query.is_empty() {
+        return 0;
+    }
+    let mut count = 0usize;
+    for cue in &mut sub.cues {
+        let spans = find_in_text(&cue.text, query, opts);
+        if spans.is_empty() {
+            continue;
+        }
+        let mut rebuilt = String::with_capacity(cue.text.len());
+        let mut cursor = 0;
+        for (s, e) in spans {
+            rebuilt.push_str(&cue.text[cursor..s]);
+            rebuilt.push_str(replacement);
+            cursor = e;
+            count += 1;
+        }
+        rebuilt.push_str(&cue.text[cursor..]);
+        cue.text = rebuilt;
+    }
+    count
+}
+
+fn find_in_text(text: &str, query: &str, opts: &SearchOptions) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let tag_mask = if opts.ignore_tags {
+        build_tag_mask(text)
+    } else {
+        Vec::new()
+    };
+
+    let q_cmp: String = if opts.case_sensitive {
+        query.to_string()
+    } else {
+        query.to_lowercase()
+    };
+    let q_chars: Vec<char> = q_cmp.chars().collect();
+    if q_chars.is_empty() {
+        return out;
+    }
+
+    // Build `(byte_offset, char)` mapping for accurate Unicode slicing.
+    let chars_with_idx: Vec<(usize, char)> = text.char_indices().collect();
+
+    // Expand every original char into its lowercased char slice so byte offsets
+    // always map back safely to the *original* `text` even when `to_lowercase()`
+    // changes char or byte count (e.g. Turkish `İ` -> `i\u{0307}`).
+    let mut cmp_chars: Vec<(char, usize)> = Vec::with_capacity(chars_with_idx.len());
+    if opts.case_sensitive {
+        for (orig_i, &(_, ch)) in chars_with_idx.iter().enumerate() {
+            cmp_chars.push((ch, orig_i));
+        }
+    } else {
+        for (orig_i, &(_, ch)) in chars_with_idx.iter().enumerate() {
+            for lc in ch.to_lowercase() {
+                cmp_chars.push((lc, orig_i));
+            }
+        }
+    }
+
+    let mut i = 0;
+    while i + q_chars.len() <= cmp_chars.len() {
+        let matched = q_chars
+            .iter()
+            .enumerate()
+            .all(|(k, &qc)| cmp_chars[i + k].0 == qc);
+        if matched {
+            let start_orig_i = cmp_chars[i].1;
+            let last_orig_i = cmp_chars[i + q_chars.len() - 1].1;
+            let end_orig_i = last_orig_i + 1;
+            let byte_start = chars_with_idx[start_orig_i].0;
+            let byte_end = if end_orig_i < chars_with_idx.len() {
+                chars_with_idx[end_orig_i].0
+            } else {
+                text.len()
+            };
+
+            let inside_tag = opts.ignore_tags
+                && (tag_mask[byte_start] || tag_mask[byte_end.saturating_sub(1)]);
+
+            let boundary_ok = if opts.whole_word {
+                let left_ok = start_orig_i == 0 || !is_word_char(chars_with_idx[start_orig_i - 1].1);
+                let right_ok = end_orig_i == chars_with_idx.len()
+                    || !is_word_char(chars_with_idx[end_orig_i].1);
+                left_ok && right_ok
+            } else {
+                true
+            };
+
+            if !inside_tag && boundary_ok {
+                out.push((byte_start, byte_end));
+                i += q_chars.len();
+                continue;
+            }
+        }
+        i += 1;
+    }
+    out
+}
+
+fn build_tag_mask(text: &str) -> Vec<bool> {
+    let mut mask = vec![false; text.len()];
+    let mut in_angle = false;
+    let mut in_brace = false;
+    for (idx, b) in text.bytes().enumerate() {
+        if b == b'<' {
+            in_angle = true;
+        } else if b == b'{' {
+            in_brace = true;
+        }
+        if in_angle || in_brace {
+            mask[idx] = true;
+        }
+        if b == b'>' {
+            in_angle = false;
+        } else if b == b'}' {
+            in_brace = false;
+        }
+    }
+    mask
+}
+
+#[inline]
+fn is_word_char(ch: char) -> bool {
+    ch.is_alphanumeric() || ch == '_' || ch == '\u{200C}'
+}

@@ -1,0 +1,12 @@
+[package]
+name = "sub_media"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+subcore = { path = "../../vendor/subs-editor-core/crates/subcore" }
+
+[lints]
+workspace = true

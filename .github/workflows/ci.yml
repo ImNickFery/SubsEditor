@@ -1,0 +1,49 @@
+name: CI (Ubuntu 26.04 + Rust 1.100.1 + Slint 1.19.0)
+
+on:
+  push:
+    branches: ["main", "master"]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  desktop-and-core:
+    name: Core Tests, Strict Clippy & Desktop Slint Build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install Linux GUI system dependencies for Slint
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config build-essential cmake \
+            libfontconfig1-dev libfreetype6-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev \
+            libwayland-dev libx11-dev libxcb-shape0-dev libxcb-xfixes0-dev \
+            libgl1-mesa-dev libegl1-mesa-dev libdbus-1-dev libudev-dev
+
+      - name: Install Rust 1.100.1
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --component clippy,rustfmt
+          rustup default 1.100.1
+          rustc --version
+          cargo --version
+
+      - name: Strict Clippy check (workspace)
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Run unit tests (workspace)
+        run: cargo test --workspace --all-targets -- --nocapture
+
+      - name: Build Pure Rust Desktop release binary
+        run: cargo build --release -p sub_app_ui --bin subs-editor
+
+      - name: Run vendored core tests (subcore + subbitmap)
+        run: cargo test --manifest-path vendor/subs-editor-core/Cargo.toml --workspace --all-targets

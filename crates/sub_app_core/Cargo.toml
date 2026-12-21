@@ -1,0 +1,14 @@
+[package]
+name = "sub_app_core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+subcore = { path = "../../vendor/subs-editor-core/crates/subcore" }
+subbitmap = { path = "../../vendor/subs-editor-core/crates/subbitmap" }
+sub_media = { path = "../sub_media" }
+
+[lints]
+workspace = true

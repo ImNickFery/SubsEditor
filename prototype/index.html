@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Subs Editor — Interactive Monochrome UI Prototype</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500&family=Vazirmatn:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="harness">
+    <header class="harness-bar" id="harness-bar" aria-label="Prototype device switcher"></header>
+    <main class="harness-stage" id="harness-stage">
+      <div class="device-frame" id="device-frame"></div>
+    </main>
+    <div class="device-meta" id="device-meta"></div>
+    <div class="sr-only" aria-live="polite" id="live-region"></div>
+  </div>
+  <script src="./app.js"></script>
+</body>
+</html>

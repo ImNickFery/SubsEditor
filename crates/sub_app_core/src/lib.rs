@@ -1,0 +1,662 @@
+#![forbid(unsafe_code)]
+//! UI-agnostic application core & layout brain for the cross-platform subtitle editor.
+//!
+//! Wraps [`subcore`] (`subs-editor-core`), [`subbitmap`], and [`sub_media`] so Android
+//! (Jetpack Compose + Media3 + Skia Canvas), Desktop, and iOS share **one exact engine**
+//! for layout classes, Priority Shedding Ladder, asymmetric overlapping timeline lanes,
+//! live QC/CPS telemetry, glossary consistency, snapshots, and TalkBack semantics.
+
+pub use sub_media;
+pub use subbitmap;
+pub use subcore;
+
+use std::collections::BTreeMap;
+use subcore::autobreak::{BreakOptions, auto_break_line};
+use subcore::bridge::SessionHost;
+use subcore::formats::{FormatRegistry, ParseOptions, SaveOptions};
+use subcore::history::HistoryStack;
+use subcore::model::{Cue, Subtitle};
+use subcore::ops::{merge_cues, split_cue};
+use subcore::qc::{QcProfile, QcReport, QcSeverity, check_qc};
+use subcore::richtext::strip_tags;
+use subcore::rtl::visible_char_count;
+use subcore::sync::{LinearSync, change_frame_rate, shift_all, snap_to_shot_changes};
+use subcore::time::{FrameRate, Timestamp};
+
+/// Two-dimensional responsive layout class combining width and height (`dp`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WindowSizeClass {
+    /// `width < 600dp` — 3 focused mobile views (`Browse` / `Translate` / `Timing`).
+    CompactPortrait,
+    /// `width >= 600dp && height < 480dp` — lightweight 2-column landscape editor.
+    CompactLandscape,
+    /// `600 <= width < 840dp && height >= 480dp` — 2-tier tablet/foldable layout.
+    Medium,
+    /// `840 <= width < 1200dp && height >= 480dp` — 3-zone studio + overlay inspector.
+    ExpandedStandard,
+    /// `width >= 1200dp && height >= 480dp` — 3-zone studio + push 4th-column inspector.
+    ExpandedWide,
+}
+
+impl WindowSizeClass {
+    /// Classifies a window viewport in logical `dp`.
+    pub fn classify(width_dp: f32, height_dp: f32) -> Self {
+        if width_dp < 600.0 {
+            Self::CompactPortrait
+        } else if height_dp < 480.0 {
+            Self::CompactLandscape
+        } else if width_dp < 840.0 {
+            Self::Medium
+        } else if width_dp < 1200.0 {
+            Self::ExpandedStandard
+        } else {
+            Self::ExpandedWide
+        }
+    }
+
+    /// Whether the inspector drawer should push the layout (true) or overlay the table (false).
+    pub fn inspector_pushes_layout(self) -> bool {
+        matches!(self, Self::ExpandedWide)
+    }
+
+    /// Recommended cue-number column width (`dp`) preventing horizontal jitter.
+    pub fn cue_number_column_dp(total_cues: usize) -> u16 {
+        if total_cues >= 10_000 {
+            48
+        } else if total_cues >= 1_000 {
+            40
+        } else {
+            32
+        }
+    }
+
+    /// Hard vertical cap (`dp`) preventing `9:16` vertical videos from swallowing the phone screen.
+    pub fn max_video_height_dp(usable_height_dp: f32, aspect_width: f32, aspect_height: f32) -> f32 {
+        let ratio = if aspect_width > 0.0 {
+            aspect_height / aspect_width
+        } else {
+            9.0 / 16.0
+        };
+        let natural = (usable_height_dp * 0.52) * ratio;
+        let cap = usable_height_dp * 0.36;
+        natural.min(cap).max(120.0)
+    }
+}
+
+/// Priority Shedding Ladder for Mobile `Focus Translate` when the virtual keyboard (`IME`) is open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FocusSheddingTier {
+    /// `avail >= 490dp`: mini-media `72dp`, prev/next context visible, full ref box.
+    Full,
+    /// `400 <= avail < 490dp`: hide next context, cap ref box to 2 lines, compact prev pill.
+    Compact,
+    /// `avail < 400dp` (e.g. `360×740` + `300dp` Gboard): collapse mini-media to `56dp` (`100×56`).
+    Tight,
+}
+
+impl FocusSheddingTier {
+    /// Picks the exact tier for the remaining viewport height above the keyboard (`dp`).
+    pub fn for_height_above_ime(avail_dp: f32) -> Self {
+        if avail_dp >= 490.0 {
+            Self::Full
+        } else if avail_dp >= 400.0 {
+            Self::Compact
+        } else {
+            Self::Tight
+        }
+    }
+
+    /// Mini-media row height (`dp`), `0` when no video is attached.
+    pub fn mini_media_height_dp(self, has_video: bool) -> u16 {
+        if !has_video {
+            0
+        } else if matches!(self, Self::Tight) {
+            56
+        } else {
+            72
+        }
+    }
+}
+
+/// Gap relationship between two consecutive cues.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GapKind {
+    /// Meets or exceeds active QC profile `min_gap_ms`.
+    Healthy(i64),
+    /// Non-negative gap shorter than `min_gap_ms`.
+    ShortGap(i64),
+    /// Negative gap (time overlap in milliseconds).
+    Overlap(i64),
+}
+
+/// Positioned timeline block supporting **asymmetric `48dp` active / `20dp` inactive** overlap lanes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TimelineBlockLayout {
+    /// Internal cue ID.
+    pub cue_id: u64,
+    /// 1-based cue display number.
+    pub number: usize,
+    /// Start timestamp in microseconds.
+    pub start_us: i64,
+    /// End timestamp in microseconds.
+    pub end_us: i64,
+    /// Assigned lane (`0` or `1`).
+    pub lane: u8,
+    /// Rendered block height in logical `dp` (`48` when active overlapping, `20` inactive overlapping, `68` solo).
+    pub height_dp: u16,
+    /// Whether this cue overlaps its neighbor.
+    pub overlaps: bool,
+    /// Highest QC severity for this cue.
+    pub severity: QcSeverity,
+}
+
+/// Computes asymmetric dynamic 2-lane heights so touch handles stay `48dp` on the active cue.
+pub fn compute_asymmetric_lanes(
+    sub: &Subtitle,
+    active_cue_id: u64,
+    qc: &QcReport,
+) -> Vec<TimelineBlockLayout> {
+    let mut sev_by_num: BTreeMap<usize, QcSeverity> = BTreeMap::new();
+    for issue in &qc.issues {
+        sev_by_num
+            .entry(issue.cue_number)
+            .and_modify(|s| {
+                if issue.severity > *s {
+                    *s = issue.severity;
+                }
+            })
+            .or_insert(issue.severity);
+    }
+
+    let mut lane_end = [i64::MIN, i64::MIN];
+    let mut raw: Vec<(usize, u8, bool)> = Vec::with_capacity(sub.cues.len());
+    let mut any_overlap = false;
+
+    for (i, cue) in sub.cues.iter().enumerate() {
+        let s = cue.start.as_micros();
+        let e = cue.end.as_micros();
+        let overlaps = i > 0 && s < sub.cues[i - 1].end.as_micros();
+        if overlaps {
+            any_overlap = true;
+        }
+        let lane = if s < lane_end[0] { 1u8 } else { 0u8 };
+        lane_end[lane as usize] = lane_end[lane as usize].max(e);
+        raw.push((i, lane, overlaps));
+    }
+
+    sub.cues
+        .iter()
+        .zip(raw)
+        .map(|(cue, (i, lane, overlaps))| {
+            let num = i + 1;
+            let height_dp = if !any_overlap {
+                64
+            } else if cue.id == active_cue_id {
+                48
+            } else {
+                20
+            };
+            TimelineBlockLayout {
+                cue_id: cue.id,
+                number: num,
+                start_us: cue.start.as_micros(),
+                end_us: cue.end.as_micros(),
+                lane,
+                height_dp,
+                overlaps,
+                severity: sev_by_num.get(&num).copied().unwrap_or(QcSeverity::Info),
+            }
+        })
+        .collect()
+}
+
+/// Live telemetry readout for the active cue editor and hardware-style CPS VU meter.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CueTelemetry {
+    /// Reading speed in visible characters per second.
+    pub cps: f64,
+    /// Longest visible line in characters.
+    pub max_cpl: usize,
+    /// Number of lines in the cue.
+    pub line_count: usize,
+    /// Cue duration in milliseconds.
+    pub duration_ms: i64,
+    /// VU meter percentage (`0.0..=100.0`, where `76.9%` equals `100%` of `max_cps`).
+    pub vu_percent: f32,
+    /// Gap relative to the previous cue.
+    pub gap_from_prev: Option<GapKind>,
+}
+
+/// Computes live [`CueTelemetry`] for one cue against the active [`QcProfile`].
+pub fn compute_cue_telemetry(
+    cue: &Cue,
+    prev_cue: Option<&Cue>,
+    profile: &QcProfile,
+) -> CueTelemetry {
+    let clean = strip_tags(&cue.text);
+    let lines: Vec<&str> = clean.lines().collect();
+    let line_count = lines.len().max(1);
+    let max_cpl = lines
+        .iter()
+        .map(|l| visible_char_count(l))
+        .max()
+        .unwrap_or(0);
+    let total_chars: usize = lines.iter().map(|l| visible_char_count(l)).sum();
+    let duration_ms = cue.duration().as_millis_rounded().max(1);
+    let cps = (total_chars as f64) / ((duration_ms as f64) / 1000.0);
+    let vu_percent = ((cps / (profile.max_cps * 1.3)) * 100.0).clamp(0.0, 100.0) as f32;
+
+    let gap_from_prev = prev_cue.map(|p| {
+        let gap_ms = (cue.start - p.end).as_millis_rounded();
+        if gap_ms < 0 {
+            GapKind::Overlap(gap_ms)
+        } else if gap_ms < profile.min_gap_ms {
+            GapKind::ShortGap(gap_ms)
+        } else {
+            GapKind::Healthy(gap_ms)
+        }
+    });
+
+    CueTelemetry {
+        cps,
+        max_cpl,
+        line_count,
+        duration_ms,
+        vu_percent,
+        gap_from_prev,
+    }
+}
+
+/// User glossary mapping enforcing consistent Persian spelling & character names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GlossaryRule {
+    /// Discouraged or inconsistent form (e.g. `"حیاط وحش"`).
+    pub wrong: String,
+    /// Canonical preferred form (e.g. `"حیات وحش"`).
+    pub canonical: String,
+}
+
+/// Named in-memory snapshot for crash-recovery / manual checkpoints.
+#[derive(Debug, Clone)]
+pub struct SnapshotRecord {
+    /// Stable snapshot ID.
+    pub id: u64,
+    /// Human-readable checkpoint label.
+    pub label: String,
+    /// Saved subtitle state.
+    pub subtitle: Subtitle,
+}
+
+/// Entry in the Navigation Drawer Quick Filter / `Ctrl+K` Command Palette.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommandItem {
+    /// Stable command identifier.
+    pub id: &'static str,
+    /// English label.
+    pub label_en: &'static str,
+    /// Persian label.
+    pub label_fa: &'static str,
+    /// Optional keyboard shortcut hint.
+    pub shortcut: &'static str,
+}
+
+/// Built-in commands powering both the Drawer Quick Filter and `Ctrl+K` Command Palette.
+pub const BUILTIN_COMMANDS: &[CommandItem] = &[
+    CommandItem { id: "open", label_en: "Open subtitle", label_fa: "باز کردن زیرنویس", shortcut: "Ctrl+O" },
+    CommandItem { id: "export", label_en: "Export / Convert", label_fa: "خروجی و تبدیل فرمت", shortcut: "Ctrl+E" },
+    CommandItem { id: "shift", label_en: "Shift timing", label_fa: "جابه‌جایی زمانی", shortcut: "" },
+    CommandItem { id: "fps", label_en: "Convert FPS", label_fa: "تبدیل کسری FPS", shortcut: "" },
+    CommandItem { id: "point_sync", label_en: "Visual point sync", label_fa: "سینک نقطه‌ای", shortcut: "" },
+    CommandItem { id: "fix", label_en: "Fix common errors (42)", label_fa: "اصلاح خطاهای رایج", shortcut: "" },
+    CommandItem { id: "search", label_en: "Search / Regex replace", label_fa: "جست‌وجو و جایگزینی", shortcut: "Ctrl+F" },
+    CommandItem { id: "sdh", label_en: "Clean SDH / HI", label_fa: "پاک‌سازی SDH", shortcut: "" },
+    CommandItem { id: "balance", label_en: "Auto-balance 2 lines", label_fa: "تراز ۲ سطری خط", shortcut: "Ctrl+Shift+B" },
+    CommandItem { id: "split", label_en: "Split cue", label_fa: "تقسیم خط", shortcut: "Ctrl+Shift+S" },
+    CommandItem { id: "glossary", label_en: "Glossary & consistency", label_fa: "واژه‌نامه و یکدستی", shortcut: "" },
+    CommandItem { id: "snapshots", label_en: "Recovery snapshots", label_fa: "اسنپ‌شات‌های بازیابی", shortcut: "" },
+    CommandItem { id: "qc_next", label_en: "Next QC issue", label_fa: "خطای QC بعدی", shortcut: "F8" },
+];
+
+/// Filters [`BUILTIN_COMMANDS`] case-insensitively across both EN and FA labels.
+pub fn filter_commands(query: &str) -> Vec<&'static CommandItem> {
+    let q = query.trim().to_lowercase();
+    if q.is_empty() {
+        return BUILTIN_COMMANDS.iter().collect();
+    }
+    BUILTIN_COMMANDS
+        .iter()
+        .filter(|c| {
+            c.id.contains(&q)
+                || c.label_en.to_lowercase().contains(&q)
+                || c.label_fa.contains(query.trim())
+        })
+        .collect()
+}
+
+/// Formats an accessible TalkBack / VoiceOver announcement for a subtitle cue.
+pub fn describe_cue_for_screen_reader(
+    number: usize,
+    cue: &Cue,
+    telemetry: &CueTelemetry,
+    profile: &QcProfile,
+    persian: bool,
+) -> String {
+    let text = strip_tags(&cue.text).replace('\n', " ");
+    let speed_warn = telemetry.cps > profile.max_cps;
+    if persian {
+        let warn = if speed_warn {
+            format!("، هشدار سرعت بیشتر از سقف {}", profile.max_cps)
+        } else {
+            String::new()
+        };
+        format!(
+            "خط {}، زمان {} تا {}، سرعت {:.1} کاراکتر بر ثانیه{}، متن: {}",
+            number, cue.start, cue.end, telemetry.cps, warn, text
+        )
+    } else {
+        let warn = if speed_warn {
+            format!(", exceeds {} CPS limit", profile.max_cps)
+        } else {
+            String::new()
+        };
+        format!(
+            "Cue {}, {} to {}, {:.1} CPS{}, {}",
+            number, cue.start, cue.end, telemetry.cps, warn, text
+        )
+    }
+}
+
+/// Unified stateful application controller wrapping [`subcore`]'s JSON-RPC [`SessionHost`]
+/// plus active-editor state, glossary, snapshots, and QC profile.
+pub struct AppController {
+    /// Underlying multi-document JSON-RPC host from `subcore`.
+    pub host: SessionHost,
+    /// Active subtitle document edited directly by UI actions.
+    pub subtitle: Subtitle,
+    /// Undo/redo history stack.
+    pub history: HistoryStack,
+    /// Active broadcast QC profile.
+    pub qc_profile: QcProfile,
+    /// Active UI glossary rules.
+    pub glossary: Vec<GlossaryRule>,
+    /// Named recovery snapshots.
+    pub snapshots: Vec<SnapshotRecord>,
+    next_snapshot_id: u64,
+    /// Format registry reused for load/save operations.
+    registry: FormatRegistry,
+}
+
+impl Default for AppController {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl AppController {
+    /// Creates a new controller initialized with `Netflix FA (RTL)` QC profile and all 28 codecs.
+    pub fn new() -> Self {
+        Self {
+            host: SessionHost::new(),
+            subtitle: Subtitle::new(),
+            history: HistoryStack::new(200),
+            qc_profile: QcProfile::NETFLIX_FA,
+            glossary: Vec::new(),
+            snapshots: Vec::new(),
+            next_snapshot_id: 1,
+            registry: FormatRegistry::with_builtins(),
+        }
+    }
+
+    /// Forward raw JSON-RPC 2.0 calls directly to `subcore::SessionHost`.
+    pub fn rpc_json(&mut self, request_json: &str) -> String {
+        self.host.handle_json(request_json)
+    }
+
+    /// Parses subtitle bytes (auto-detecting format & encoding incl. `Windows-1256`).
+    pub fn open_bytes(&mut self, bytes: &[u8]) -> subcore::Result<(String, u8, String)> {
+        let rep = self.registry.parse_bytes(bytes, &ParseOptions::default())?;
+        self.subtitle = rep.subtitle;
+        self.history.clear();
+        Ok((rep.format_id.to_string(), rep.confidence, rep.encoding.name().to_string()))
+    }
+
+    /// Exports the current document as UTF-8 text in `format_id` (e.g. `"srt"`, `"vtt"`, `"ass"`).
+    pub fn export_string(&self, format_id: &str) -> subcore::Result<String> {
+        let bytes = self
+            .registry
+            .save_bytes(&self.subtitle, format_id, &SaveOptions::default())?;
+        Ok(String::from_utf8_lossy(&bytes).into_owned())
+    }
+
+    /// Saves a named checkpoint snapshot of the active subtitle document.
+    pub fn save_snapshot(&mut self, label: impl Into<String>) -> u64 {
+        let id = self.next_snapshot_id;
+        self.next_snapshot_id += 1;
+        self.snapshots.insert(
+            0,
+            SnapshotRecord {
+                id,
+                label: label.into(),
+                subtitle: self.subtitle.clone(),
+            },
+        );
+        id
+    }
+
+    /// Restores a previously saved snapshot in one undoable transaction.
+    pub fn restore_snapshot(&mut self, snapshot_id: u64) -> bool {
+        if let Some(found) = self.snapshots.iter().find(|s| s.id == snapshot_id) {
+            self.history.checkpoint("Restore snapshot", &self.subtitle);
+            self.subtitle = found.subtitle.clone();
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Applies a single `Shift` across all cues in one undoable transaction.
+    pub fn shift_all_ms(&mut self, delta_ms: i64) {
+        self.history.checkpoint("Shift timing", &self.subtitle);
+        shift_all(&mut self.subtitle, Timestamp::from_millis(delta_ms));
+    }
+
+    /// Converts subtitle frame rate using exact rational arithmetic.
+    pub fn convert_fps(&mut self, from: FrameRate, to: FrameRate) -> subcore::Result<()> {
+        self.history.checkpoint("Convert FPS", &self.subtitle);
+        change_frame_rate(&mut self.subtitle, from, to)
+    }
+
+    /// Fits least-squares linear drift from 2+ `(old, new)` anchors and applies it atomically.
+    pub fn apply_linear_sync(&mut self, points: &[(Timestamp, Timestamp)]) -> subcore::Result<LinearSync> {
+        let fit = LinearSync::fit_points(points)?;
+        self.history.checkpoint("Linear sync", &self.subtitle);
+        fit.apply(&mut self.subtitle);
+        Ok(fit)
+    }
+
+    /// Snaps cue boundaries to detected video shot changes while respecting `min_gap_ms`.
+    pub fn snap_cuts(&mut self, shot_changes: &[Timestamp], threshold_ms: i64) -> usize {
+        self.history.checkpoint("Snap to shot changes", &self.subtitle);
+        snap_to_shot_changes(
+            &mut self.subtitle,
+            shot_changes,
+            Timestamp::from_millis(threshold_ms),
+            Timestamp::from_millis(self.qc_profile.min_gap_ms),
+        )
+    }
+
+    /// Smart tag-safe Persian/English 2-line balancer for one cue.
+    pub fn auto_break_cue(&mut self, index: usize) -> bool {
+        let Some(cue) = self.subtitle.cues.get(index) else {
+            return false;
+        };
+        let opts = BreakOptions {
+            max_line_length: self.qc_profile.max_cpl,
+            single_line_max: self.qc_profile.max_cpl,
+            preserve_dialogue: true,
+        };
+        let next = auto_break_line(&cue.text, &opts);
+        if next != cue.text {
+            self.history.checkpoint("Auto-break cue", &self.subtitle);
+            self.subtitle.cues[index].text = next;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Splits a cue into two proportional cues (undoable).
+    pub fn split_at(&mut self, index: usize) -> subcore::Result<()> {
+        self.history.checkpoint("Split cue", &self.subtitle);
+        split_cue(&mut self.subtitle, index)
+    }
+
+    /// Merges cue `index` with `index + 1` (undoable).
+    pub fn merge_next(&mut self, index: usize, as_dialogue: bool) -> subcore::Result<()> {
+        self.history.checkpoint("Merge cues", &self.subtitle);
+        merge_cues(&mut self.subtitle, index, as_dialogue)
+    }
+
+    /// Applies all configured glossary rules in a single undoable transaction.
+    pub fn unify_glossary(&mut self) -> usize {
+        if self.glossary.is_empty() {
+            return 0;
+        }
+        let mut changed = 0usize;
+        let mut next = self.subtitle.clone();
+        for cue in &mut next.cues {
+            let mut updated = cue.text.clone();
+            for rule in &self.glossary {
+                if !rule.wrong.is_empty() && updated.contains(&rule.wrong) {
+                    updated = updated.replace(&rule.wrong, &rule.canonical);
+                }
+            }
+            if updated != cue.text {
+                cue.text = updated;
+                changed += 1;
+            }
+        }
+        if changed > 0 {
+            self.history.checkpoint("Unify glossary", &self.subtitle);
+            self.subtitle = next;
+        }
+        changed
+    }
+
+    /// Commits a newly spotted cue from `Hold-to-Spot` or single-tap `In`/`Out` (with BT latency offset).
+    pub fn commit_spotted_cue(&mut self, start_ms: i64, end_ms: i64, bt_latency_offset_ms: i64, text: impl Into<String>) -> u64 {
+        self.history.checkpoint("Spot cue", &self.subtitle);
+        let s = Timestamp::from_millis((start_ms - bt_latency_offset_ms).max(0));
+        let e = Timestamp::from_millis((end_ms - bt_latency_offset_ms).max(s.as_millis_rounded() + 250));
+        let id = self.subtitle.push_cue(s, e, text);
+        self.subtitle.sort_by_time();
+        id
+    }
+
+    /// Runs the active QC linter over the whole document.
+    pub fn run_qc(&self) -> QcReport {
+        check_qc(&self.subtitle, &self.qc_profile)
+    }
+
+    /// Steps back one transaction, returning its label if available.
+    pub fn undo(&mut self) -> Option<String> {
+        self.history.undo(&mut self.subtitle)
+    }
+
+    /// Steps forward one transaction, returning its label if available.
+    pub fn redo(&mut self) -> Option<String> {
+        self.history.redo(&mut self.subtitle)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn window_size_class_2d_breakpoints() {
+        assert_eq!(WindowSizeClass::classify(360.0, 740.0), WindowSizeClass::CompactPortrait);
+        assert_eq!(WindowSizeClass::classify(844.0, 390.0), WindowSizeClass::CompactLandscape);
+        assert_eq!(WindowSizeClass::classify(768.0, 1024.0), WindowSizeClass::Medium);
+        assert_eq!(WindowSizeClass::classify(960.0, 720.0), WindowSizeClass::ExpandedStandard);
+        assert!(!WindowSizeClass::ExpandedStandard.inspector_pushes_layout());
+        assert_eq!(WindowSizeClass::classify(1280.0, 800.0), WindowSizeClass::ExpandedWide);
+        assert!(WindowSizeClass::ExpandedWide.inspector_pushes_layout());
+        assert_eq!(WindowSizeClass::cue_number_column_dp(500), 32);
+        assert_eq!(WindowSizeClass::cue_number_column_dp(2500), 40);
+        assert_eq!(WindowSizeClass::cue_number_column_dp(12000), 48);
+    }
+
+    #[test]
+    fn focus_shedding_ladder() {
+        assert_eq!(FocusSheddingTier::for_height_above_ime(520.0), FocusSheddingTier::Full);
+        assert_eq!(FocusSheddingTier::for_height_above_ime(440.0), FocusSheddingTier::Compact);
+        assert_eq!(FocusSheddingTier::for_height_above_ime(392.0), FocusSheddingTier::Tight);
+        assert_eq!(FocusSheddingTier::Tight.mini_media_height_dp(true), 56);
+        assert_eq!(FocusSheddingTier::Full.mini_media_height_dp(false), 0);
+    }
+
+    #[test]
+    fn asymmetric_overlap_lanes_keep_48dp_active() {
+        let mut sub = Subtitle::new();
+        let id1 = sub.push_cue(Timestamp::from_millis(1000), Timestamp::from_millis(4000), "First");
+        let id2 = sub.push_cue(Timestamp::from_millis(3500), Timestamp::from_millis(6000), "Overlap");
+        let qc = check_qc(&sub, &QcProfile::NETFLIX_FA);
+        let lanes = compute_asymmetric_lanes(&sub, id2, &qc);
+        assert_eq!(lanes.len(), 2);
+        let b1 = lanes.iter().find(|b| b.cue_id == id1).unwrap();
+        let b2 = lanes.iter().find(|b| b.cue_id == id2).unwrap();
+        assert_eq!(b2.height_dp, 48);
+        assert_eq!(b1.height_dp, 20);
+        assert_ne!(b1.lane, b2.lane);
+    }
+
+    #[test]
+    fn controller_shift_glossary_snapshot_and_undo() {
+        let mut ctrl = AppController::new();
+        ctrl.subtitle.push_cue(Timestamp::from_millis(1000), Timestamp::from_millis(3500), "مستند حیاط وحش");
+        ctrl.glossary.push(GlossaryRule {
+            wrong: "حیاط وحش".into(),
+            canonical: "حیات وحش".into(),
+        });
+        let snap_id = ctrl.save_snapshot("initial");
+        assert_eq!(ctrl.unify_glossary(), 1);
+        assert_eq!(ctrl.subtitle.cues[0].text, "مستند حیات وحش");
+        assert!(ctrl.undo().is_some());
+        assert_eq!(ctrl.subtitle.cues[0].text, "مستند حیاط وحش");
+
+        ctrl.shift_all_ms(500);
+        assert_eq!(ctrl.subtitle.cues[0].start.as_millis_rounded(), 1500);
+        assert!(ctrl.restore_snapshot(snap_id));
+        assert_eq!(ctrl.subtitle.cues[0].start.as_millis_rounded(), 1000);
+    }
+
+    #[test]
+    fn controller_spot_and_linear_sync() {
+        let mut ctrl = AppController::new();
+        ctrl.commit_spotted_cue(2000, 4000, 150, "Spotted");
+        assert_eq!(ctrl.subtitle.cues[0].start.as_millis_rounded(), 1850);
+        assert_eq!(ctrl.subtitle.cues[0].end.as_millis_rounded(), 3850);
+
+        ctrl.subtitle.push_cue(Timestamp::from_millis(10_000), Timestamp::from_millis(12_000), "End");
+        let fit = ctrl
+            .apply_linear_sync(&[
+                (Timestamp::from_millis(1850), Timestamp::from_millis(2850)),
+                (Timestamp::from_millis(10_000), Timestamp::from_millis(11_000)),
+            ])
+            .expect("linear sync fit");
+        assert!((fit.scale - 1.0).abs() < 1e-6);
+        assert_eq!(ctrl.subtitle.cues[0].start.as_millis_rounded(), 2850);
+    }
+
+    #[test]
+    fn command_palette_and_screen_reader_text() {
+        assert!(!filter_commands("fps").is_empty());
+        assert!(!filter_commands("واژه‌نامه").is_empty());
+        let mut sub = Subtitle::new();
+        sub.push_cue(Timestamp::from_millis(0), Timestamp::from_millis(2000), "سلام دنیا");
+        let tel = compute_cue_telemetry(&sub.cues[0], None, &QcProfile::NETFLIX_FA);
+        let desc = describe_cue_for_screen_reader(1, &sub.cues[0], &tel, &QcProfile::NETFLIX_FA, true);
+        assert!(desc.contains("خط 1"));
+    }
+}
