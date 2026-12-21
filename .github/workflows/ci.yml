@@ -36,6 +36,9 @@ jobs:
           rustc --version
           cargo --version
 
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
       - name: Strict Clippy check (workspace)
         run: cargo clippy --workspace --all-targets -- -D warnings
 
