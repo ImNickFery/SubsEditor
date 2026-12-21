@@ -1,0 +1,385 @@
+//! Per-language font settings and independent Unicode BiDi direction engine.
+//!
+//! Ensures UI language direction (e.g. English LTR) and subtitle text direction
+//! (e.g. Persian RTL) work completely independently and professionally.
+
+/// Explicit or automatic paragraph direction for subtitle text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TextDirection {
+    /// Detect direction per cue from the first strong Unicode directional character.
+    #[default]
+    Auto,
+    /// Force right-to-left layout (Persian, Arabic, Hebrew).
+    Rtl,
+    /// Force left-to-right layout (English, Latin, Cyrillic).
+    Ltr,
+}
+
+impl TextDirection {
+    /// Integer code used across the UI boundary (`0=Auto, 1=RTL, 2=LTR`).
+    pub const fn to_int(self) -> i32 {
+        match self {
+            Self::Auto => 0,
+            Self::Rtl => 1,
+            Self::Ltr => 2,
+        }
+    }
+
+    /// Converts a UI integer code back into [`TextDirection`].
+    pub const fn from_int(v: i32) -> Self {
+        match v {
+            1 => Self::Rtl,
+            2 => Self::Ltr,
+            _ => Self::Auto,
+        }
+    }
+
+    /// Human-readable label for persistence.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Rtl => "rtl",
+            Self::Ltr => "ltr",
+        }
+    }
+
+    /// Parses a persisted direction label.
+    pub fn parse(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "rtl" => Self::Rtl,
+            "ltr" => Self::Ltr,
+            _ => Self::Auto,
+        }
+    }
+}
+
+/// Curated font entry bundled in `ui/fonts/` (or system default when `family` is empty).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FontChoice {
+    /// Exact TrueType `name` table family name passed to Slint (`""` = system default).
+    pub family: &'static str,
+    /// Short display label in the font picker UI.
+    pub label: &'static str,
+    /// Native preview sample displayed next to the font name.
+    pub sample: &'static str,
+}
+
+/// Built-in Persian font families bundled inside `ui/fonts/`.
+pub const PERSIAN_FONTS: &[FontChoice] = &[
+    FontChoice {
+        family: "Vazirmatn",
+        label: "Vazirmatn",
+        sample: "وزیرمتن — پیش‌فرض",
+    },
+    FontChoice {
+        family: "IRANSansX",
+        label: "IRANSansX",
+        sample: "ایران‌سنس ایکس",
+    },
+    FontChoice {
+        family: "Yekan Bakh",
+        label: "Yekan Bakh",
+        sample: "یکان بخ",
+    },
+    FontChoice {
+        family: "SF Arabic",
+        label: "SF Arabic",
+        sample: "اس‌اف عربیک",
+    },
+    FontChoice {
+        family: "Ravi",
+        label: "Ravi",
+        sample: "راوی",
+    },
+    FontChoice {
+        family: "Far.Khodkar",
+        label: "Far.Khodkar",
+        sample: "خودکار",
+    },
+];
+
+/// Built-in Latin / English font choices (`""` = platform system font).
+pub const LATIN_FONTS: &[FontChoice] = &[
+    FontChoice {
+        family: "",
+        label: "System Default",
+        sample: "Roboto / Segoe / SF",
+    },
+    FontChoice {
+        family: "Vazirmatn",
+        label: "Vazirmatn",
+        sample: "Clean bilingual sans",
+    },
+    FontChoice {
+        family: "IRANSansX",
+        label: "IRANSansX",
+        sample: "Modern neutral sans",
+    },
+    FontChoice {
+        family: "Yekan Bakh",
+        label: "Yekan Bakh",
+        sample: "Geometric sans",
+    },
+    FontChoice {
+        family: "Ravi",
+        label: "Ravi",
+        sample: "Editorial sans",
+    },
+];
+
+/// Returns `true` if `ch` belongs to a strong RTL script (Persian, Arabic, Hebrew, etc.).
+fn is_strong_rtl(ch: char) -> bool {
+    let cp = ch as u32;
+    matches!(
+        cp,
+        0x0590..=0x08FF | 0xFB1D..=0xFDFF | 0xFE70..=0xFEFF | 0x10800..=0x10FFF | 0x1E800..=0x1EEFF
+    )
+}
+
+/// Returns `true` if `ch` is a strong LTR alphabetic character.
+fn is_strong_ltr(ch: char) -> bool {
+    ch.is_ascii_alphabetic()
+        || matches!(
+            ch as u32,
+            0x00C0..=0x02AF | 0x0370..=0x052F | 0x0900..=0x0D7F | 0x1100..=0x1FFF | 0x3040..=0x9FFF | 0xAC00..=0xD7AF
+        )
+}
+
+/// Strips inline subtitle tags (`{\...}` and `<...>`) before BiDi or script detection.
+fn strip_inline_tags(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut in_brace = false;
+    let mut in_angle = false;
+    for ch in input.chars() {
+        match ch {
+            '{' => in_brace = true,
+            '}' if in_brace => in_brace = false,
+            '<' => in_angle = true,
+            '>' if in_angle => in_angle = false,
+            _ if !in_brace && !in_angle => out.push(ch),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Detects the base paragraph direction using the Unicode first-strong-character rule (UAX #9).
+///
+/// Inline ASS/SRT tags such as `{\an8}` or `<i>` are ignored so Persian cues tagged with
+/// ASCII override tags are still accurately detected as `RTL`.
+pub fn detect_bidi_direction(text: &str) -> TextDirection {
+    let clean = strip_inline_tags(text);
+    for ch in clean.chars() {
+        if is_strong_rtl(ch) {
+            return TextDirection::Rtl;
+        }
+        if is_strong_ltr(ch) {
+            return TextDirection::Ltr;
+        }
+    }
+    TextDirection::Auto
+}
+
+/// Returns `true` when `text` contains any Persian/Arabic/Hebrew script character.
+pub fn contains_rtl_script(text: &str) -> bool {
+    strip_inline_tags(text).chars().any(is_strong_rtl)
+}
+
+/// Formats subtitle display text with an explicit Unicode direction mark when needed,
+/// keeping mixed Persian + English/number punctuation visually anchored on Skia/HarfBuzz.
+pub fn wrap_bidi_text(text: &str, rtl: bool) -> String {
+    if text.is_empty() {
+        return String::new();
+    }
+    // Strip existing leading isolate/override markers before applying cleanly.
+    let stripped = text
+        .trim_start_matches(['\u{200e}', '\u{200f}', '\u{2066}', '\u{2067}', '\u{2068}']);
+    if rtl {
+        format!("\u{200f}{stripped}")
+    } else {
+        format!("\u{200e}{stripped}")
+    }
+}
+
+/// Persistent user preferences for fonts, BiDi direction, and auto-update behavior.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppSettings {
+    /// UI locale Persian (`true`) vs English (`false`).
+    pub ui_persian: bool,
+    /// Font family for Persian UI chrome (default: `Vazirmatn`).
+    pub ui_font_fa: String,
+    /// Font family for English/Latin UI chrome (default: `""` = System Default).
+    pub ui_font_en: String,
+    /// Font family for Persian subtitle cues & editor input (default: `Vazirmatn`).
+    pub sub_font_fa: String,
+    /// Font family for English/Latin subtitle cues & editor input (default: `""` = System Default).
+    pub sub_font_en: String,
+    /// Subtitle direction override (`Auto` detects per cue independently of UI language).
+    pub sub_dir_mode: TextDirection,
+    /// Check for updates automatically every time the app opens.
+    pub auto_check_updates: bool,
+    /// GitHub Releases API or `update.json` manifest URL.
+    pub update_url: String,
+    /// Optional user-supplied token for checking a private GitHub repository (never hardcoded).
+    pub update_token: String,
+}
+
+impl Default for AppSettings {
+    fn default() -> Self {
+        Self {
+            ui_persian: false,
+            ui_font_fa: "Vazirmatn".to_string(),
+            ui_font_en: String::new(),
+            sub_font_fa: "Vazirmatn".to_string(),
+            sub_font_en: String::new(),
+            sub_dir_mode: TextDirection::Auto,
+            auto_check_updates: true,
+            update_url:
+                "https://api.github.com/repos/ImNickFery/subs-editor-app/releases/latest"
+                    .to_string(),
+            update_token: String::new(),
+        }
+    }
+}
+
+impl AppSettings {
+    /// Active font family for UI chrome based on the selected UI language.
+    pub fn resolve_ui_font(&self) -> &str {
+        if self.ui_persian {
+            self.ui_font_fa.as_str()
+        } else {
+            self.ui_font_en.as_str()
+        }
+    }
+
+    /// Resolves whether a subtitle cue should lay out right-to-left (`true`) or left-to-right (`false`).
+    ///
+    /// Completely independent of `ui_persian` so English UI + Persian subtitles works seamlessly.
+    pub fn resolve_cue_rtl(&self, cue_text: &str) -> bool {
+        match self.sub_dir_mode {
+            TextDirection::Rtl => true,
+            TextDirection::Ltr => false,
+            TextDirection::Auto => match detect_bidi_direction(cue_text) {
+                TextDirection::Rtl => true,
+                TextDirection::Ltr => false,
+                TextDirection::Auto => self.ui_persian,
+            },
+        }
+    }
+
+    /// Resolves the font family for a specific subtitle cue based on its script (independent of UI language).
+    pub fn resolve_cue_font(&self, cue_text: &str) -> &str {
+        let use_fa = match self.sub_dir_mode {
+            TextDirection::Rtl => true,
+            TextDirection::Ltr => contains_rtl_script(cue_text),
+            TextDirection::Auto => contains_rtl_script(cue_text)
+                || (cue_text.trim().is_empty() && self.ui_persian),
+        };
+        if use_fa {
+            self.sub_font_fa.as_str()
+        } else {
+            self.sub_font_en.as_str()
+        }
+    }
+
+    /// Index of a Persian font family inside [`PERSIAN_FONTS`] (0 if not found).
+    pub fn index_of_fa_font(family: &str) -> i32 {
+        PERSIAN_FONTS
+            .iter()
+            .position(|f| f.family == family)
+            .unwrap_or(0) as i32
+    }
+
+    /// Index of a Latin font family inside [`LATIN_FONTS`] (0 if not found).
+    pub fn index_of_en_font(family: &str) -> i32 {
+        LATIN_FONTS
+            .iter()
+            .position(|f| f.family == family)
+            .unwrap_or(0) as i32
+    }
+
+    /// Serializes settings into a tiny dependency-free UTF-8 `key=value` format.
+    pub fn encode(&self) -> String {
+        format!(
+            "ui_persian={}\nui_font_fa={}\nui_font_en={}\nsub_font_fa={}\nsub_font_en={}\nsub_dir_mode={}\nauto_check_updates={}\nupdate_url={}\nupdate_token={}\n",
+            self.ui_persian,
+            self.ui_font_fa,
+            self.ui_font_en,
+            self.sub_font_fa,
+            self.sub_font_en,
+            self.sub_dir_mode.as_str(),
+            self.auto_check_updates,
+            self.update_url,
+            self.update_token,
+        )
+    }
+
+    /// Parses settings written by [`Self::encode`]. Missing keys keep defaults.
+    pub fn decode(raw: &str) -> Self {
+        let mut s = Self::default();
+        for line in raw.lines() {
+            let Some((k, v)) = line.split_once('=') else {
+                continue;
+            };
+            let v = v.trim();
+            match k.trim() {
+                "ui_persian" => s.ui_persian = v == "true" || v == "1",
+                "ui_font_fa" => s.ui_font_fa = v.to_string(),
+                "ui_font_en" => s.ui_font_en = v.to_string(),
+                "sub_font_fa" => s.sub_font_fa = v.to_string(),
+                "sub_font_en" => s.sub_font_en = v.to_string(),
+                "sub_dir_mode" => s.sub_dir_mode = TextDirection::parse(v),
+                "auto_check_updates" => s.auto_check_updates = v == "true" || v == "1",
+                "update_url" if !v.is_empty() => s.update_url = v.to_string(),
+                "update_token" => s.update_token = v.to_string(),
+                _ => {}
+            }
+        }
+        s
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bidi_ignores_ass_and_html_tags() {
+        assert_eq!(detect_bidi_direction("{\\an8}سلام دنیا"), TextDirection::Rtl);
+        assert_eq!(detect_bidi_direction("<i>Hello world</i>"), TextDirection::Ltr);
+        assert_eq!(detect_bidi_direction("00:12:04 - تست"), TextDirection::Rtl);
+        assert_eq!(detect_bidi_direction("... 123 ..."), TextDirection::Auto);
+    }
+
+    #[test]
+    fn english_ui_with_persian_subtitles_stays_independent() {
+        let s = AppSettings {
+            ui_persian: false,
+            ui_font_en: String::new(),
+            sub_font_fa: "IRANSansX".to_string(),
+            sub_dir_mode: TextDirection::Auto,
+            ..AppSettings::default()
+        };
+        assert_eq!(s.resolve_ui_font(), "");
+        assert!(s.resolve_cue_rtl("در تاریکی شب‌های صحرا"));
+        assert_eq!(s.resolve_cue_font("در تاریکی شب‌های صحرا"), "IRANSansX");
+        assert!(!s.resolve_cue_rtl("The wildlife documentary"));
+        assert_eq!(s.resolve_cue_font("The wildlife documentary"), "");
+    }
+
+    #[test]
+    fn settings_round_trip() {
+        let orig = AppSettings {
+            ui_persian: true,
+            ui_font_fa: "Yekan Bakh".to_string(),
+            ui_font_en: "Ravi".to_string(),
+            sub_font_fa: "SF Arabic".to_string(),
+            sub_font_en: "Vazirmatn".to_string(),
+            sub_dir_mode: TextDirection::Rtl,
+            auto_check_updates: false,
+            update_url: "https://example.com/update.json".to_string(),
+            update_token: String::new(),
+        };
+        assert_eq!(AppSettings::decode(&orig.encode()), orig);
+    }
+}

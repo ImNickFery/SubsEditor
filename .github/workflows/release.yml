@@ -8,19 +8,50 @@ on:
       tag:
         description: "Release tag to publish (e.g. v0.1.5)"
         required: false
-        default: "v0.1.6"
+        default: "v0.1.7"
 
 permissions:
   contents: write
 
 env:
   CARGO_TERM_COLOR: always
+  FFMPEG_VERSION: "9.1"
 
 jobs:
+  fetch-ffmpeg:
+    name: Fetch FFmpeg ${{ env.FFMPEG_VERSION }} (Once)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Cache FFmpeg source tarball
+        id: cache-ff
+        uses: actions/cache@v4
+        with:
+          path: ffmpeg-src/ffmpeg-${{ env.FFMPEG_VERSION }}.tar.xz
+          key: ffmpeg-src-${{ env.FFMPEG_VERSION }}
+
+      - name: Download latest stable FFmpeg source (once for all matrix jobs)
+        if: steps.cache-ff.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p ffmpeg-src
+          curl -fsSL --retry 3 "https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSION}.tar.xz" \
+            -o "ffmpeg-src/ffmpeg-${FFMPEG_VERSION}.tar.xz"
+          ls -lh "ffmpeg-src/ffmpeg-${FFMPEG_VERSION}.tar.xz"
+          tar -tf "ffmpeg-src/ffmpeg-${FFMPEG_VERSION}.tar.xz" | head -n 5
+
+      - name: Share FFmpeg tarball with all matrix builds
+        uses: actions/upload-artifact@v4
+        with:
+          name: ffmpeg-src
+          path: ffmpeg-src/ffmpeg-${{ env.FFMPEG_VERSION }}.tar.xz
+          retention-days: 1
+
   build-android:
     name: Build (${{ matrix.target }})
+    needs: [fetch-ffmpeg]
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -110,26 +141,126 @@ jobs:
       - name: Install host build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends pkg-config cmake
+          sudo apt-get install -y --no-install-recommends pkg-config cmake nasm xz-utils
+
+      - name: Download shared FFmpeg source artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ffmpeg-src
+          path: /tmp/ffmpeg-src
+
+      - name: Cache compiled minimal FFmpeg (${{ matrix.abi }})
+        id: ff-bin-cache
+        uses: actions/cache@v4
+        with:
+          path: crates/sub_app_ui/runtime_libs/${{ matrix.abi }}/libffmpeg_bin.so
+          key: ffmpeg-${{ env.FFMPEG_VERSION }}-min-v1-${{ matrix.target }}
+
+      - name: Cross-compile ultra-lightweight FFmpeg (${{ matrix.abi }})
+        if: steps.ff-bin-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p "/tmp/ff-build-${{ matrix.abi }}" "crates/sub_app_ui/runtime_libs/${{ matrix.abi }}"
+          tar -xf "/tmp/ffmpeg-src/ffmpeg-${FFMPEG_VERSION}.tar.xz" -C "/tmp/ff-build-${{ matrix.abi }}" --strip-components=1
+          TOOLCHAIN="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64"
+          SYSROOT="$TOOLCHAIN/sysroot"
+          if [[ "${{ matrix.abi }}" == "arm64-v8a" ]]; then
+            FF_ARCH=aarch64
+            CLANG_PREFIX="aarch64-linux-android28"
+          else
+            FF_ARCH=x86_64
+            CLANG_PREFIX="x86_64-linux-android28"
+          fi
+          cd "/tmp/ff-build-${{ matrix.abi }}"
+          ./configure \
+            --target-os=android \
+            --arch="$FF_ARCH" \
+            --enable-cross-compile \
+            --cross-prefix="$TOOLCHAIN/bin/llvm-" \
+            --cc="$TOOLCHAIN/bin/${CLANG_PREFIX}-clang" \
+            --cxx="$TOOLCHAIN/bin/${CLANG_PREFIX}-clang++" \
+            --nm="$TOOLCHAIN/bin/llvm-nm" \
+            --ar="$TOOLCHAIN/bin/llvm-ar" \
+            --ranlib="$TOOLCHAIN/bin/llvm-ranlib" \
+            --strip="$TOOLCHAIN/bin/llvm-strip" \
+            --sysroot="$SYSROOT" \
+            --disable-everything --disable-doc --disable-htmlpages --disable-manpages \
+            --disable-podpages --disable-txtpages --disable-debug --disable-avdevice \
+            --disable-postproc --disable-network --disable-ffplay --disable-ffprobe \
+            --disable-autodetect --disable-x86asm \
+            --enable-small --enable-static --disable-shared --enable-pic \
+            --enable-ffmpeg --enable-avformat --enable-avcodec --enable-avutil \
+            --enable-swscale --enable-swresample \
+            --enable-protocol=file,pipe \
+            --enable-demuxer=matroska,mov,avi,mpegts,ogg,wav,flv,asf,srt,ass,webvtt \
+            --enable-muxer=rawvideo,pcm_s16le,null,srt,ass,webvtt \
+            --enable-decoder=h264,hevc,vp8,vp9,av1,mpeg4,mpeg2video,aac,mp3,opus,vorbis,flac,ac3,eac3,pcm_s16le,pcm_f32le,srt,subrip,ass,ssa,webvtt \
+            --enable-parser=h264,hevc,vp8,vp9,av1,mpeg4video,aac,mpegaudio,opus,vorbis,flac,ac3 \
+            --enable-filter=scale,format,aresample,aformat \
+            --enable-bsf=h264_mp4toannexb,hevc_mp4toannexb
+          make -j"$(nproc)" ffmpeg
+          "$TOOLCHAIN/bin/llvm-strip" ffmpeg
+          cp ffmpeg "$GITHUB_WORKSPACE/crates/sub_app_ui/runtime_libs/${{ matrix.abi }}/libffmpeg_bin.so"
+          chmod 755 "$GITHUB_WORKSPACE/crates/sub_app_ui/runtime_libs/${{ matrix.abi }}/libffmpeg_bin.so"
+          ls -lh "$GITHUB_WORKSPACE/crates/sub_app_ui/runtime_libs/${{ matrix.abi }}/libffmpeg_bin.so"
 
       - name: Install cargo-apk2
         run: cargo install cargo-apk2 --locked || cargo install cargo-apk2
 
-      - name: Generate release signing keystore
+      - name: Compute version_name & version_code from tag
+        id: ver
         run: |
+          set -euo pipefail
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" && -n "${{ inputs.tag }}" ]]; then
+            TAG="${{ inputs.tag }}"
+          elif [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            TAG="v0.1.7"
+          fi
+          VER="${TAG#v}"
+          IFS='.' read -r MAJ MIN PAT _ <<< "${VER%%-*}"
+          MAJ="${MAJ:-0}"; MIN="${MIN:-0}"; PAT="${PAT:-0}"
+          CODE=$(( MAJ * 1000000 + MIN * 1000 + PAT ))
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+          echo "SUBS_APP_VERSION=$VER" >> "$GITHUB_ENV"
+          sed -i "s/^version_name = .*/version_name = \"${VER}\"/" crates/sub_app_ui/Cargo.toml
+          sed -i "s/^version_code = .*/version_code = ${CODE}/" crates/sub_app_ui/Cargo.toml
+          echo "Stamped version_name=$VER version_code=$CODE"
+
+      - name: Prepare release signing keystore (persistent if secrets set)
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
           mkdir -p "$HOME/.android"
-          keytool -genkeypair -v \
-            -keystore "$HOME/.android/subs-editor-release.keystore" \
-            -storepass "subs-editor-ci" \
-            -keypass "subs-editor-ci" \
-            -alias "subs-editor" \
-            -keyalg RSA -keysize 2048 -validity 10000 \
-            -dname "CN=Subs Editor, OU=Dev, O=ImNickFery, L=Tehran, S=TE, C=IR"
+          KS="$HOME/.android/subs-editor-release.keystore"
+          if [[ -n "${KEYSTORE_B64:-}" ]]; then
+            echo "Using persistent signing keystore from GitHub Secrets (in-place updates enabled)."
+            echo "$KEYSTORE_B64" | base64 -d > "$KS"
+            echo "CARGO_APK_RELEASE_KEYSTORE_PASSWORD=${KEYSTORE_PASS}" >> "$GITHUB_ENV"
+            echo "CARGO_APK_RELEASE_KEY_ALIAS=${KEY_ALIAS:-subs-editor}" >> "$GITHUB_ENV"
+            echo "CARGO_APK_RELEASE_KEY_PASSWORD=${KEY_PASS:-$KEYSTORE_PASS}" >> "$GITHUB_ENV"
+          else
+            echo "::warning::ANDROID_KEYSTORE_BASE64 secret is not configured — generating a temporary CI keystore. Configure ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASSWORD / ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD for seamless in-place APK upgrades!"
+            keytool -genkeypair -v \
+              -keystore "$KS" \
+              -storepass "subs-editor-ci" \
+              -keypass "subs-editor-ci" \
+              -alias "subs-editor" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Subs Editor, OU=Dev, O=ImNickFery, L=Tehran, S=TE, C=IR"
+            echo "CARGO_APK_RELEASE_KEYSTORE_PASSWORD=subs-editor-ci" >> "$GITHUB_ENV"
+          fi
 
       - name: Build APK (${{ matrix.abi }})
         env:
           CARGO_TARGET_DIR: ${{ github.workspace }}/target
-          CARGO_APK_RELEASE_KEYSTORE_PASSWORD: "subs-editor-ci"
         working-directory: crates/sub_app_ui
         run: |
           set -euo pipefail
@@ -162,6 +293,7 @@ jobs:
 
   build-desktop:
     name: Build (${{ matrix.target }})
+    needs: [fetch-ffmpeg]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
     strategy:
@@ -214,6 +346,47 @@ jobs:
           cargo test --workspace --all-targets
           cargo test --manifest-path vendor/subs-editor-core/Cargo.toml --workspace --all-targets
 
+      - name: Download shared FFmpeg source artifact (Linux/macOS)
+        if: runner.os != 'Windows'
+        uses: actions/download-artifact@v4
+        with:
+          name: ffmpeg-src
+          path: /tmp/ffmpeg-src
+
+      - name: Build minimal FFmpeg sidecar (Linux/macOS)
+        if: runner.os != 'Windows'
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/ff-desktop
+          tar -xf "/tmp/ffmpeg-src/ffmpeg-${FFMPEG_VERSION}.tar.xz" -C /tmp/ff-desktop --strip-components=1
+          cd /tmp/ff-desktop
+          ./configure \
+            --disable-everything --disable-doc --disable-htmlpages --disable-manpages \
+            --disable-podpages --disable-txtpages --disable-debug --disable-avdevice \
+            --disable-postproc --disable-network --disable-ffplay --disable-ffprobe \
+            --disable-autodetect --disable-x86asm \
+            --enable-small --enable-static --disable-shared \
+            --enable-ffmpeg --enable-avformat --enable-avcodec --enable-avutil \
+            --enable-swscale --enable-swresample \
+            --enable-protocol=file,pipe \
+            --enable-demuxer=matroska,mov,avi,mpegts,ogg,wav,flv,asf,srt,ass,webvtt \
+            --enable-muxer=rawvideo,pcm_s16le,null,srt,ass,webvtt \
+            --enable-decoder=h264,hevc,vp8,vp9,av1,mpeg4,mpeg2video,aac,mp3,opus,vorbis,flac,ac3,eac3,pcm_s16le,pcm_f32le,srt,subrip,ass,ssa,webvtt \
+            --enable-parser=h264,hevc,vp8,vp9,av1,mpeg4video,aac,mpegaudio,opus,vorbis,flac,ac3 \
+            --enable-filter=scale,format,aresample,aformat \
+            --enable-bsf=h264_mp4toannexb,hevc_mp4toannexb
+          make -j"$(getconf _NPROCESSORS_ONLN)" ffmpeg
+          strip ffmpeg || true
+          cp ffmpeg "$GITHUB_WORKSPACE/ffmpeg-${{ matrix.target }}"
+          ls -lh "$GITHUB_WORKSPACE/ffmpeg-${{ matrix.target }}"
+
+      - name: Upload FFmpeg sidecar (Linux/macOS)
+        if: runner.os != 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ffmpeg-${{ matrix.target }}
+          path: ffmpeg-${{ matrix.target }}
+
       - name: Build release binary
         shell: bash
         run: |
@@ -239,10 +412,27 @@ jobs:
         with:
           path: dist
 
-      - name: Collect release assets
+      - name: Collect release assets & generate update.json
         run: |
           mkdir -p release-assets
           find dist -type f -exec cp {} release-assets/ \;
+          TAG="${{ steps.meta.outputs.tag }}"
+          VER="${TAG#v}"
+          IFS='.' read -r MAJ MIN PAT _ <<< "${VER%%-*}"
+          MAJ="${MAJ:-0}"; MIN="${MIN:-0}"; PAT="${PAT:-0}"
+          CODE=$(( MAJ * 1000000 + MIN * 1000 + PAT ))
+          BASE="https://github.com/${{ github.repository }}/releases/download/${TAG}"
+          cat > release-assets/update.json <<EOF
+          {
+            "tag": "${TAG}",
+            "version": "${VER}",
+            "version_code": ${CODE},
+            "name": "Subs Editor ${TAG}",
+            "notes": "Auto-update, per-language fonts (Vazirmatn default), and independent RTL/LTR BiDi engine.",
+            "apk_arm64_url": "${BASE}/subs-editor-aarch64-linux-android.apk",
+            "apk_x86_64_url": "${BASE}/subs-editor-x86_64-linux-android.apk"
+          }
+          EOF
           ls -lh release-assets/
 
       - name: Determine release tag
@@ -253,7 +443,7 @@ jobs:
           elif [[ "${{ github.ref }}" == refs/tags/* ]]; then
             echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
           else
-            echo "tag=v0.1.6" >> "$GITHUB_OUTPUT"
+            echo "tag=v0.1.7" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Publish GitHub Release

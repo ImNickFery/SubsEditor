@@ -1,0 +1,199 @@
+import { Tokens, DirEntryData, ShortcutData } from "../tokens.slint";
+import { CloseIcon, FolderIcon } from "../components/icons.slint";
+
+// Built-in pure Rust cross-platform file & folder browser (Android / Windows / macOS / Linux).
+export component FileBrowserSheet inherits Rectangle {
+    in property <bool> is-persian: false;
+    in property <string> ui-font-family: "";
+    in property <string> title-text: "Select file";
+    in property <bool> folder-mode: false;
+    in-out property <string> current-dir: "";
+    in property <string> error-text: "";
+    in property <[ShortcutData]> shortcuts;
+    in property <[DirEntryData]> entries;
+
+    callback close();
+    callback navigate-dir(string);
+    callback go-up();
+    callback select-entry(string, bool);
+    callback confirm-folder(string);
+    callback grant-storage();
+
+    background: #000000c0;
+    TouchArea { clicked => { root.close(); } }
+
+    Rectangle {
+        width: Math.min(parent.width - 16px, 600px);
+        height: Math.min(parent.height - 24px, 700px);
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: Tokens.radius-xl;
+        background: Tokens.bg-card;
+        border-width: 1px;
+        border-color: Tokens.border-strong;
+        clip: true;
+
+        TouchArea {}
+
+        VerticalLayout {
+            Rectangle {
+                height: 52px;
+                background: Tokens.bg-deep;
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 4px;
+                    Text {
+                        text: root.title-text;
+                        font-family: root.ui-font-family;
+                        font-size: 14px;
+                        font-weight: 500;
+                        color: Tokens.text-primary;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    Rectangle {
+                        width: 48px; height: 48px;
+                        CloseIcon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; }
+                        TouchArea { clicked => { root.close(); } }
+                    }
+                }
+            }
+
+            // Quick shortcuts strip
+            Rectangle {
+                height: 44px;
+                background: Tokens.bg-base;
+                HorizontalLayout {
+                    padding-left: 8px;
+                    padding-right: 8px;
+                    spacing: 6px;
+                    Rectangle {
+                        width: 40px; height: 32px; y: 6px;
+                        border-radius: Tokens.radius-sm; background: Tokens.bg-raised;
+                        Text { text: ".."; font-size: 12px; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; }
+                        TouchArea { clicked => { root.go-up(); } }
+                    }
+                    for s in root.shortcuts: Rectangle {
+                        height: 32px; y: 6px; horizontal-stretch: 1;
+                        border-radius: Tokens.radius-sm;
+                        background: Tokens.bg-raised;
+                        Text {
+                            text: s.label;
+                            font-size: 11px;
+                            color: Tokens.text-secondary;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        TouchArea { clicked => { root.navigate-dir(s.path); } }
+                    }
+                }
+            }
+
+            // Editable current path bar
+            Rectangle {
+                height: 40px;
+                background: Tokens.bg-deep;
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 6px;
+                    spacing: 6px;
+                    TextInput {
+                        text <=> root.current-dir;
+                        font-size: 11px;
+                        color: Tokens.text-secondary;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    Rectangle {
+                        width: 48px; height: 28px; y: 6px;
+                        border-radius: Tokens.radius-xs;
+                        background: Tokens.bg-raised;
+                        Text { text: "Go"; font-size: 11px; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; }
+                        TouchArea { clicked => { root.navigate-dir(root.current-dir); } }
+                    }
+                }
+            }
+
+            Rectangle { height: 1px; background: Tokens.border-hairline; }
+
+            if root.error-text != "": Rectangle {
+                background: Tokens.qc-err-bg;
+                VerticalLayout {
+                    padding: 12px;
+                    spacing: 6px;
+                    Text { text: root.error-text; font-size: 12px; color: Tokens.qc-err-text; wrap: word-wrap; }
+                    Rectangle {
+                        height: 32px; border-radius: Tokens.radius-xs; background: Tokens.bg-raised;
+                        Text {
+                            text: root.is-persian ? "اعطای دسترسی به حافظه" : "Grant storage access";
+                            font-size: 11px; color: Tokens.text-primary;
+                            horizontal-alignment: center; vertical-alignment: center;
+                        }
+                        TouchArea { clicked => { root.grant-storage(); } }
+                    }
+                }
+            }
+
+            Flickable {
+                vertical-stretch: 1;
+                content-width: self.width;
+                VerticalLayout {
+                    alignment: start;
+                    for e in root.entries: Rectangle {
+                        height: 50px;
+                        background: touch.has-hover ? Tokens.bg-raised : transparent;
+                        HorizontalLayout {
+                            padding-left: 14px;
+                            padding-right: 14px;
+                            spacing: 10px;
+                            if e.is-dir: FolderIcon {
+                                y: (parent.height - self.height) / 2;
+                                icon-color: Tokens.text-secondary;
+                            }
+                            Text {
+                                text: e.name;
+                                font-size: 13px;
+                                color: e.is-dir ? Tokens.text-primary : Tokens.text-secondary;
+                                horizontal-stretch: 1;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: e.size-label;
+                                font-size: 11px;
+                                color: Tokens.text-muted;
+                                vertical-alignment: center;
+                            }
+                        }
+                        Rectangle { y: parent.height - 1px; height: 1px; background: Tokens.border-hairline; }
+                        touch := TouchArea { clicked => { root.select-entry(e.full-path, e.is-dir); } }
+                    }
+                }
+            }
+
+            if root.folder-mode: Rectangle {
+                height: 60px;
+                background: Tokens.bg-deep;
+                HorizontalLayout {
+                    padding: 10px;
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        border-radius: Tokens.radius-md;
+                        background: Tokens.text-primary;
+                        Text {
+                            text: root.is-persian ? "انتخاب همین پوشه" : "Use this folder";
+                            font-family: root.ui-font-family;
+                            font-size: 13px;
+                            font-weight: 500;
+                            color: Tokens.text-on-primary;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        TouchArea { clicked => { root.confirm-folder(root.current-dir); } }
+                    }
+                }
+            }
+        }
+    }
+}

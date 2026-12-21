@@ -1,8 +1,25 @@
-import { Tokens, CueRowData, ProjectItemData, QcIssueItemData } from "tokens.slint";
+import "./fonts/Vazirmatn-Regular.ttf";
+import "./fonts/Vazirmatn-Medium.ttf";
+import "./fonts/Vazirmatn-Bold.ttf";
+import "./fonts/IRANSansX-Regular.ttf";
+import "./fonts/IRANSansX-Bold.ttf";
+import "./fonts/YekanBakh-Regular.ttf";
+import "./fonts/YekanBakh-Bold.ttf";
+import "./fonts/SFArabic-Regular.ttf";
+import "./fonts/SFArabic-Bold.ttf";
+import "./fonts/Ravi-Regular.ttf";
+import "./fonts/Ravi-Bold.ttf";
+import "./fonts/FarKhodkar-Regular.ttf";
+
+import { Tokens, CueRowData, ProjectItemData, QcIssueItemData, FontOptionData, DirEntryData, ShortcutData, SubTrackData } from "tokens.slint";
 import { ProjectHubScreen } from "screens/project_hub.slint";
 import { EditorScreen } from "screens/editor.slint";
+import { SettingsSheet } from "screens/settings_sheet.slint";
+import { ImportSheet } from "screens/import_sheet.slint";
+import { FileBrowserSheet } from "screens/file_browser_sheet.slint";
+import { ExportSheet } from "screens/export_sheet.slint";
 
-export { CueRowData, ProjectItemData, QcIssueItemData }
+export { CueRowData, ProjectItemData, QcIssueItemData, FontOptionData, DirEntryData, ShortcutData, SubTrackData }
 
 export component AppWindow inherits Window {
     title: "Subs Editor";
@@ -12,9 +29,64 @@ export component AppWindow inherits Window {
     preferred-width: 1280px;
     preferred-height: 800px;
     background: Tokens.bg-base;
+    default-font-family: root.ui-font-family;
 
     in-out property <bool> in-editor: false;
+    in-out property <bool> settings-open: false;
+    in-out property <bool> import-open: false;
+    in-out property <bool> browser-open: false;
+    in-out property <bool> export-open: false;
     in-out property <bool> is-persian: false;
+    in property <string> ui-font-family: "";
+    in property <string> active-font-family: "Vazirmatn";
+    in property <bool> active-is-rtl: false;
+    in property <int> sub-dir-mode: 0; // 0=Auto, 1=RTL, 2=LTR
+
+    // Font picker state
+    in property <[FontOptionData]> fa-fonts;
+    in property <[FontOptionData]> en-fonts;
+    in property <int> ui-font-fa-idx: 0;
+    in property <int> ui-font-en-idx: 0;
+    in property <int> sub-font-fa-idx: 0;
+    in property <int> sub-font-en-idx: 0;
+
+    // Auto-update state
+    in property <string> current-version: "0.1.7";
+    in property <bool> auto-check-updates: true;
+    in property <bool> update-available: false;
+    in property <string> update-tag: "";
+    in property <string> update-notes: "";
+    in property <string> update-status: "";
+    in property <bool> update-downloading: false;
+    in property <int> update-progress: 0;
+    in-out property <string> update-url: "";
+    in-out property <string> update-token: "";
+
+    // Import & Media state
+    in property <string> ffmpeg-status: "";
+    in property <string> video-path: "";
+    in property <string> ref-sub-path: "";
+    in property <string> trans-sub-path: "";
+    in property <string> import-status: "";
+    in property <[SubTrackData]> embedded-tracks;
+
+    // File browser state
+    in property <string> browser-title: "Select file";
+    in property <bool> browser-folder-mode: false;
+    in-out property <string> browser-dir: "";
+    in property <string> browser-error: "";
+    in property <[ShortcutData]> browser-shortcuts;
+    in property <[DirEntryData]> browser-entries;
+
+    // Export state
+    in property <int> export-format-idx: 0;
+    in property <int> export-encoding-idx: 0;
+    in property <int> export-rtl-mode-idx: 0;
+    in-out property <string> export-file-name: "translated.fa.srt";
+    in property <string> export-folder: "";
+    in property <string> export-status: "";
+    in property <bool> export-ok: false;
+
     in property <string> file-name: "PlanetEarth.S03E02.fa.srt";
     in property <string> file-meta: "SRT · UTF-8 · Saved";
     in property <[ProjectItemData]> projects;
@@ -36,6 +108,8 @@ export component AppWindow inherits Window {
     in property <float> active-vu-percent: 72;
     in property <int> active-severity: 0;
     in property <image> waveform-image;
+    in property <image> video-frame-image;
+    in property <bool> has-video-frame: false;
     in property <string> playhead-tc: "00:12:04.4";
     in property <float> playhead-ratio: 0.45;
     in property <string> zoom-label: "1.0x";
@@ -43,9 +117,41 @@ export component AppWindow inherits Window {
     in property <bool> snap-vad: true;
 
     callback open-editor();
+    callback open-import();
+    callback close-import();
+    callback pick-video();
+    callback pick-ref-sub();
+    callback pick-trans-sub();
+    callback use-embedded-track(int);
+    callback grant-storage();
+    callback open-imported-project();
+    callback close-browser();
+    callback browser-navigate(string);
+    callback browser-go-up();
+    callback browser-select-entry(string, bool);
+    callback browser-confirm-folder(string);
+    callback open-export();
+    callback close-export();
+    callback export-set-format(int);
+    callback export-set-encoding(int);
+    callback export-set-rtl-mode(int);
+    callback export-pick-folder();
+    callback perform-export(string);
     callback back-to-hub();
     callback toggle-language();
     callback open-batch();
+    callback open-settings();
+    callback close-settings();
+    callback pick-ui-font-fa(int);
+    callback pick-ui-font-en(int);
+    callback pick-sub-font-fa(int);
+    callback pick-sub-font-en(int);
+    callback set-sub-dir-mode(int);
+    callback cycle-sub-dir();
+    callback toggle-auto-update();
+    callback check-updates-now();
+    callback download-install-update();
+    callback save-update-config(string, string);
     callback undo();
     callback redo();
     callback toggle-lock();
@@ -67,7 +173,6 @@ export component AppWindow inherits Window {
     callback toggle-snap-vad();
     callback scrub-ratio(float);
 
-    // System bar safe-area wrapper (Android 15 edge-to-edge, notches, gesture bar)
     Rectangle {
         width: 100%;
         height: 100%;
@@ -86,10 +191,19 @@ export component AppWindow inherits Window {
                 height: 100%;
                 is-wide: parent.width >= 600px;
                 is-persian: root.is-persian;
+                ui-font-family: root.ui-font-family;
                 projects: root.projects;
+                update-available: root.update-available;
+                update-tag: root.update-tag;
+                update-notes: root.update-notes;
+                update-downloading: root.update-downloading;
+                update-progress: root.update-progress;
                 open-editor => { root.open-editor(); }
+                open-import => { root.open-import(); }
                 toggle-language => { root.toggle-language(); }
-                open-batch => { root.open-batch(); }
+                open-batch => { root.open-import(); }
+                open-settings => { root.open-settings(); }
+                download-install-update => { root.download-install-update(); }
             }
 
             if root.in-editor: EditorScreen {
@@ -98,6 +212,10 @@ export component AppWindow inherits Window {
                 is-desktop: parent.width >= 840px;
                 is-wide-push: parent.width >= 1200px;
                 is-persian: root.is-persian;
+                ui-font-family: root.ui-font-family;
+                active-font-family: root.active-font-family;
+                active-is-rtl: root.active-is-rtl;
+                sub-dir-mode: root.sub-dir-mode;
                 file-name: root.file-name;
                 file-meta: root.file-meta;
                 cues: root.cues;
@@ -118,6 +236,8 @@ export component AppWindow inherits Window {
                 active-vu-percent: root.active-vu-percent;
                 active-severity: root.active-severity;
                 waveform-image: root.waveform-image;
+                video-frame-image: root.video-frame-image;
+                has-video-frame: root.has-video-frame;
                 playhead-tc: root.playhead-tc;
                 playhead-ratio: root.playhead-ratio;
                 zoom-label: root.zoom-label;
@@ -131,6 +251,9 @@ export component AppWindow inherits Window {
                 jump-to-cue(id) => { root.jump-to-cue(id); }
                 toggle-inspector => { root.toggle-inspector(); }
                 cycle-preset => { root.cycle-preset(); }
+                open-settings => { root.open-settings(); }
+                open-export => { root.open-export(); }
+                cycle-sub-dir => { root.cycle-sub-dir(); }
                 select-mobile-tab(t) => { root.select-mobile-tab(t); }
                 select-cue(id) => { root.select-cue(id); }
                 edit-cue(id) => { root.edit-cue(id); }
@@ -144,6 +267,96 @@ export component AppWindow inherits Window {
                 toggle-snap-cut => { root.toggle-snap-cut(); }
                 toggle-snap-vad => { root.toggle-snap-vad(); }
                 scrub-ratio(r) => { root.scrub-ratio(r); }
+            }
+
+            if root.import-open: ImportSheet {
+                width: 100%; height: 100%;
+                is-persian: root.is-persian;
+                ui-font-family: root.ui-font-family;
+                ffmpeg-status: root.ffmpeg-status;
+                video-path: root.video-path;
+                ref-sub-path: root.ref-sub-path;
+                trans-sub-path: root.trans-sub-path;
+                import-status: root.import-status;
+                embedded-tracks: root.embedded-tracks;
+                close => { root.close-import(); }
+                pick-video => { root.pick-video(); }
+                pick-ref-sub => { root.pick-ref-sub(); }
+                pick-trans-sub => { root.pick-trans-sub(); }
+                use-embedded-track(idx) => { root.use-embedded-track(idx); }
+                grant-storage => { root.grant-storage(); }
+                open-imported-project => { root.open-imported-project(); }
+            }
+
+            if root.export-open: ExportSheet {
+                width: 100%; height: 100%;
+                is-persian: root.is-persian;
+                ui-font-family: root.ui-font-family;
+                format-idx: root.export-format-idx;
+                encoding-idx: root.export-encoding-idx;
+                rtl-mode-idx: root.export-rtl-mode-idx;
+                export-file-name <=> root.export-file-name;
+                export-folder: root.export-folder;
+                export-status: root.export-status;
+                export-ok: root.export-ok;
+                close => { root.close-export(); }
+                set-format(i) => { root.export-set-format(i); }
+                set-encoding(i) => { root.export-set-encoding(i); }
+                set-rtl-mode(i) => { root.export-set-rtl-mode(i); }
+                pick-folder => { root.export-pick-folder(); }
+                perform-export(name) => { root.perform-export(name); }
+            }
+
+            if root.browser-open: FileBrowserSheet {
+                width: 100%; height: 100%;
+                is-persian: root.is-persian;
+                ui-font-family: root.ui-font-family;
+                title-text: root.browser-title;
+                folder-mode: root.browser-folder-mode;
+                current-dir <=> root.browser-dir;
+                error-text: root.browser-error;
+                shortcuts: root.browser-shortcuts;
+                entries: root.browser-entries;
+                close => { root.close-browser(); }
+                navigate-dir(p) => { root.browser-navigate(p); }
+                go-up => { root.browser-go-up(); }
+                select-entry(p, is-dir) => { root.browser-select-entry(p, is-dir); }
+                confirm-folder(p) => { root.browser-confirm-folder(p); }
+                grant-storage => { root.grant-storage(); }
+            }
+
+            if root.settings-open: SettingsSheet {
+                width: 100%; height: 100%;
+                is-persian: root.is-persian;
+                ui-font-family: root.ui-font-family;
+                fa-fonts: root.fa-fonts;
+                en-fonts: root.en-fonts;
+                ui-font-fa-idx: root.ui-font-fa-idx;
+                ui-font-en-idx: root.ui-font-en-idx;
+                sub-font-fa-idx: root.sub-font-fa-idx;
+                sub-font-en-idx: root.sub-font-en-idx;
+                sub-dir-mode: root.sub-dir-mode;
+                current-version: root.current-version;
+                auto-check-updates: root.auto-check-updates;
+                update-available: root.update-available;
+                update-tag: root.update-tag;
+                update-notes: root.update-notes;
+                update-status: root.update-status;
+                update-downloading: root.update-downloading;
+                update-progress: root.update-progress;
+                update-url <=> root.update-url;
+                update-token <=> root.update-token;
+                close => { root.close-settings(); }
+                toggle-language => { root.toggle-language(); }
+                pick-ui-font-fa(i) => { root.pick-ui-font-fa(i); }
+                pick-ui-font-en(i) => { root.pick-ui-font-en(i); }
+                pick-sub-font-fa(i) => { root.pick-sub-font-fa(i); }
+                pick-sub-font-en(i) => { root.pick-sub-font-en(i); }
+                set-sub-dir-mode(m) => { root.set-sub-dir-mode(m); }
+                toggle-auto-update => { root.toggle-auto-update(); }
+                check-updates-now => { root.check-updates-now(); }
+                download-install-update => { root.download-install-update(); }
+                save-update-config(u, t) => { root.save-update-config(u, t); }
             }
         }
     }

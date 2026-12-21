@@ -44,6 +44,8 @@ export struct CueRowData {
     cps-text: string,
     text: string,
     ref-text: string,
+    font-family: string,
+    is-rtl: bool,
     severity: int, // 0=ok, 1=info, 2=warn, 3=err
     selected: bool,
     align: int,
@@ -64,4 +66,27 @@ export struct QcIssueItemData {
     cue-number: int,
     severity: int, // 1=info, 2=warn, 3=err
     message: string,
+}
+
+export struct FontOptionData {
+    label: string,
+    sample: string,
+    family: string,
+}
+
+export struct DirEntryData {
+    name: string,
+    full-path: string,
+    is-dir: bool,
+    size-label: string,
+}
+
+export struct ShortcutData {
+    label: string,
+    path: string,
+}
+
+export struct SubTrackData {
+    sub-index: int,
+    label: string,
 }

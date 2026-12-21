@@ -6,9 +6,17 @@
 //! for layout classes, Priority Shedding Ladder, asymmetric overlapping timeline lanes,
 //! live QC/CPS telemetry, glossary consistency, snapshots, and TalkBack semantics.
 
+pub mod settings;
+pub mod updater;
+
+pub use settings::{
+    AppSettings, FontChoice, LATIN_FONTS, PERSIAN_FONTS, TextDirection, contains_rtl_script,
+    detect_bidi_direction, wrap_bidi_text,
+};
 pub use sub_media;
 pub use subbitmap;
 pub use subcore;
+pub use updater::{ReleaseInfo, is_newer_version, parse_release_json, parse_semver, semver_to_version_code};
 
 use std::collections::BTreeMap;
 use subcore::autobreak::{BreakOptions, auto_break_line};

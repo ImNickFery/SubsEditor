@@ -1,0 +1,277 @@
+import { Tokens, SubTrackData } from "../tokens.slint";
+import { CloseIcon, FolderIcon } from "../components/icons.slint";
+
+// Clean 3-slot translator import sheet:
+// 1. Video file (MP4/MKV/AVI/MOV/WebM) with embedded subtitle track extraction
+// 2. Original / Reference subtitle (displayed above active cue)
+// 3. Translated subtitle (open existing or start fresh from original)
+export component ImportSheet inherits Rectangle {
+    in property <bool> is-persian: false;
+    in property <string> ui-font-family: "";
+    in property <string> ffmpeg-status: "";
+    in property <string> video-path: "";
+    in property <string> ref-sub-path: "";
+    in property <string> trans-sub-path: "";
+    in property <string> import-status: "";
+    in property <[SubTrackData]> embedded-tracks;
+
+    callback close();
+    callback pick-video();
+    callback pick-ref-sub();
+    callback pick-trans-sub();
+    callback use-embedded-track(int);
+    callback grant-storage();
+    callback open-imported-project();
+
+    background: #000000b0;
+    TouchArea { clicked => { root.close(); } }
+
+    Rectangle {
+        width: Math.min(parent.width - 24px, 540px);
+        height: Math.min(parent.height - 32px, 640px);
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: Tokens.radius-xl;
+        background: Tokens.bg-card;
+        border-width: 1px;
+        border-color: Tokens.border-strong;
+        clip: true;
+
+        TouchArea {}
+
+        VerticalLayout {
+            Rectangle {
+                height: 52px;
+                background: Tokens.bg-deep;
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 4px;
+                    Text {
+                        text: root.is-persian ? "وارد کردن فیلم و زیرنویس" : "Import Video & Subtitles";
+                        font-family: root.ui-font-family;
+                        font-size: 15px;
+                        font-weight: 500;
+                        color: Tokens.text-primary;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        horizontal-alignment: root.is-persian ? right : left;
+                    }
+                    Rectangle {
+                        width: 48px; height: 48px;
+                        CloseIcon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; }
+                        TouchArea { clicked => { root.close(); } }
+                    }
+                }
+            }
+
+            Rectangle { height: 1px; background: Tokens.border-hairline; }
+
+            Flickable {
+                vertical-stretch: 1;
+                content-width: self.width;
+                VerticalLayout {
+                    alignment: start;
+                    padding: 16px;
+                    spacing: 12px;
+
+                    if root.ffmpeg-status != "": Text {
+                        text: root.ffmpeg-status;
+                        font-family: root.ui-font-family;
+                        font-size: 11px;
+                        color: Tokens.text-muted;
+                        horizontal-alignment: root.is-persian ? right : left;
+                    }
+
+                    // Slot 1: Video File
+                    Rectangle {
+                        border-radius: Tokens.radius-lg;
+                        background: Tokens.bg-base;
+                        border-width: 1px;
+                        border-color: root.video-path != "" ? Tokens.qc-ok : Tokens.border-hairline;
+                        VerticalLayout {
+                            padding: 12px;
+                            spacing: 6px;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                FolderIcon { y: (parent.height - self.height) / 2; icon-color: Tokens.text-secondary; }
+                                Text {
+                                    text: root.is-persian ? "۱. فایل فیلم (MP4 / MKV / ...)" : "1. Video file (MP4 / MKV / ...)";
+                                    font-family: root.ui-font-family;
+                                    font-size: 13px;
+                                    font-weight: 500;
+                                    color: Tokens.text-primary;
+                                    horizontal-stretch: 1;
+                                    vertical-alignment: center;
+                                }
+                                Text {
+                                    text: root.is-persian ? "انتخاب" : "Browse";
+                                    font-family: root.ui-font-family;
+                                    font-size: 12px;
+                                    color: Tokens.qc-ok;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            Text {
+                                text: root.video-path != "" ? root.video-path : (root.is-persian ? "اختیاری — برای فریم واقعی و موج صدا" : "Optional — enables exact frames & waveform");
+                                font-size: 11px;
+                                color: Tokens.text-muted;
+                                overflow: elide;
+                            }
+                        }
+                        TouchArea { clicked => { root.pick-video(); } }
+                    }
+
+                    // Embedded MKV subtitle tracks (when discovered by FFmpeg)
+                    if root.embedded-tracks.length > 0: VerticalLayout {
+                        spacing: 6px;
+                        Text {
+                            text: root.is-persian ? "ترک‌های زیرنویس داخل فیلم (استخراج با FFmpeg)" : "Embedded subtitle tracks inside video";
+                            font-family: root.ui-font-family;
+                            font-size: 11px;
+                            color: Tokens.text-secondary;
+                        }
+                        for t in root.embedded-tracks: Rectangle {
+                            height: 36px;
+                            border-radius: Tokens.radius-sm;
+                            background: Tokens.bg-raised;
+                            HorizontalLayout {
+                                padding-left: 12px; padding-right: 12px;
+                                Text { text: t.label; font-size: 12px; color: Tokens.text-primary; vertical-alignment: center; horizontal-stretch: 1; }
+                                Text { text: root.is-persian ? "استخراج" : "Extract"; font-size: 11px; color: Tokens.qc-ok; vertical-alignment: center; }
+                            }
+                            TouchArea { clicked => { root.use-embedded-track(t.sub-index); } }
+                        }
+                    }
+
+                    // Slot 2: Original / Reference Subtitle
+                    Rectangle {
+                        border-radius: Tokens.radius-lg;
+                        background: Tokens.bg-base;
+                        border-width: 1px;
+                        border-color: root.ref-sub-path != "" ? Tokens.qc-ok : Tokens.border-hairline;
+                        VerticalLayout {
+                            padding: 12px;
+                            spacing: 6px;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                FolderIcon { y: (parent.height - self.height) / 2; icon-color: Tokens.text-secondary; }
+                                Text {
+                                    text: root.is-persian ? "۲. زیرنویس اصلی / مرجع (مثلاً انگلیسی)" : "2. Original / reference subtitle";
+                                    font-family: root.ui-font-family;
+                                    font-size: 13px;
+                                    font-weight: 500;
+                                    color: Tokens.text-primary;
+                                    horizontal-stretch: 1;
+                                    vertical-alignment: center;
+                                }
+                                Text {
+                                    text: root.is-persian ? "انتخاب" : "Browse";
+                                    font-family: root.ui-font-family;
+                                    font-size: 12px;
+                                    color: Tokens.qc-ok;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            Text {
+                                text: root.ref-sub-path != "" ? root.ref-sub-path : (root.is-persian ? "بالای کادر ترجمه نمایش داده می‌شود" : "Shown directly above your active translation line");
+                                font-size: 11px;
+                                color: Tokens.text-muted;
+                                overflow: elide;
+                            }
+                        }
+                        TouchArea { clicked => { root.pick-ref-sub(); } }
+                    }
+
+                    // Slot 3: Translated Subtitle
+                    Rectangle {
+                        border-radius: Tokens.radius-lg;
+                        background: Tokens.bg-base;
+                        border-width: 1px;
+                        border-color: root.trans-sub-path != "" ? Tokens.qc-ok : Tokens.border-hairline;
+                        VerticalLayout {
+                            padding: 12px;
+                            spacing: 6px;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                FolderIcon { y: (parent.height - self.height) / 2; icon-color: Tokens.text-secondary; }
+                                Text {
+                                    text: root.is-persian ? "۳. زیرنویس ترجمه‌شده (SRT / ASS / VTT)" : "3. Translated subtitle (SRT / ASS / VTT)";
+                                    font-family: root.ui-font-family;
+                                    font-size: 13px;
+                                    font-weight: 500;
+                                    color: Tokens.text-primary;
+                                    horizontal-stretch: 1;
+                                    vertical-alignment: center;
+                                }
+                                Text {
+                                    text: root.is-persian ? "انتخاب" : "Browse";
+                                    font-family: root.ui-font-family;
+                                    font-size: 12px;
+                                    color: Tokens.qc-ok;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            Text {
+                                text: root.trans-sub-path != "" ? root.trans-sub-path : (root.is-persian ? "تشخیص خودکار انکودینگ UTF-8 / Win-1256" : "Auto-detects UTF-8 / UTF-16 / Windows-1256");
+                                font-size: 11px;
+                                color: Tokens.text-muted;
+                                overflow: elide;
+                            }
+                        }
+                        TouchArea { clicked => { root.pick-trans-sub(); } }
+                    }
+
+                    if root.import-status != "": Text {
+                        text: root.import-status;
+                        font-family: root.ui-font-family;
+                        font-size: 12px;
+                        color: Tokens.text-secondary;
+                        wrap: word-wrap;
+                    }
+
+                    // Helper button for Android 11+ All Files Access permission
+                    Rectangle {
+                        height: 36px;
+                        border-radius: Tokens.radius-sm;
+                        background: Tokens.bg-raised;
+                        Text {
+                            text: root.is-persian ? "بررسی دسترسی حافظه گوشی" : "Check storage permission";
+                            font-family: root.ui-font-family;
+                            font-size: 11px;
+                            color: Tokens.text-secondary;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        TouchArea { clicked => { root.grant-storage(); } }
+                    }
+                }
+            }
+
+            Rectangle { height: 1px; background: Tokens.border-hairline; }
+
+            Rectangle {
+                height: 64px;
+                background: Tokens.bg-deep;
+                HorizontalLayout {
+                    padding: 12px;
+                    spacing: 8px;
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        border-radius: Tokens.radius-md;
+                        background: Tokens.text-primary;
+                        Text {
+                            text: root.is-persian ? "باز کردن در ویرایشگر" : "Open in Editor";
+                            font-family: root.ui-font-family;
+                            font-size: 14px;
+                            font-weight: 500;
+                            color: Tokens.text-on-primary;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        TouchArea { clicked => { root.open-imported-project(); } }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,208 @@
+import { Tokens } from "../tokens.slint";
+import { CloseIcon, ExportIcon, FolderIcon } from "../components/icons.slint";
+
+// Export anywhere sheet: Format (SRT/ASS/VTT), Encoding (UTF-8 / UTF-8 BOM / Win-1256),
+// Persian/RTL control markers (Clean / RLM / RLE+PDF), custom filename, and any target folder.
+export component ExportSheet inherits Rectangle {
+    in property <bool> is-persian: false;
+    in property <string> ui-font-family: "";
+    in property <int> format-idx: 0;   // 0=SRT, 1=ASS, 2=VTT
+    in property <int> encoding-idx: 0; // 0=UTF-8, 1=UTF-8 BOM, 2=Windows-1256
+    in property <int> rtl-mode-idx: 0; // 0=Clean, 1=RLM, 2=RLE+PDF
+    in-out property <string> export-file-name: "translated.fa.srt";
+    in property <string> export-folder: "";
+    in property <string> export-status: "";
+    in property <bool> export-ok: false;
+
+    callback close();
+    callback set-format(int);
+    callback set-encoding(int);
+    callback set-rtl-mode(int);
+    callback pick-folder();
+    callback perform-export(string);
+
+    background: #000000b0;
+    TouchArea { clicked => { root.close(); } }
+
+    Rectangle {
+        width: Math.min(parent.width - 24px, 520px);
+        height: Math.min(parent.height - 32px, 560px);
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: Tokens.radius-xl;
+        background: Tokens.bg-card;
+        border-width: 1px;
+        border-color: Tokens.border-strong;
+        clip: true;
+
+        TouchArea {}
+
+        VerticalLayout {
+            Rectangle {
+                height: 52px;
+                background: Tokens.bg-deep;
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 4px;
+                    Text {
+                        text: root.is-persian ? "خروجی گرفتن از زیرنویس" : "Export Subtitle";
+                        font-family: root.ui-font-family;
+                        font-size: 15px;
+                        font-weight: 500;
+                        color: Tokens.text-primary;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        horizontal-alignment: root.is-persian ? right : left;
+                    }
+                    Rectangle {
+                        width: 48px; height: 48px;
+                        CloseIcon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; }
+                        TouchArea { clicked => { root.close(); } }
+                    }
+                }
+            }
+
+            Rectangle { height: 1px; background: Tokens.border-hairline; }
+
+            Flickable {
+                vertical-stretch: 1;
+                content-width: self.width;
+                VerticalLayout {
+                    alignment: start;
+                    padding: 16px;
+                    spacing: 12px;
+
+                    // Format
+                    Text { text: root.is-persian ? "فرمت خروجی" : "Format"; font-family: root.ui-font-family; font-size: 12px; color: Tokens.text-muted; horizontal-alignment: root.is-persian ? right : left; }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        for lbl[i] in ["SRT", "ASS", "VTT"]: Rectangle {
+                            height: 40px; horizontal-stretch: 1;
+                            border-radius: Tokens.radius-md;
+                            background: root.format-idx == i ? Tokens.bg-active : Tokens.bg-base;
+                            border-width: 1px;
+                            border-color: root.format-idx == i ? Tokens.focus-ring : Tokens.border-hairline;
+                            Text { text: lbl; font-size: 13px; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; }
+                            TouchArea { clicked => { root.set-format(i); } }
+                        }
+                    }
+
+                    // Encoding
+                    Text { text: root.is-persian ? "انکودینگ" : "Encoding"; font-family: root.ui-font-family; font-size: 12px; color: Tokens.text-muted; horizontal-alignment: root.is-persian ? right : left; }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        for lbl[i] in ["UTF-8", "UTF-8 BOM", "Win-1256"]: Rectangle {
+                            height: 40px; horizontal-stretch: 1;
+                            border-radius: Tokens.radius-md;
+                            background: root.encoding-idx == i ? Tokens.bg-active : Tokens.bg-base;
+                            border-width: 1px;
+                            border-color: root.encoding-idx == i ? Tokens.focus-ring : Tokens.border-hairline;
+                            Text { text: lbl; font-size: 12px; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; }
+                            TouchArea { clicked => { root.set-encoding(i); } }
+                        }
+                    }
+
+                    // Persian / RTL control chars
+                    Text { text: root.is-persian ? "علامت‌های راست‌به‌چپ (سازگاری پلیر)" : "Persian / RTL markers"; font-family: root.ui-font-family; font-size: 12px; color: Tokens.text-muted; horizontal-alignment: root.is-persian ? right : left; }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        for lbl[i] in ["Clean", "RLM", "RLE+PDF"]: Rectangle {
+                            height: 38px; horizontal-stretch: 1;
+                            border-radius: Tokens.radius-md;
+                            background: root.rtl-mode-idx == i ? Tokens.bg-active : Tokens.bg-base;
+                            border-width: 1px;
+                            border-color: root.rtl-mode-idx == i ? Tokens.focus-ring : Tokens.border-hairline;
+                            Text { text: lbl; font-size: 12px; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; }
+                            TouchArea { clicked => { root.set-rtl-mode(i); } }
+                        }
+                    }
+
+                    // Output Filename
+                    Text { text: root.is-persian ? "نام فایل خروجی" : "Output filename"; font-family: root.ui-font-family; font-size: 12px; color: Tokens.text-muted; horizontal-alignment: root.is-persian ? right : left; }
+                    Rectangle {
+                        height: 42px;
+                        border-radius: Tokens.radius-md;
+                        background: Tokens.bg-base;
+                        border-width: 1px;
+                        border-color: Tokens.border-strong;
+                        TextInput {
+                            x: 12px; y: 10px;
+                            width: parent.width - 24px;
+                            height: parent.height - 20px;
+                            text <=> root.export-file-name;
+                            font-size: 13px;
+                            color: Tokens.text-primary;
+                        }
+                    }
+
+                    // Output Folder Picker
+                    Text { text: root.is-persian ? "مسیر ذخیره (هر پوشه‌ای)" : "Destination folder"; font-family: root.ui-font-family; font-size: 12px; color: Tokens.text-muted; horizontal-alignment: root.is-persian ? right : left; }
+                    Rectangle {
+                        height: 48px;
+                        border-radius: Tokens.radius-md;
+                        background: Tokens.bg-base;
+                        border-width: 1px;
+                        border-color: Tokens.border-hairline;
+                        HorizontalLayout {
+                            padding-left: 12px; padding-right: 12px; spacing: 8px;
+                            FolderIcon { y: (parent.height - self.height) / 2; icon-color: Tokens.text-secondary; }
+                            Text {
+                                text: root.export-folder;
+                                font-size: 12px;
+                                color: Tokens.text-primary;
+                                horizontal-stretch: 1;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: root.is-persian ? "تغییر" : "Change";
+                                font-family: root.ui-font-family;
+                                font-size: 12px;
+                                color: Tokens.qc-ok;
+                                vertical-alignment: center;
+                            }
+                        }
+                        TouchArea { clicked => { root.pick-folder(); } }
+                    }
+
+                    if root.export-status != "": Text {
+                        text: root.export-status;
+                        font-family: root.ui-font-family;
+                        font-size: 12px;
+                        color: root.export-ok ? Tokens.qc-ok : Tokens.qc-err-text;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+
+            Rectangle { height: 1px; background: Tokens.border-hairline; }
+
+            Rectangle {
+                height: 64px;
+                background: Tokens.bg-deep;
+                HorizontalLayout {
+                    padding: 12px;
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        border-radius: Tokens.radius-md;
+                        background: Tokens.text-primary;
+                        HorizontalLayout {
+                            alignment: center;
+                            spacing: 8px;
+                            ExportIcon { y: (parent.height - self.height) / 2; icon-color: Tokens.text-on-primary; }
+                            Text {
+                                text: root.is-persian ? "ذخیره خروجی" : "Export Now";
+                                font-family: root.ui-font-family;
+                                font-size: 14px;
+                                font-weight: 500;
+                                color: Tokens.text-on-primary;
+                                vertical-alignment: center;
+                            }
+                        }
+                        TouchArea { clicked => { root.perform-export(root.export-file-name); } }
+                    }
+                }
+            }
+        }
+    }
+}

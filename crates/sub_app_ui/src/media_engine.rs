@@ -1,0 +1,290 @@
+//! Pure Rust ultra-lightweight FFmpeg wrapper (`libffmpeg_bin.so` on Android,
+//! bundled `ffmpeg` sidecar or `PATH` on Desktop) — zero unsafe FFI.
+
+use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use sub_media::{VadSegment, WaveformMipmap, detect_vad_segments};
+
+/// Embedded subtitle track discovered inside a video container (MKV / MP4 / etc.).
+#[derive(Debug, Clone)]
+pub struct SubtitleTrackInfo {
+    /// 0-based subtitle stream index (`-map 0:s:<index>`).
+    pub sub_index: usize,
+    /// Short language code (e.g. `eng`, `fas`, `und`).
+    pub language: String,
+    /// Codec name (e.g. `subrip`, `ass`, `webvtt`).
+    pub codec: String,
+}
+
+/// Basic metadata returned by [`probe_video`].
+#[derive(Debug, Clone)]
+pub struct VideoProbe {
+    /// Total duration in milliseconds.
+    pub duration_ms: i64,
+    /// Video frame width in pixels.
+    pub width: u32,
+    /// Video frame height in pixels.
+    pub height: u32,
+    /// Embedded subtitle tracks inside the container.
+    pub sub_tracks: Vec<SubtitleTrackInfo>,
+}
+
+/// Resolves the path to the bundled ultra-lightweight `ffmpeg` executable.
+pub fn find_ffmpeg_path() -> Option<PathBuf> {
+    #[cfg(target_os = "android")]
+    if let Some(dir) = crate::updater_client::android_native_lib_dir() {
+        let bundled = dir.join("libffmpeg_bin.so");
+        if bundled.exists() {
+            return Some(bundled);
+        }
+    }
+
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        for name in ["ffmpeg", "ffmpeg.exe", "libffmpeg_bin.so"] {
+            let p = dir.join(name);
+            if p.exists() {
+                return Some(p);
+            }
+        }
+    }
+
+    // Fallback to PATH if available
+    let check = Command::new("ffmpeg")
+        .arg("-version")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    if check.is_ok_and(|s| s.success()) {
+        return Some(PathBuf::from("ffmpeg"));
+    }
+    None
+}
+
+/// Returns a short human-readable status describing the bundled FFmpeg engine.
+pub fn ffmpeg_status_label() -> String {
+    match find_ffmpeg_path() {
+        Some(p) => {
+            let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("ffmpeg");
+            format!("FFmpeg ready ({name})")
+        }
+        None => "FFmpeg binary not found (audio/video preview limited)".to_string(),
+    }
+}
+
+fn parse_hms_ms(s: &str) -> Option<i64> {
+    let mut parts = s.trim().split(':');
+    let h: i64 = parts.next()?.parse().ok()?;
+    let m: i64 = parts.next()?.parse().ok()?;
+    let sec_part = parts.next()?;
+    let (sec_s, frac_s) = sec_part.split_once('.').unwrap_or((sec_part, "0"));
+    let sec: i64 = sec_s.parse().ok()?;
+    let frac_padded = format!("{frac_s:0<3}");
+    let ms: i64 = frac_padded[..3].parse().ok()?;
+    Some((h * 3600 + m * 60 + sec) * 1000 + ms)
+}
+
+/// Probes duration, resolution, and embedded subtitle tracks using `ffmpeg -i`.
+pub fn probe_video(video_path: &Path) -> Result<VideoProbe, String> {
+    let ff = find_ffmpeg_path().ok_or_else(|| "FFmpeg not available".to_string())?;
+    let out = Command::new(ff)
+        .arg("-hide_banner")
+        .arg("-i")
+        .arg(video_path)
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .output()
+        .map_err(|e| format!("ffmpeg probe failed: {e}"))?;
+    let stderr = String::from_utf8_lossy(&out.stderr);
+
+    let mut duration_ms = 0i64;
+    let mut width = 1280u32;
+    let mut height = 720u32;
+    let mut sub_tracks = Vec::new();
+    let mut sub_idx = 0usize;
+
+    for line in stderr.lines() {
+        let trim = line.trim();
+        if let Some(rest) = trim.strip_prefix("Duration: ")
+            && let Some(ts) = rest.split(',').next()
+            && let Some(ms) = parse_hms_ms(ts)
+        {
+            duration_ms = ms;
+        }
+        if trim.contains("Video:") {
+            for token in trim.split([',', ' ']) {
+                if let Some((w_s, h_s)) = token.split_once('x')
+                    && let (Ok(w), Ok(h)) = (w_s.parse::<u32>(), h_s.parse::<u32>())
+                    && w >= 160
+                    && h >= 90
+                {
+                    width = w;
+                    height = h;
+                    break;
+                }
+            }
+        }
+        if trim.contains("Subtitle:") {
+            let lang = trim
+                .split('(')
+                .nth(1)
+                .and_then(|s| s.split(')').next())
+                .unwrap_or("und")
+                .to_string();
+            let codec = trim
+                .split("Subtitle:")
+                .nth(1)
+                .and_then(|s| s.split([',', ' ']).find(|t| !t.is_empty()))
+                .unwrap_or("sub")
+                .to_string();
+            sub_tracks.push(SubtitleTrackInfo {
+                sub_index: sub_idx,
+                language: lang,
+                codec,
+            });
+            sub_idx += 1;
+        }
+    }
+
+    Ok(VideoProbe {
+        duration_ms,
+        width,
+        height,
+        sub_tracks,
+    })
+}
+
+/// Send-safe raw RGBA pixel frame decoded by FFmpeg on a background thread.
+#[derive(Debug, Clone)]
+pub struct RawRgbaFrame {
+    /// Width in pixels.
+    pub width: u32,
+    /// Height in pixels.
+    pub height: u32,
+    /// Tightly packed RGBA8 pixel bytes (`width * height * 4`).
+    pub pixels: Vec<u8>,
+}
+
+/// Decodes a single exact RGBA video frame at `timestamp_ms` directly into `Send`-safe bytes.
+pub fn extract_frame_rgba_raw(
+    video_path: &Path,
+    timestamp_ms: i64,
+    target_w: u32,
+    src_w: u32,
+    src_h: u32,
+) -> Result<RawRgbaFrame, String> {
+    let ff = find_ffmpeg_path().ok_or_else(|| "FFmpeg not available".to_string())?;
+    let w = (target_w / 2) * 2;
+    let h = if src_w > 0 && src_h > 0 {
+        (((w as f64 * src_h as f64) / src_w as f64) as u32 / 2 * 2).max(2)
+    } else {
+        (w * 9 / 16 / 2) * 2
+    };
+    let secs = (timestamp_ms.max(0) as f64) / 1000.0;
+    let vf = format!("scale={w}:{h}");
+
+    let out = Command::new(ff)
+        .args([
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-ss",
+            &format!("{secs:.3}"),
+            "-i",
+        ])
+        .arg(video_path)
+        .args([
+            "-frames:v",
+            "1",
+            "-vf",
+            &vf,
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgba",
+            "pipe:1",
+        ])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .output()
+        .map_err(|e| format!("frame grab failed: {e}"))?;
+
+    let expected = (w * h * 4) as usize;
+    if out.stdout.len() < expected {
+        return Err("empty frame output".to_string());
+    }
+    Ok(RawRgbaFrame {
+        width: w,
+        height: h,
+        pixels: out.stdout[..expected].to_vec(),
+    })
+}
+
+/// Converts a [`RawRgbaFrame`] into a Slint [`Image`] on the UI thread.
+pub fn raw_frame_to_image(frame: &RawRgbaFrame) -> Image {
+    let mut buf = SharedPixelBuffer::<Rgba8Pixel>::new(frame.width, frame.height);
+    let dst = buf.make_mut_slice();
+    for (i, px) in frame.pixels.chunks_exact(4).enumerate() {
+        dst[i] = Rgba8Pixel {
+            r: px[0],
+            g: px[1],
+            b: px[2],
+            a: 255,
+        };
+    }
+    Image::from_rgba8(buf)
+}
+
+/// Extracts mono 4kHz PCM from `video_path` into a real 5-level `WaveformMipmap` + VAD segments.
+/// Caps extraction to the first 30 minutes of audio so mobile RAM stays tiny and responsive.
+pub fn extract_audio_waveform(video_path: &Path) -> Result<(WaveformMipmap, Vec<VadSegment>), String> {
+    let ff = find_ffmpeg_path().ok_or_else(|| "FFmpeg not available".to_string())?;
+    let mut child = Command::new(ff)
+        .args(["-hide_banner", "-loglevel", "error", "-i"])
+        .arg(video_path)
+        .args([
+            "-t", "1800", "-vn", "-ac", "1", "-ar", "4000", "-f", "s16le", "pipe:1",
+        ])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("audio extract spawn failed: {e}"))?;
+
+    let mut raw = Vec::new();
+    if let Some(mut stdout) = child.stdout.take() {
+        let _ = stdout.read_to_end(&mut raw);
+    }
+    let _ = child.wait();
+    if raw.len() < 400 {
+        return Err("no decodable audio stream".to_string());
+    }
+
+    let samples: Vec<i16> = raw
+        .chunks_exact(2)
+        .map(|b| i16::from_le_bytes([b[0], b[1]]))
+        .collect();
+    let mipmap = WaveformMipmap::from_pcm_i16(&samples, 4000, 20);
+    let vad = detect_vad_segments(&mipmap, 200, 180);
+    Ok((mipmap, vad))
+}
+
+/// Extracts an embedded subtitle stream (`-map 0:s:<sub_idx>`) as UTF-8 SRT text.
+pub fn extract_embedded_subtitle(video_path: &Path, sub_idx: usize) -> Result<Vec<u8>, String> {
+    let ff = find_ffmpeg_path().ok_or_else(|| "FFmpeg not available".to_string())?;
+    let map = format!("0:s:{sub_idx}");
+    let out = Command::new(ff)
+        .args(["-hide_banner", "-loglevel", "error", "-i"])
+        .arg(video_path)
+        .args(["-map", &map, "-f", "srt", "pipe:1"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .map_err(|e| format!("subtitle extract failed: {e}"))?;
+    if out.stdout.is_empty() {
+        return Err("embedded subtitle track is empty".to_string());
+    }
+    Ok(out.stdout)
+}
