@@ -1,6 +1,6 @@
 [package]
 name = "sub_app_ui"
-version.workspace = true
+version = "0.1.7"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -32,8 +32,6 @@ slint-build = "1.19.0"
 [package.metadata.android]
 package = "dev.subs.editor"
 apk_name = "subs-editor"
-version_name = "0.1.7"
-version_code = 1007
 min_sdk_version = 28
 target_sdk_version = 35
 resources = "res"

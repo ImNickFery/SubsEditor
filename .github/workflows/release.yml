@@ -261,9 +261,8 @@ jobs:
           CODE=$(( MAJ * 1000000 + MIN * 1000 + PAT ))
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "SUBS_APP_VERSION=$VER" >> "$GITHUB_ENV"
-          sed -i "s/^version_name = .*/version_name = \"${VER}\"/" crates/sub_app_ui/Cargo.toml
-          sed -i "s/^version_code = .*/version_code = ${CODE}/" crates/sub_app_ui/Cargo.toml
-          echo "Stamped version_name=$VER version_code=$CODE"
+          sed -i "s/^version = .*/version = \"${VER}\"/" crates/sub_app_ui/Cargo.toml
+          echo "Stamped package version=$VER (derived version_code=$CODE)"
 
       - name: Prepare release signing keystore (persistent if secrets set)
         env:
