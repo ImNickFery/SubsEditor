@@ -16,10 +16,19 @@ path = "src/main.rs"
 sub_app_core = { path = "../sub_app_core" }
 sub_media = { path = "../sub_media" }
 subcore = { path = "../../vendor/subs-editor-core/crates/subcore" }
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
 slint = "1.19.0"
 
 [target.'cfg(target_os = "android")'.dependencies]
-slint = { version = "1.19.0", features = ["backend-android-activity-06"] }
+slint = { version = "1.19.0", default-features = false, features = [
+    "std",
+    "compat-1-2",
+    "backend-android-activity-06",
+    "renderer-femtovg",
+    "renderer-software",
+    "accessibility",
+] }
 
 [build-dependencies]
 slint-build = "1.19.0"
