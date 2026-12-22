@@ -64,7 +64,7 @@ pub fn register_android_app(app: &slint::android::AndroidApp) {
         let _ = APP_DATA_DIR.set(dir);
     }
     let vm_ptr = app.vm_as_ptr().cast::<jni::sys::JavaVM>();
-    let act_ptr = app.activity_as_ptr().cast::<jni::sys::jobject>();
+    let act_ptr = app.activity_as_ptr().cast::<jni::sys::_jobject>();
     if !vm_ptr.is_null() && !act_ptr.is_null() {
         // SAFETY: `android-activity` guarantees these pointers remain valid for the activity lifetime.
         let vm_res = unsafe { jni::JavaVM::from_raw(vm_ptr) };
