@@ -205,10 +205,40 @@ fn fmt_tc_short(ms: i64) -> String {
     format!("{m:02}:{s:02}.{t}")
 }
 
+/// Crisp 5x7 pixel bitmap font for `0-9` and `:` rendered directly onto the waveform time ruler.
+fn glyph_5x7(ch: char) -> [u8; 7] {
+    match ch {
+        '0' => [0b01110, 0b10001, 0b10011, 0b10101, 0b11001, 0b10001, 0b01110],
+        '1' => [0b00100, 0b01100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110],
+        '2' => [0b01110, 0b10001, 0b00001, 0b00110, 0b01000, 0b10000, 0b11111],
+        '3' => [0b01110, 0b10001, 0b00001, 0b00110, 0b00001, 0b10001, 0b01110],
+        '4' => [0b00010, 0b00110, 0b01010, 0b10010, 0b11111, 0b00010, 0b00010],
+        '5' => [0b11111, 0b10000, 0b11110, 0b00001, 0b00001, 0b10001, 0b01110],
+        '6' => [0b00110, 0b01000, 0b10000, 0b11110, 0b10001, 0b10001, 0b01110],
+        '7' => [0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b01000, 0b01000],
+        '8' => [0b01110, 0b10001, 0b10001, 0b01110, 0b10001, 0b10001, 0b01110],
+        '9' => [0b01110, 0b10001, 0b10001, 0b01111, 0b00001, 0b00010, 0b01100],
+        ':' => [0b00000, 0b00100, 0b00100, 0b00000, 0b00100, 0b00100, 0b00000],
+        _ => [0; 7],
+    }
+}
+
+fn fmt_ruler_label(ms: i64) -> String {
+    let abs = ms.unsigned_abs();
+    let h = abs / 3_600_000;
+    let m = (abs % 3_600_000) / 60_000;
+    let s = (abs % 60_000) / 1000;
+    if h > 0 {
+        format!("{h}:{m:02}:{s:02}")
+    } else {
+        format!("{m:02}:{s:02}")
+    }
+}
+
 /// Subtitle Edit-inspired pure Rust waveform renderer:
-/// - Studio-dark canvas with 1s/5s vertical grid & crisp time ruler
+/// - Studio-dark canvas with 1s/5s vertical grid & crisp `MM:SS` time ruler
 /// - Auto-gained, pixel-dense emerald-green Peak + RMS audio envelope (classic Subtitle Edit feel)
-/// - Translucent overlaid subtitle cue blocks (alpha-blended over the waveform) with amber active selection & side drag grips
+/// - Clean translucent overlaid subtitle cue blocks (no harsh top/bottom lines) + side boundary edges
 /// - Golden shot-change markers + bottom Speech VAD strip
 fn render_waveform_image(state: &UiState, width: u32, height: u32) -> Image {
     let mut buf = SharedPixelBuffer::<Rgba8Pixel>::new(width, height);
@@ -243,8 +273,8 @@ fn render_waveform_image(state: &UiState, width: u32, height: u32) -> Image {
     let ms_to_x =
         |ms: i64| -> i32 { (((ms - start_ms) as f64 / span_ms as f64) * width as f64) as i32 };
 
-    // 1. Time Ruler (top 18px) + subtle Subtitle Edit vertical 1s / 5s grid lines
-    let ruler_h = 18i32;
+    // 1. Time Ruler (top 22px) with crisp MM:SS labels + subtle 1s / 5s vertical grid lines
+    let ruler_h = 22i32;
     for y in 0..ruler_h {
         for x in 0..width as i32 {
             set_px(pixels, x, y, 16, 20, 26);
@@ -263,13 +293,32 @@ fn render_waveform_image(state: &UiState, width: u32, height: u32) -> Image {
     };
     let minor = major / 4;
     let mut tick = (start_ms / minor) * minor;
+    let mut last_label_right_x = -100i32;
     while tick <= end_ms {
         let tx = ms_to_x(tick);
         let is_major = tick % major == 0;
-        let top = if is_major { 6 } else { 12 };
-        let (tr, tg, tb) = if is_major { (104, 118, 136) } else { (50, 58, 70) };
+        let top = if is_major { 4 } else { 15 };
+        let (tr, tg, tb) = if is_major { (110, 124, 142) } else { (48, 56, 68) };
         for y in top..ruler_h {
             set_px(pixels, tx, y, tr, tg, tb);
+        }
+        // Render crisp MM:SS bitmap label beside major ticks when non-negative & non-overlapping
+        if is_major && tick >= 0 && tx + 5 > last_label_right_x && tx + 42 < width as i32 {
+            let label = fmt_ruler_label(tick);
+            let mut cx = tx + 5;
+            let cy = 6;
+            for ch in label.chars() {
+                let rows = glyph_5x7(ch);
+                for (ry, bits) in rows.iter().enumerate() {
+                    for rx in 0..5 {
+                        if (bits >> (4 - rx)) & 1 == 1 {
+                            set_px(pixels, cx + rx, cy + ry as i32, 168, 178, 192);
+                        }
+                    }
+                }
+                cx += if ch == ':' { 5 } else { 7 };
+            }
+            last_label_right_x = cx + 10;
         }
         // Subtle vertical grid lines through the waveform area
         if is_major || minor >= 500 {
@@ -383,24 +432,18 @@ fn render_waveform_image(state: &UiState, width: u32, height: u32) -> Image {
             (96, 165, 250)
         };
 
-        // Alpha-blend translucent interior so green audio wave shines through!
-        for y in (y1 + 1)..y2 {
+        // Alpha-blend translucent interior so green audio wave shines through cleanly
+        for y in y1..=y2 {
             for x in (x1 + 1)..x2 {
                 blend_px(pixels, x, y, fr, fg, fb, fa);
             }
         }
 
-        // Crisp 1-2px border & top accent bar
-        for x in x1..=x2 {
-            set_px(pixels, x, y1, br, bg, bb);
-            set_px(pixels, x, y1 + 1, br, bg, bb);
-            set_px(pixels, x, y2, br, bg, bb);
-        }
+        // Clean vertical start/end boundary edges only (no bright top/bottom horizontal lines)
         for y in y1..=y2 {
-            set_px(pixels, x1, y, br, bg, bb);
-            set_px(pixels, x2, y, br, bg, bb);
             if is_sel {
-                // Subtitle Edit wide left & right resize handles on active cue
+                set_px(pixels, x1, y, br, bg, bb);
+                set_px(pixels, x2, y, br, bg, bb);
                 if x1 + 1 < x2 {
                     set_px(pixels, x1 + 1, y, br, bg, bb);
                     set_px(pixels, x1 + 2, y, br, bg, bb);
@@ -409,6 +452,9 @@ fn render_waveform_image(state: &UiState, width: u32, height: u32) -> Image {
                     set_px(pixels, x2 - 1, y, br, bg, bb);
                     set_px(pixels, x2 - 2, y, br, bg, bb);
                 }
+            } else {
+                blend_px(pixels, x1, y, br, bg, bb, 120);
+                blend_px(pixels, x2, y, br, bg, bb, 120);
             }
         }
     }

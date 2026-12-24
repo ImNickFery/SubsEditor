@@ -760,38 +760,40 @@ export component EditorScreen inherits Rectangle {
                     }
                 }
                 if root.has-video-frame: Rectangle { height: 1px; background: Tokens.border-hairline; }
-                // Sleek Video + Audio Transport Bar (Rewind 2s | Play/Pause | Play Cue | Speed | Live TC)
+                // Compact Video + Audio Transport Bar (Rewind 2s | Play/Pause | Play Cue | Speed | Live TC)
                 if root.has-video-frame: Rectangle {
-                    height: 40px;
+                    height: 32px;
                     background: Tokens.bg-deep;
                     HorizontalLayout {
                         padding-left: 8px;
                         padding-right: 10px;
-                        spacing: 6px;
+                        spacing: 5px;
 
                         Rectangle {
-                            width: 48px; height: 30px; y: 5px;
+                            width: 42px; height: 24px; y: 4px;
                             border-radius: Tokens.radius-xs;
                             background: Tokens.bg-raised;
                             HorizontalLayout {
-                                alignment: center; spacing: 3px;
-                                RewindIcon { y: (parent.height - self.height) / 2; icon-color: Tokens.text-secondary; }
-                                Text { text: "2s"; font-size: 10px; color: Tokens.text-secondary; vertical-alignment: center; }
+                                alignment: center; spacing: 2px;
+                                RewindIcon { width: 13px; height: 13px; y: (parent.height - self.height) / 2; icon-color: Tokens.text-secondary; }
+                                Text { text: "2s"; font-size: 9px; color: Tokens.text-secondary; vertical-alignment: center; }
                             }
                             TouchArea { clicked => { root.rewind-2s(); } }
                         }
 
                         Rectangle {
-                            width: 56px; height: 30px; y: 5px;
+                            width: 46px; height: 24px; y: 4px;
                             border-radius: Tokens.radius-xs;
                             background: root.is-playing ? Tokens.qc-ok : Tokens.text-primary;
                             animate background { duration: 140ms; easing: ease-out; }
                             if !root.is-playing: PlayIcon {
+                                width: 13px; height: 13px;
                                 x: (parent.width - self.width) / 2;
                                 y: (parent.height - self.height) / 2;
                                 icon-color: Tokens.text-on-primary;
                             }
                             if root.is-playing: PauseIcon {
+                                width: 13px; height: 13px;
                                 x: (parent.width - self.width) / 2;
                                 y: (parent.height - self.height) / 2;
                                 icon-color: Tokens.text-on-primary;
@@ -800,17 +802,17 @@ export component EditorScreen inherits Rectangle {
                         }
 
                         Rectangle {
-                            height: 30px; y: 5px;
+                            height: 24px; y: 4px;
                             border-radius: Tokens.radius-xs;
                             background: Tokens.bg-raised;
                             border-width: 1px;
                             border-color: Tokens.border-hairline;
                             HorizontalLayout {
-                                padding-left: 8px; padding-right: 8px;
+                                padding-left: 7px; padding-right: 7px;
                                 Text {
                                     text: root.is-persian ? "پخش خط" : "Play Cue";
                                     font-family: root.ui-font-family;
-                                    font-size: 11px;
+                                    font-size: 10px;
                                     color: Tokens.text-primary;
                                     vertical-alignment: center;
                                 }
@@ -819,12 +821,12 @@ export component EditorScreen inherits Rectangle {
                         }
 
                         Rectangle {
-                            width: 44px; height: 30px; y: 5px;
+                            width: 38px; height: 24px; y: 4px;
                             border-radius: Tokens.radius-xs;
                             background: Tokens.bg-raised;
                             Text {
                                 text: root.playback-speed-label;
-                                font-size: 11px;
+                                font-size: 10px;
                                 color: Tokens.text-secondary;
                                 horizontal-alignment: center;
                                 vertical-alignment: center;
@@ -835,7 +837,7 @@ export component EditorScreen inherits Rectangle {
                         Text {
                             horizontal-stretch: 1;
                             text: root.playhead-tc;
-                            font-size: 11px;
+                            font-size: 10px;
                             font-weight: 500;
                             color: root.is-playing ? Tokens.qc-ok : Tokens.text-muted;
                             horizontal-alignment: right;
@@ -1032,39 +1034,39 @@ export component EditorScreen inherits Rectangle {
                 vertical-stretch: 1;
                 // Compact audio/video transport strip when a video is loaded
                 if root.has-video-frame: Rectangle {
-                    height: 38px;
+                    height: 32px;
                     background: Tokens.bg-deep;
                     HorizontalLayout {
-                        padding-left: 8px; padding-right: 10px; spacing: 6px;
+                        padding-left: 8px; padding-right: 10px; spacing: 5px;
                         Rectangle {
-                            width: 46px; height: 28px; y: 5px; border-radius: Tokens.radius-xs; background: Tokens.bg-raised;
+                            width: 42px; height: 24px; y: 4px; border-radius: Tokens.radius-xs; background: Tokens.bg-raised;
                             HorizontalLayout {
-                                alignment: center; spacing: 3px;
-                                RewindIcon { y: (parent.height - self.height) / 2; icon-color: Tokens.text-secondary; }
-                                Text { text: "2s"; font-size: 10px; color: Tokens.text-secondary; vertical-alignment: center; }
+                                alignment: center; spacing: 2px;
+                                RewindIcon { width: 13px; height: 13px; y: (parent.height - self.height) / 2; icon-color: Tokens.text-secondary; }
+                                Text { text: "2s"; font-size: 9px; color: Tokens.text-secondary; vertical-alignment: center; }
                             }
                             TouchArea { clicked => { root.rewind-2s(); } }
                         }
                         Rectangle {
-                            width: 52px; height: 28px; y: 5px; border-radius: Tokens.radius-xs;
+                            width: 46px; height: 24px; y: 4px; border-radius: Tokens.radius-xs;
                             background: root.is-playing ? Tokens.qc-ok : Tokens.text-primary;
                             animate background { duration: 140ms; }
-                            if !root.is-playing: PlayIcon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.text-on-primary; }
-                            if root.is-playing: PauseIcon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.text-on-primary; }
+                            if !root.is-playing: PlayIcon { width: 13px; height: 13px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.text-on-primary; }
+                            if root.is-playing: PauseIcon { width: 13px; height: 13px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.text-on-primary; }
                             TouchArea { clicked => { root.toggle-play(); } }
                         }
                         Rectangle {
-                            height: 28px; y: 5px; border-radius: Tokens.radius-xs; background: Tokens.bg-raised;
+                            height: 24px; y: 4px; border-radius: Tokens.radius-xs; background: Tokens.bg-raised;
                             HorizontalLayout {
-                                padding-left: 8px; padding-right: 8px;
-                                Text { text: root.is-persian ? "پخش خط" : "Play Cue"; font-family: root.ui-font-family; font-size: 11px; color: Tokens.text-primary; vertical-alignment: center; }
+                                padding-left: 7px; padding-right: 7px;
+                                Text { text: root.is-persian ? "پخش خط" : "Play Cue"; font-family: root.ui-font-family; font-size: 10px; color: Tokens.text-primary; vertical-alignment: center; }
                             }
                             TouchArea { clicked => { root.play-active-cue(); } }
                         }
                         Text {
                             horizontal-stretch: 1;
                             text: root.playhead-tc;
-                            font-size: 11px;
+                            font-size: 10px;
                             color: root.is-playing ? Tokens.qc-ok : Tokens.text-muted;
                             horizontal-alignment: right;
                             vertical-alignment: center;
@@ -1190,46 +1192,46 @@ export component EditorScreen inherits Rectangle {
                         }
                     }
                 }
-                // Playback transport strip in Timing tab (Play/Pause | -2s | Play Cue | Speed)
+                // Compact playback transport strip in Timing tab
                 if root.has-video-frame: Rectangle {
-                    height: 38px;
+                    height: 32px;
                     background: Tokens.bg-deep;
                     HorizontalLayout {
-                        padding-left: 8px; padding-right: 10px; spacing: 6px;
+                        padding-left: 8px; padding-right: 10px; spacing: 5px;
                         Rectangle {
-                            width: 46px; height: 28px; y: 5px; border-radius: Tokens.radius-xs; background: Tokens.bg-raised;
+                            width: 42px; height: 24px; y: 4px; border-radius: Tokens.radius-xs; background: Tokens.bg-raised;
                             HorizontalLayout {
-                                alignment: center; spacing: 3px;
-                                RewindIcon { y: (parent.height - self.height) / 2; icon-color: Tokens.text-secondary; }
-                                Text { text: "2s"; font-size: 10px; color: Tokens.text-secondary; vertical-alignment: center; }
+                                alignment: center; spacing: 2px;
+                                RewindIcon { width: 13px; height: 13px; y: (parent.height - self.height) / 2; icon-color: Tokens.text-secondary; }
+                                Text { text: "2s"; font-size: 9px; color: Tokens.text-secondary; vertical-alignment: center; }
                             }
                             TouchArea { clicked => { root.rewind-2s(); } }
                         }
                         Rectangle {
-                            width: 54px; height: 28px; y: 5px; border-radius: Tokens.radius-xs;
+                            width: 46px; height: 24px; y: 4px; border-radius: Tokens.radius-xs;
                             background: root.is-playing ? Tokens.qc-ok : Tokens.text-primary;
                             animate background { duration: 140ms; }
-                            if !root.is-playing: PlayIcon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.text-on-primary; }
-                            if root.is-playing: PauseIcon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.text-on-primary; }
+                            if !root.is-playing: PlayIcon { width: 13px; height: 13px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.text-on-primary; }
+                            if root.is-playing: PauseIcon { width: 13px; height: 13px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.text-on-primary; }
                             TouchArea { clicked => { root.toggle-play(); } }
                         }
                         Rectangle {
-                            height: 28px; y: 5px; border-radius: Tokens.radius-xs; background: Tokens.bg-raised;
+                            height: 24px; y: 4px; border-radius: Tokens.radius-xs; background: Tokens.bg-raised;
                             HorizontalLayout {
-                                padding-left: 8px; padding-right: 8px;
-                                Text { text: root.is-persian ? "پخش خط" : "Play Cue"; font-family: root.ui-font-family; font-size: 11px; color: Tokens.text-primary; vertical-alignment: center; }
+                                padding-left: 7px; padding-right: 7px;
+                                Text { text: root.is-persian ? "پخش خط" : "Play Cue"; font-family: root.ui-font-family; font-size: 10px; color: Tokens.text-primary; vertical-alignment: center; }
                             }
                             TouchArea { clicked => { root.play-active-cue(); } }
                         }
                         Rectangle {
-                            width: 42px; height: 28px; y: 5px; border-radius: Tokens.radius-xs; background: Tokens.bg-raised;
-                            Text { text: root.playback-speed-label; font-size: 11px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
+                            width: 38px; height: 24px; y: 4px; border-radius: Tokens.radius-xs; background: Tokens.bg-raised;
+                            Text { text: root.playback-speed-label; font-size: 10px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
                             TouchArea { clicked => { root.cycle-speed(); } }
                         }
                         Text {
                             horizontal-stretch: 1;
                             text: root.playhead-tc;
-                            font-size: 11px;
+                            font-size: 10px;
                             color: root.is-playing ? Tokens.qc-ok : Tokens.text-muted;
                             horizontal-alignment: right;
                             vertical-alignment: center;

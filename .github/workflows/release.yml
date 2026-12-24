@@ -10,7 +10,7 @@ on:
       tag:
         description: "Release tag to publish (e.g. v0.1.9)"
         required: false
-        default: "v0.1.15"
+        default: "v0.1.16"
       build_desktop:
         description: "Also build Desktop binaries (Linux/Windows/macOS)"
         required: false
