@@ -91,6 +91,9 @@ export component EditorScreen inherits Rectangle {
     callback toggle-snap-vad();
     callback scrub-ratio(float);
     callback scroll-timeline(float);
+    callback waveform-down(float);
+    callback waveform-move(float);
+    callback waveform-up();
 
     background: Tokens.bg-base;
 
@@ -864,6 +867,9 @@ export component EditorScreen inherits Rectangle {
                     toggle-snap-vad => { root.toggle-snap-vad(); }
                     scrub-ratio(r) => { root.scrub-ratio(r); }
                     scroll-timeline(r) => { root.scroll-timeline(r); }
+                    waveform-down(r) => { root.waveform-down(r); }
+                    waveform-move(r) => { root.waveform-move(r); }
+                    waveform-up => { root.waveform-up(); }
                 }
                 Rectangle { height: 1px; background: Tokens.border-hairline; }
                 if root.cues.length == 0: Rectangle {
@@ -1254,6 +1260,9 @@ export component EditorScreen inherits Rectangle {
                     toggle-snap-vad => { root.toggle-snap-vad(); }
                     scrub-ratio(r) => { root.scrub-ratio(r); }
                     scroll-timeline(r) => { root.scroll-timeline(r); }
+                    waveform-down(r) => { root.waveform-down(r); }
+                    waveform-move(r) => { root.waveform-move(r); }
+                    waveform-up => { root.waveform-up(); }
                 }
                 // Active Cue Start / End Time Adjuster (direct millisecond precision + Playhead snap)
                 Rectangle {

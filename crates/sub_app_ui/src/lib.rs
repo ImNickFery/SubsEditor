@@ -31,7 +31,7 @@ use sub_app_core::{
 use sub_media::{VadSegment, WaveformMipmap};
 use subcore::model::Subtitle;
 use subcore::qc::{QcProfile, QcSeverity};
-use subcore::time::FrameRate;
+use subcore::time::{FrameRate, Timestamp};
 use updater_client::{
     UpdateCheckOutcome, check_for_update_blocking, current_version, download_asset_blocking,
     ensure_android_storage_access, install_downloaded_package, load_settings, save_settings,
@@ -42,6 +42,14 @@ mod ui_generated {
     slint::include_modules!();
 }
 pub use ui_generated::*;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WaveformDragMode {
+    None,
+    Scrub,
+    ResizeStart,
+    ResizeEnd,
+}
 
 struct UiState {
     ctrl: AppController,
@@ -88,6 +96,7 @@ struct UiState {
     play_started_at: Option<Instant>,
     play_stop_at_ms: Option<i64>,
     playback_speed: f32,
+    waveform_drag: WaveformDragMode,
 }
 
 impl UiState {
@@ -143,6 +152,7 @@ impl UiState {
             play_started_at: None,
             play_stop_at_ms: None,
             playback_speed: 1.0,
+            waveform_drag: WaveformDragMode::None,
         }
     }
 
@@ -2097,6 +2107,115 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             }
             if let Some(u) = uw.upgrade() {
                 sync_to_window(&u, &s);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let pb = Rc::clone(&playback);
+        let uw = ui_weak.clone();
+        ui.on_waveform_down(move |ratio| {
+            let mut s = st.borrow_mut();
+            let span_ms = (14_000.0 / s.zoom.clamp(0.5, 8.0)) as i64;
+            let start_ms = s.center_ms - (span_ms as f64 * 0.45) as i64;
+            let click_ms = (start_ms + (ratio.clamp(0.0, 1.0) * span_ms as f32) as i64).max(0);
+            let tol_ms = ((span_ms as f64) * 0.048).max(180.0) as i64;
+
+            let edge_hit = if !s.lock_timing {
+                s.ctrl
+                    .subtitle
+                    .cues
+                    .iter()
+                    .find(|c| c.id == s.active_cue_id)
+                    .and_then(|c| {
+                        let cs = c.start.as_millis_rounded();
+                        let ce = c.end.as_millis_rounded();
+                        if (click_ms - cs).abs() <= tol_ms {
+                            Some(WaveformDragMode::ResizeStart)
+                        } else if (click_ms - ce).abs() <= tol_ms {
+                            Some(WaveformDragMode::ResizeEnd)
+                        } else {
+                            None
+                        }
+                    })
+            } else {
+                None
+            };
+
+            if let Some(mode) = edge_hit {
+                let label = if mode == WaveformDragMode::ResizeStart {
+                    "Drag cue start"
+                } else {
+                    "Drag cue end"
+                };
+                s.ctrl.history.checkpoint(label, &s.ctrl.subtitle);
+                s.waveform_drag = mode;
+            } else {
+                s.waveform_drag = WaveformDragMode::Scrub;
+                s.playhead_ms = click_ms;
+                if s.is_playing {
+                    if let Some(vp) = s.video_path.clone() {
+                        s.play_origin_ms = s.playhead_ms;
+                        s.play_started_at = Some(Instant::now());
+                        s.play_stop_at_ms = None;
+                        pb.start(vp, s.playhead_ms, s.video_w, s.video_h, s.playback_speed);
+                    }
+                } else if let Some(ref vp) = s.video_path {
+                    spawn_video_frame_fetch(uw.clone(), vp.clone(), s.playhead_ms, s.video_w, s.video_h);
+                }
+            }
+            if let Some(u) = uw.upgrade() {
+                sync_to_window(&u, &s);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_waveform_move(move |ratio| {
+            let mut s = st.borrow_mut();
+            let span_ms = (14_000.0 / s.zoom.clamp(0.5, 8.0)) as i64;
+            let start_ms = s.center_ms - (span_ms as f64 * 0.45) as i64;
+            let drag_ms = (start_ms + (ratio.clamp(0.0, 1.0) * span_ms as f32) as i64).max(0);
+            let active_id = s.active_cue_id;
+            match s.waveform_drag {
+                WaveformDragMode::ResizeStart => {
+                    if let Some(c) = s.ctrl.subtitle.cues.iter_mut().find(|c| c.id == active_id) {
+                        let ce = c.end.as_millis_rounded();
+                        let ns = drag_ms.clamp(0, (ce - 150).max(0));
+                        c.start = Timestamp::from_millis(ns);
+                        s.playhead_ms = ns;
+                    }
+                }
+                WaveformDragMode::ResizeEnd => {
+                    if let Some(c) = s.ctrl.subtitle.cues.iter_mut().find(|c| c.id == active_id) {
+                        let cs = c.start.as_millis_rounded();
+                        let ne = drag_ms.max(cs + 150);
+                        c.end = Timestamp::from_millis(ne);
+                        s.playhead_ms = ne;
+                    }
+                }
+                WaveformDragMode::Scrub => {
+                    s.playhead_ms = drag_ms;
+                }
+                WaveformDragMode::None => return,
+            }
+            if let Some(u) = uw.upgrade() {
+                sync_to_window(&u, &s);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_waveform_up(move || {
+            let mut s = st.borrow_mut();
+            let was_active = s.waveform_drag != WaveformDragMode::None;
+            s.waveform_drag = WaveformDragMode::None;
+            if was_active && !s.is_playing
+                && let Some(ref vp) = s.video_path
+            {
+                spawn_video_frame_fetch(uw.clone(), vp.clone(), s.playhead_ms, s.video_w, s.video_h);
             }
         });
     }

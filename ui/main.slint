@@ -236,6 +236,9 @@ export component AppWindow inherits Window {
     callback toggle-snap-vad();
     callback scrub-ratio(float);
     callback scroll-timeline(float);
+    callback waveform-down(float);
+    callback waveform-move(float);
+    callback waveform-up();
 
     Rectangle {
         width: 100%;
@@ -354,6 +357,9 @@ export component AppWindow inherits Window {
                 toggle-snap-vad => { root.toggle-snap-vad(); }
                 scrub-ratio(r) => { root.scrub-ratio(r); }
                 scroll-timeline(r) => { root.scroll-timeline(r); }
+                waveform-down(r) => { root.waveform-down(r); }
+                waveform-move(r) => { root.waveform-move(r); }
+                waveform-up => { root.waveform-up(); }
             }
 
             if root.import-open: ImportSheet {

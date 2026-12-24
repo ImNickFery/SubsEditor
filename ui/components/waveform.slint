@@ -20,6 +20,9 @@ export component WaveformTimeline inherits Rectangle {
     callback toggle-snap-vad();
     callback scrub-ratio(float);
     callback scroll-timeline(float);
+    callback waveform-down(float);
+    callback waveform-move(float);
+    callback waveform-up();
 
     background: #0b0e12;
     border-width: root.compact ? 0px : 1px;
@@ -160,20 +163,24 @@ export component WaveformTimeline inherits Rectangle {
             }
 
             TouchArea {
-                clicked => {
-                    root.scrub-ratio(self.mouse-x / parent.width);
+                pointer-event(ev) => {
+                    if (ev.kind == PointerEventKind.down) {
+                        root.waveform-down(Math.clamp(self.mouse-x / Math.max(1px, parent.width), 0.0, 1.0));
+                    } else if (ev.kind == PointerEventKind.up || ev.kind == PointerEventKind.cancel) {
+                        root.waveform-up();
+                    }
                 }
                 moved => {
                     if (self.pressed) {
-                        root.scrub-ratio(self.mouse-x / parent.width);
+                        root.waveform-move(Math.clamp(self.mouse-x / Math.max(1px, parent.width), 0.0, 1.0));
                     }
                 }
             }
         }
 
-        // Compact interactive horizontal scrollbar directly under the waveform
+        // Compact interactive horizontal scrollbar directly under the waveform (+ mini zoom in compact Browse mode)
         Rectangle {
-            height: root.compact ? 12px : 14px;
+            height: root.compact ? 20px : 14px;
             background: #080a0d;
 
             Rectangle {
@@ -183,25 +190,66 @@ export component WaveformTimeline inherits Rectangle {
                 background: Tokens.border-hairline;
             }
 
-            Rectangle {
-                property <length> track-w: Math.max(1px, parent.width - 8px);
-                property <length> thumb-w: Math.max(28px, track-w * Math.clamp(root.thumb-ratio, 0.05, 1.0));
-                x: 4px + (track-w - thumb-w) * Math.clamp(root.scroll-ratio, 0.0, 1.0);
-                y: (parent.height - self.height) / 2;
-                width: thumb-w;
-                height: root.compact ? 5px : 6px;
-                border-radius: 3px;
-                background: wf-sb-ta.pressed ? #34d399 : #52525b;
-                animate background { duration: 120ms; }
-            }
+            HorizontalLayout {
+                width: parent.width;
+                height: parent.height;
+                spacing: 0px;
 
-            wf-sb-ta := TouchArea {
-                clicked => {
-                    root.scroll-timeline(Math.clamp(self.mouse-x / Math.max(1px, parent.width), 0.0, 1.0));
+                Rectangle {
+                    horizontal-stretch: 1;
+                    height: parent.height;
+
+                    Rectangle {
+                        property <length> track-w: Math.max(1px, parent.width - 8px);
+                        property <length> thumb-w: Math.max(28px, track-w * Math.clamp(root.thumb-ratio, 0.05, 1.0));
+                        x: 4px + (track-w - thumb-w) * Math.clamp(root.scroll-ratio, 0.0, 1.0);
+                        y: (parent.height - self.height) / 2;
+                        width: thumb-w;
+                        height: 6px;
+                        border-radius: 3px;
+                        background: wf-sb-ta.pressed ? #34d399 : #52525b;
+                        animate background { duration: 120ms; }
+                    }
+
+                    wf-sb-ta := TouchArea {
+                        clicked => {
+                            root.scroll-timeline(Math.clamp(self.mouse-x / Math.max(1px, parent.width), 0.0, 1.0));
+                        }
+                        moved => {
+                            if (self.pressed) {
+                                root.scroll-timeline(Math.clamp(self.mouse-x / Math.max(1px, parent.width), 0.0, 1.0));
+                            }
+                        }
+                    }
                 }
-                moved => {
-                    if (self.pressed) {
-                        root.scroll-timeline(Math.clamp(self.mouse-x / Math.max(1px, parent.width), 0.0, 1.0));
+
+                // Mini - 1.0x + zoom controls right next to scrollbar in compact Browse mode
+                if root.compact: HorizontalLayout {
+                    width: 78px;
+                    padding-right: 4px;
+                    spacing: 2px;
+
+                    Rectangle {
+                        width: 22px; height: 16px; y: 2px;
+                        border-radius: 3px;
+                        background: czout.pressed ? Tokens.bg-active : Tokens.bg-raised;
+                        Text { text: "-"; font-size: 11px; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; }
+                        czout := TouchArea { clicked => { root.zoom-out(); } }
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        text: root.zoom-label;
+                        font-size: 9px;
+                        color: Tokens.text-secondary;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    Rectangle {
+                        width: 22px; height: 16px; y: 2px;
+                        border-radius: 3px;
+                        background: czin.pressed ? Tokens.bg-active : Tokens.bg-raised;
+                        Text { text: "+"; font-size: 11px; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; }
+                        czin := TouchArea { clicked => { root.zoom-in(); } }
                     }
                 }
             }
