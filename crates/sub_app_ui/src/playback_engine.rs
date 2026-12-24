@@ -2,7 +2,7 @@
 //! - Video: streams scaled RGBA frames from bundled FFmpeg 9.1 (`libffmpeg_bin.so`), paced to the master clock.
 //! - Audio (Android): streams 24 kHz mono PCM from bundled FFmpeg 9.1 directly into `android.media.AudioTrack` via JNI (zero Kotlin/Java).
 
-use crate::media_engine::{RawFrame, find_ffmpeg_path};
+use crate::media_engine::{RawRgbaFrame, find_ffmpeg_path};
 use std::io::Read;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
@@ -18,7 +18,7 @@ pub struct PlaybackEngine {
     generation: Arc<AtomicU64>,
     audio_child: Arc<Mutex<Option<Child>>>,
     video_child: Arc<Mutex<Option<Child>>>,
-    latest_frame: Arc<Mutex<Option<RawFrame>>>,
+    latest_frame: Arc<Mutex<Option<RawRgbaFrame>>>,
 }
 
 impl PlaybackEngine {
@@ -39,7 +39,7 @@ impl PlaybackEngine {
     }
 
     /// Takes the most recently decoded video frame (if a new one arrived since last tick).
-    pub fn take_latest_frame(&self) -> Option<RawFrame> {
+    pub fn take_latest_frame(&self) -> Option<RawRgbaFrame> {
         self.latest_frame.lock().ok().and_then(|mut g| g.take())
     }
 
@@ -111,7 +111,7 @@ fn run_video_stream(
     my_gen: u64,
     gen_counter: Arc<AtomicU64>,
     v_slot: Arc<Mutex<Option<Child>>>,
-    frame_slot: Arc<Mutex<Option<RawFrame>>>,
+    frame_slot: Arc<Mutex<Option<RawRgbaFrame>>>,
 ) {
     let out_w = PLAYBACK_WIDTH.min(src_w.max(2)) & !1;
     let out_h = if src_w > 0 && src_h > 0 {
@@ -193,10 +193,10 @@ fn run_video_stream(
         if elapsed_ms <= target_ms + 160
             && let Ok(mut slot) = frame_slot.lock()
         {
-            *slot = Some(RawFrame {
+            *slot = Some(RawRgbaFrame {
                 width: out_w,
                 height: out_h,
-                rgba: buf.clone(),
+                pixels: buf.clone(),
             });
         }
         frame_idx += 1;
