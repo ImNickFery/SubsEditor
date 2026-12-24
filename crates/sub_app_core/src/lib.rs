@@ -506,10 +506,11 @@ impl AppController {
                 count
             }
             _ => {
-                let Some(c) = self.subtitle.cues.iter_mut().find(|c| c.id == active_cue_id) else {
+                let Some(idx) = self.subtitle.cues.iter().position(|c| c.id == active_cue_id) else {
                     return 0;
                 };
                 self.history.checkpoint("Shift active cue", &self.subtitle);
+                let c = &mut self.subtitle.cues[idx];
                 let ns = (c.start.as_micros() + delta.as_micros()).max(0);
                 let ne = (c.end.as_micros() + delta.as_micros()).max(ns + 100_000);
                 c.start = Timestamp::from_micros(ns);
