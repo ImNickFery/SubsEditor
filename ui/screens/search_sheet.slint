@@ -1,0 +1,331 @@
+import { Tokens, SearchHitData } from "../tokens.slint";
+import { CloseIcon, SearchIcon } from "../components/icons.slint";
+
+export component SearchSheet inherits Rectangle {
+    in property <bool> is-persian: false;
+    in property <string> ui-font-family: "";
+    in-out property <string> find-text: "";
+    in-out property <string> replace-text: "";
+    in property <bool> use-regex: false;
+    in property <bool> case-sensitive: false;
+    in property <bool> whole-word: false;
+    in property <bool> ignore-tags: true;
+    in property <int> total-matches: 0;
+    in property <string> search-status: "";
+    in property <bool> search-is-error: false;
+    in property <[SearchHitData]> hits;
+
+    callback close();
+    callback query-changed(string, string);
+    callback toggle-regex();
+    callback toggle-case();
+    callback toggle-whole-word();
+    callback toggle-ignore-tags();
+    callback apply-preset(int); // 0=SDH, 1=StripTags, 2=PersianZWNJ, 3=MultiSpace
+    callback replace-all();
+    callback jump-to-hit(int);
+
+    background: #000000b8;
+
+    TouchArea { clicked => { root.close(); } }
+
+    Rectangle {
+        x: Math.max(10px, (parent.width - 540px) / 2);
+        y: Math.max(12px, (parent.height - 680px) / 2);
+        width: Math.min(parent.width - 20px, 540px);
+        height: Math.min(parent.height - 24px, 680px);
+        border-radius: Tokens.radius-xl;
+        background: Tokens.bg-card;
+        border-width: 1px;
+        border-color: Tokens.border-strong;
+        clip: true;
+
+        TouchArea {}
+
+        VerticalLayout {
+            // Header
+            Rectangle {
+                height: 50px;
+                background: Tokens.bg-deep;
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 6px;
+                    spacing: 8px;
+                    SearchIcon { y: (parent.height - self.height) / 2; icon-color: Tokens.qc-ok; }
+                    Text {
+                        text: root.is-persian ? "جستجو و جایگزینی (Regex)" : "Find & Replace / Regex";
+                        font-family: root.ui-font-family;
+                        font-size: 14px;
+                        font-weight: 500;
+                        color: Tokens.text-primary;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    if root.total-matches > 0: Rectangle {
+                        height: 24px;
+                        y: 13px;
+                        border-radius: 12px;
+                        background: #22352c;
+                        border-width: 1px;
+                        border-color: #34d39955;
+                        HorizontalLayout {
+                            padding-left: 8px;
+                            padding-right: 8px;
+                            Text {
+                                text: root.total-matches + (root.is-persian ? " مورد" : " hits");
+                                font-family: root.ui-font-family;
+                                font-size: 11px;
+                                color: #6ee7b7;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                    Rectangle {
+                        width: 40px; height: 40px; y: 5px;
+                        CloseIcon {
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            icon-color: Tokens.text-secondary;
+                        }
+                        TouchArea { clicked => { root.close(); } }
+                    }
+                }
+            }
+
+            Rectangle { height: 1px; background: Tokens.border-hairline; }
+
+            // Controls Area
+            VerticalLayout {
+                padding: 12px;
+                spacing: 8px;
+
+                // Find Input
+                Rectangle {
+                    height: 40px;
+                    border-radius: Tokens.radius-sm;
+                    background: Tokens.bg-base;
+                    border-width: 1px;
+                    border-color: root.search-is-error ? Tokens.qc-err : Tokens.border-strong;
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        spacing: 8px;
+                        Text {
+                            text: root.is-persian ? "جستجو:" : "Find:";
+                            font-family: root.ui-font-family;
+                            font-size: 11px;
+                            color: Tokens.text-muted;
+                            vertical-alignment: center;
+                            width: 48px;
+                        }
+                        TextInput {
+                            horizontal-stretch: 1;
+                            text <=> root.find-text;
+                            font-size: 13px;
+                            color: Tokens.text-primary;
+                            vertical-alignment: center;
+                            edited => { root.query-changed(self.text, root.replace-text); }
+                        }
+                    }
+                }
+
+                // Replace Input
+                Rectangle {
+                    height: 40px;
+                    border-radius: Tokens.radius-sm;
+                    background: Tokens.bg-base;
+                    border-width: 1px;
+                    border-color: Tokens.border-hairline;
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        spacing: 8px;
+                        Text {
+                            text: root.is-persian ? "جایگزین:" : "Replace:";
+                            font-family: root.ui-font-family;
+                            font-size: 11px;
+                            color: Tokens.text-muted;
+                            vertical-alignment: center;
+                            width: 48px;
+                        }
+                        TextInput {
+                            horizontal-stretch: 1;
+                            text <=> root.replace-text;
+                            font-size: 13px;
+                            color: Tokens.text-primary;
+                            vertical-alignment: center;
+                            edited => { root.query-changed(root.find-text, self.text); }
+                        }
+                    }
+                }
+
+                // Option Toggles (Regex / Case / Whole Word / Ignore Tags)
+                HorizontalLayout {
+                    spacing: 6px;
+                    Rectangle {
+                        height: 32px; horizontal-stretch: 1; border-radius: Tokens.radius-xs;
+                        background: root.use-regex ? #22352c : Tokens.bg-raised;
+                        border-width: 1px;
+                        border-color: root.use-regex ? Tokens.qc-ok : Tokens.border-hairline;
+                        animate background, border-color { duration: 140ms; easing: ease-out; }
+                        Text { text: ".* Regex"; font-size: 11px; color: root.use-regex ? #6ee7b7 : Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
+                        TouchArea { clicked => { root.toggle-regex(); } }
+                    }
+                    Rectangle {
+                        height: 32px; horizontal-stretch: 1; border-radius: Tokens.radius-xs;
+                        background: root.case-sensitive ? #22352c : Tokens.bg-raised;
+                        border-width: 1px;
+                        border-color: root.case-sensitive ? Tokens.qc-ok : Tokens.border-hairline;
+                        animate background, border-color { duration: 140ms; easing: ease-out; }
+                        Text { text: "Aa Case"; font-size: 11px; color: root.case-sensitive ? #6ee7b7 : Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
+                        TouchArea { clicked => { root.toggle-case(); } }
+                    }
+                    Rectangle {
+                        height: 32px; horizontal-stretch: 1; border-radius: Tokens.radius-xs;
+                        background: root.whole-word ? #22352c : Tokens.bg-raised;
+                        border-width: 1px;
+                        border-color: root.whole-word ? Tokens.qc-ok : Tokens.border-hairline;
+                        animate background, border-color { duration: 140ms; easing: ease-out; }
+                        Text { text: root.is-persian ? "کلمه کامل" : "Word"; font-family: root.ui-font-family; font-size: 11px; color: root.whole-word ? #6ee7b7 : Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
+                        TouchArea { clicked => { root.toggle-whole-word(); } }
+                    }
+                    Rectangle {
+                        height: 32px; horizontal-stretch: 1; border-radius: Tokens.radius-xs;
+                        background: root.ignore-tags ? #22352c : Tokens.bg-raised;
+                        border-width: 1px;
+                        border-color: root.ignore-tags ? Tokens.qc-ok : Tokens.border-hairline;
+                        animate background, border-color { duration: 140ms; easing: ease-out; }
+                        Text { text: "</> Safe"; font-size: 11px; color: root.ignore-tags ? #6ee7b7 : Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
+                        TouchArea { clicked => { root.toggle-ignore-tags(); } }
+                    }
+                }
+
+                // One-Tap Translator Regex Presets
+                HorizontalLayout {
+                    spacing: 6px;
+                    Rectangle {
+                        height: 28px; horizontal-stretch: 1; border-radius: Tokens.radius-xs;
+                        background: Tokens.bg-base; border-width: 1px; border-color: Tokens.border-hairline;
+                        Text { text: root.is-persian ? "حذف SDH" : "Clean SDH"; font-family: root.ui-font-family; font-size: 10px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
+                        TouchArea { clicked => { root.apply-preset(0); } }
+                    }
+                    Rectangle {
+                        height: 28px; horizontal-stretch: 1; border-radius: Tokens.radius-xs;
+                        background: Tokens.bg-base; border-width: 1px; border-color: Tokens.border-hairline;
+                        Text { text: root.is-persian ? "حذف تگ‌ها" : "Strip Tags"; font-family: root.ui-font-family; font-size: 10px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
+                        TouchArea { clicked => { root.apply-preset(1); } }
+                    }
+                    Rectangle {
+                        height: 28px; horizontal-stretch: 1; border-radius: Tokens.radius-xs;
+                        background: Tokens.bg-base; border-width: 1px; border-color: Tokens.border-hairline;
+                        Text { text: "می ← می‌"; font-family: root.ui-font-family; font-size: 10px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
+                        TouchArea { clicked => { root.apply-preset(2); } }
+                    }
+                    Rectangle {
+                        height: 28px; horizontal-stretch: 1; border-radius: Tokens.radius-xs;
+                        background: Tokens.bg-base; border-width: 1px; border-color: Tokens.border-hairline;
+                        Text { text: root.is-persian ? "فاصله اضافه" : "Spaces"; font-family: root.ui-font-family; font-size: 10px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
+                        TouchArea { clicked => { root.apply-preset(3); } }
+                    }
+                }
+
+                // Replace All Primary Action + Status
+                HorizontalLayout {
+                    spacing: 8px;
+                    Rectangle {
+                        height: 38px;
+                        horizontal-stretch: 1;
+                        border-radius: Tokens.radius-sm;
+                        background: (root.total-matches > 0 && !root.search-is-error) ? Tokens.text-primary : Tokens.bg-raised;
+                        opacity: (root.total-matches > 0 && !root.search-is-error) ? 1.0 : 0.45;
+                        animate background { duration: 140ms; }
+                        Text {
+                            text: root.is-persian
+                                ? ("جایگزینی همه (" + root.total-matches + ")")
+                                : ("Replace All (" + root.total-matches + ")");
+                            font-family: root.ui-font-family;
+                            font-size: 12px;
+                            font-weight: 500;
+                            color: (root.total-matches > 0 && !root.search-is-error) ? Tokens.text-on-primary : Tokens.text-muted;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        TouchArea {
+                            enabled: root.total-matches > 0 && !root.search-is-error;
+                            clicked => { root.replace-all(); }
+                        }
+                    }
+                }
+
+                if root.search-status != "": Text {
+                    text: root.search-status;
+                    font-family: root.ui-font-family;
+                    font-size: 11px;
+                    color: root.search-is-error ? Tokens.qc-err-text : Tokens.qc-ok;
+                    wrap: word-wrap;
+                }
+            }
+
+            Rectangle { height: 1px; background: Tokens.border-hairline; }
+
+            // Live Match & Before/After Diff Preview List
+            Flickable {
+                vertical-stretch: 1;
+                content-width: self.width;
+
+                VerticalLayout {
+                    alignment: start;
+                    padding: 10px;
+                    spacing: 6px;
+
+                    if root.hits.length == 0: Text {
+                        text: root.find-text == ""
+                            ? (root.is-persian ? "عبارت یا الگوی Regex را وارد کنید یا یکی از پریست‌ها را بزنید." : "Type a search term, Regex pattern, or tap a preset above.")
+                            : (root.is-persian ? "هیچ خطی مطابقت نداشت." : "No matching cues found.");
+                        font-family: root.ui-font-family;
+                        font-size: 12px;
+                        color: Tokens.text-muted;
+                        wrap: word-wrap;
+                        horizontal-alignment: center;
+                    }
+
+                    for h in root.hits: Rectangle {
+                        border-radius: Tokens.radius-sm;
+                        background: Tokens.bg-base;
+                        border-width: 1px;
+                        border-color: Tokens.border-hairline;
+
+                        VerticalLayout {
+                            padding: 10px;
+                            spacing: 4px;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Text { text: "#" + h.cue-number; font-size: 11px; font-weight: 500; color: Tokens.qc-ok; }
+                                Text { text: h.start-tc; font-size: 11px; color: Tokens.text-muted; horizontal-stretch: 1; }
+                                Text { text: root.is-persian ? "پرش ←" : "Jump →"; font-family: root.ui-font-family; font-size: 10px; color: Tokens.text-secondary; }
+                            }
+                            Text {
+                                text: h.before-text;
+                                font-family: h.font-family;
+                                font-size: 12px;
+                                color: h.has-diff ? Tokens.text-secondary : Tokens.text-primary;
+                                horizontal-alignment: h.is-rtl ? right : left;
+                                wrap: word-wrap;
+                            }
+                            if h.has-diff: Text {
+                                text: "→ " + h.after-text;
+                                font-family: h.font-family;
+                                font-size: 12px;
+                                color: Tokens.qc-ok;
+                                horizontal-alignment: h.is-rtl ? right : left;
+                                wrap: word-wrap;
+                            }
+                        }
+
+                        TouchArea { clicked => { root.jump-to-hit(h.cue-id); } }
+                    }
+                }
+            }
+        }
+    }
+}

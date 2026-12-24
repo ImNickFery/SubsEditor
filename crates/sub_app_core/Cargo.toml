@@ -6,6 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+regex = "1"
 subcore = { path = "../../vendor/subs-editor-core/crates/subcore" }
 subbitmap = { path = "../../vendor/subs-editor-core/crates/subbitmap" }
 sub_media = { path = "../sub_media" }

@@ -22,8 +22,8 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use sub_app_core::{
-    AppController, AppSettings, LATIN_FONTS, PERSIAN_FONTS, ReleaseInfo, TextDirection,
-    compute_asymmetric_lanes, compute_cue_telemetry,
+    AppController, AppSettings, LATIN_FONTS, PERSIAN_FONTS, ReleaseInfo, SearchQuery,
+    TextDirection, compute_asymmetric_lanes, compute_cue_telemetry,
 };
 use sub_media::{VadSegment, WaveformMipmap};
 use subcore::model::Subtitle;
@@ -73,6 +73,7 @@ struct UiState {
     export_encoding_idx: i32,
     export_rtl_mode_idx: i32,
     shift_scope: i32,
+    search_query: SearchQuery,
     selected_main_track: i32,
     selected_ref_track: i32,
     embedded_track_labels: Vec<String>,
@@ -121,6 +122,7 @@ impl UiState {
             export_encoding_idx: 0,
             export_rtl_mode_idx: 0,
             shift_scope: 0,
+            search_query: SearchQuery::default(),
             selected_main_track: -1,
             selected_ref_track: -1,
             embedded_track_labels: Vec::new(),
@@ -487,6 +489,46 @@ fn refresh_browser_ui(ui: &AppWindow, state: &UiState) {
         Err(err) => {
             ui.set_browser_entries(ModelRc::new(VecModel::from(Vec::<DirEntryData>::new())));
             ui.set_browser_error(SharedString::from(err));
+        }
+    }
+}
+
+fn refresh_search_ui(ui: &AppWindow, state: &UiState) {
+    ui.set_search_use_regex(state.search_query.use_regex);
+    ui.set_search_case_sensitive(state.search_query.case_sensitive);
+    ui.set_search_whole_word(state.search_query.whole_word);
+    ui.set_search_ignore_tags(state.search_query.ignore_tags);
+    match state.ctrl.search_preview(&state.search_query) {
+        Ok(report) => {
+            ui.set_search_is_error(false);
+            ui.set_search_total_matches(report.total_matches as i32);
+            let rows: Vec<SearchHitData> = report
+                .hits
+                .into_iter()
+                .take(150)
+                .map(|h| {
+                    let has_diff = h.before_text != h.after_text;
+                    let is_rtl = state.settings.resolve_cue_rtl(&h.before_text);
+                    let font = state.settings.resolve_cue_font(&h.before_text);
+                    SearchHitData {
+                        cue_id: h.cue_id as i32,
+                        cue_number: h.cue_number as i32,
+                        start_tc: SharedString::from(fmt_tc(h.start_ms)),
+                        before_text: SharedString::from(h.before_text.replace('\n', " / ")),
+                        after_text: SharedString::from(h.after_text.replace('\n', " / ")),
+                        has_diff,
+                        is_rtl,
+                        font_family: SharedString::from(font),
+                    }
+                })
+                .collect();
+            ui.set_search_hits(ModelRc::new(VecModel::from(rows)));
+        }
+        Err(err) => {
+            ui.set_search_is_error(true);
+            ui.set_search_total_matches(0);
+            ui.set_search_status(SharedString::from(err));
+            ui.set_search_hits(ModelRc::new(VecModel::from(Vec::<SearchHitData>::new())));
         }
     }
 }
@@ -876,6 +918,125 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         ui.on_close_sync(move || {
             if let Some(u) = uw.upgrade() {
                 u.set_sync_open(false);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_open_search(move || {
+            let s = st.borrow();
+            if let Some(u) = uw.upgrade() {
+                u.set_search_status(SharedString::from(""));
+                refresh_search_ui(&u, &s);
+                u.set_search_open(true);
+            }
+        });
+    }
+    {
+        let uw = ui_weak.clone();
+        ui.on_close_search(move || {
+            if let Some(u) = uw.upgrade() {
+                u.set_search_open(false);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_search_query_changed(move |find_s, repl_s| {
+            let mut s = st.borrow_mut();
+            s.search_query.pattern = find_s.to_string();
+            s.search_query.replacement = repl_s.to_string();
+            if let Some(u) = uw.upgrade() {
+                u.set_search_status(SharedString::from(""));
+                refresh_search_ui(&u, &s);
+            }
+        });
+    }
+    macro_rules! wire_search_toggle {
+        ($cb:ident, $field:ident) => {{
+            let st = Rc::clone(&state);
+            let uw = ui_weak.clone();
+            ui.$cb(move || {
+                let mut s = st.borrow_mut();
+                s.search_query.$field = !s.search_query.$field;
+                if let Some(u) = uw.upgrade() {
+                    u.set_search_status(SharedString::from(""));
+                    refresh_search_ui(&u, &s);
+                }
+            });
+        }};
+    }
+    wire_search_toggle!(on_search_toggle_regex, use_regex);
+    wire_search_toggle!(on_search_toggle_case, case_sensitive);
+    wire_search_toggle!(on_search_toggle_whole_word, whole_word);
+    wire_search_toggle!(on_search_toggle_ignore_tags, ignore_tags);
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_search_apply_preset(move |preset| {
+            let mut s = st.borrow_mut();
+            let (pat, repl, regex, ignore_tags) = match preset {
+                0 => (r"\[[^\]]*\]\s*|\([^)]*\)\s*", "", true, true), // Clean SDH [...] / (...)
+                1 => (r"<[^>]+>|\{[^}]+\}", "", true, false),         // Strip HTML/ASS tags
+                2 => (r"می (\S+)", "می\u{200C}$1", true, true),       // Persian ZWNJ می -> می‌
+                _ => (r"[ \t]{2,}", " ", true, true),                 // Collapse extra spaces
+            };
+            s.search_query.pattern = pat.to_string();
+            s.search_query.replacement = repl.to_string();
+            s.search_query.use_regex = regex;
+            s.search_query.ignore_tags = ignore_tags;
+            if let Some(u) = uw.upgrade() {
+                u.set_search_find_text(SharedString::from(pat));
+                u.set_search_replace_text(SharedString::from(repl));
+                u.set_search_status(SharedString::from(""));
+                refresh_search_ui(&u, &s);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_search_replace_all(move || {
+            let mut s = st.borrow_mut();
+            let q = s.search_query.clone();
+            match s.ctrl.replace_all_with_query(&q) {
+                Ok((occ, cues)) => {
+                    if let Some(u) = uw.upgrade() {
+                        u.set_search_is_error(false);
+                        u.set_search_status(SharedString::from(format!(
+                            "Replaced {occ} occurrence(s) in {cues} cue(s) (Undo available)"
+                        )));
+                        sync_to_window(&u, &s);
+                        refresh_search_ui(&u, &s);
+                    }
+                }
+                Err(e) => {
+                    if let Some(u) = uw.upgrade() {
+                        u.set_search_is_error(true);
+                        u.set_search_status(SharedString::from(e));
+                    }
+                }
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_search_jump_to_hit(move |cue_id| {
+            let mut s = st.borrow_mut();
+            s.active_cue_id = cue_id as u64;
+            if let Some(c) = s.ctrl.subtitle.cues.iter().find(|c| c.id == s.active_cue_id) {
+                s.playhead_ms = c.start.as_millis_rounded();
+                s.center_ms = s.playhead_ms;
+            }
+            if let Some(ref vp) = s.video_path {
+                spawn_video_frame_fetch(uw.clone(), vp.clone(), s.playhead_ms, s.video_w, s.video_h);
+            }
+            if let Some(u) = uw.upgrade() {
+                u.set_search_open(false);
+                sync_to_window(&u, &s);
             }
         });
     }

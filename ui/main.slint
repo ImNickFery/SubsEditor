@@ -11,7 +11,7 @@ import "./fonts/Ravi-Regular.ttf";
 import "./fonts/Ravi-Bold.ttf";
 import "./fonts/FarKhodkar-Regular.ttf";
 
-import { Tokens, CueRowData, ProjectItemData, QcIssueItemData, FontOptionData, DirEntryData, ShortcutData, SubTrackData } from "tokens.slint";
+import { Tokens, CueRowData, ProjectItemData, QcIssueItemData, FontOptionData, DirEntryData, ShortcutData, SubTrackData, SearchHitData } from "tokens.slint";
 import { ProjectHubScreen } from "screens/project_hub.slint";
 import { EditorScreen } from "screens/editor.slint";
 import { SettingsSheet } from "screens/settings_sheet.slint";
@@ -19,8 +19,9 @@ import { ImportSheet } from "screens/import_sheet.slint";
 import { FileBrowserSheet } from "screens/file_browser_sheet.slint";
 import { ExportSheet } from "screens/export_sheet.slint";
 import { SyncSheet } from "screens/sync_sheet.slint";
+import { SearchSheet } from "screens/search_sheet.slint";
 
-export { CueRowData, ProjectItemData, QcIssueItemData, FontOptionData, DirEntryData, ShortcutData, SubTrackData }
+export { CueRowData, ProjectItemData, QcIssueItemData, FontOptionData, DirEntryData, ShortcutData, SubTrackData, SearchHitData }
 
 export component AppWindow inherits Window {
     title: "Subs Editor";
@@ -38,6 +39,7 @@ export component AppWindow inherits Window {
     in-out property <bool> browser-open: false;
     in-out property <bool> export-open: false;
     in-out property <bool> sync-open: false;
+    in-out property <bool> search-open: false;
     in-out property <bool> is-persian: false;
     in property <string> ui-font-family: "";
     in property <string> active-font-family: "Vazirmatn";
@@ -90,6 +92,18 @@ export component AppWindow inherits Window {
     in property <string> export-folder: "";
     in property <string> export-status: "";
     in property <bool> export-ok: false;
+
+    // Search & Replace / Regex state
+    in-out property <string> search-find-text: "";
+    in-out property <string> search-replace-text: "";
+    in property <bool> search-use-regex: false;
+    in property <bool> search-case-sensitive: false;
+    in property <bool> search-whole-word: false;
+    in property <bool> search-ignore-tags: true;
+    in property <int> search-total-matches: 0;
+    in property <string> search-status: "";
+    in property <bool> search-is-error: false;
+    in property <[SearchHitData]> search-hits;
 
     // Sync & Shift state
     in property <int> shift-scope: 0;
@@ -164,6 +178,16 @@ export component AppWindow inherits Window {
     callback sync-fix-overlaps();
     callback sync-merge-next();
     callback sync-delete-active();
+    callback open-search();
+    callback close-search();
+    callback search-query-changed(string, string);
+    callback search-toggle-regex();
+    callback search-toggle-case();
+    callback search-toggle-whole-word();
+    callback search-toggle-ignore-tags();
+    callback search-apply-preset(int);
+    callback search-replace-all();
+    callback search-jump-to-hit(int);
     callback nudge-start(int);
     callback nudge-end(int);
     callback set-start-playhead();
@@ -293,6 +317,7 @@ export component AppWindow inherits Window {
                 open-settings => { root.open-settings(); }
                 open-export => { root.open-export(); }
                 open-sync => { root.open-sync(); }
+                open-search => { root.open-search(); }
                 nudge-start(ms) => { root.nudge-start(ms); }
                 nudge-end(ms) => { root.nudge-end(ms); }
                 set-start-playhead => { root.set-start-playhead(); }
@@ -371,6 +396,31 @@ export component AppWindow inherits Window {
                 fix-overlaps => { root.sync-fix-overlaps(); }
                 merge-next => { root.sync-merge-next(); }
                 delete-active => { root.sync-delete-active(); }
+            }
+
+            if root.search-open: SearchSheet {
+                width: 100%; height: 100%;
+                is-persian: root.is-persian;
+                ui-font-family: root.ui-font-family;
+                find-text <=> root.search-find-text;
+                replace-text <=> root.search-replace-text;
+                use-regex: root.search-use-regex;
+                case-sensitive: root.search-case-sensitive;
+                whole-word: root.search-whole-word;
+                ignore-tags: root.search-ignore-tags;
+                total-matches: root.search-total-matches;
+                search-status: root.search-status;
+                search-is-error: root.search-is-error;
+                hits: root.search-hits;
+                close => { root.close-search(); }
+                query-changed(f, r) => { root.search-query-changed(f, r); }
+                toggle-regex => { root.search-toggle-regex(); }
+                toggle-case => { root.search-toggle-case(); }
+                toggle-whole-word => { root.search-toggle-whole-word(); }
+                toggle-ignore-tags => { root.search-toggle-ignore-tags(); }
+                apply-preset(p) => { root.search-apply-preset(p); }
+                replace-all => { root.search-replace-all(); }
+                jump-to-hit(id) => { root.search-jump-to-hit(id); }
             }
 
             if root.browser-open: FileBrowserSheet {

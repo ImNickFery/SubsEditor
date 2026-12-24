@@ -6,9 +6,11 @@
 //! for layout classes, Priority Shedding Ladder, asymmetric overlapping timeline lanes,
 //! live QC/CPS telemetry, glossary consistency, snapshots, and TalkBack semantics.
 
+pub mod search_engine;
 pub mod settings;
 pub mod updater;
 
+pub use search_engine::{SearchHit, SearchQuery, SearchReport, execute_replace_all, preview_search};
 pub use settings::{
     AppSettings, FontChoice, LATIN_FONTS, PERSIAN_FONTS, TextDirection, contains_rtl_script,
     detect_bidi_direction, wrap_bidi_text,
@@ -611,6 +613,25 @@ impl AppController {
         self.subtitle.cues.remove(idx);
         let next_idx = idx.min(self.subtitle.cues.len().saturating_sub(1));
         self.subtitle.cues.get(next_idx).map(|c| c.id)
+    }
+
+    /// Runs a non-destructive search/regex preview across the current document.
+    pub fn search_preview(&self, query: &SearchQuery) -> Result<SearchReport, String> {
+        preview_search(&self.subtitle, query)
+    }
+
+    /// Replaces all matches in one atomic undoable transaction, returning `(occurrences, cues_modified)`.
+    pub fn replace_all_with_query(&mut self, query: &SearchQuery) -> Result<(usize, usize), String> {
+        let preview = preview_search(&self.subtitle, query)?;
+        let would_change = preview
+            .hits
+            .iter()
+            .any(|h| h.before_text != h.after_text);
+        if !would_change {
+            return Ok((0, 0));
+        }
+        self.history.checkpoint("Search & Replace", &self.subtitle);
+        execute_replace_all(&mut self.subtitle, query)
     }
 
     /// Converts subtitle frame rate using exact rational arithmetic.
