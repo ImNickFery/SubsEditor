@@ -1077,20 +1077,36 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             }
         });
     }
-    wire0!(on_set_start_playhead, |s: &mut UiState| {
-        if !s.lock_timing {
-            let id = s.active_cue_id;
-            let ph = s.playhead_ms;
-            s.ctrl.set_cue_start_ms(id, ph);
-        }
-    });
-    wire0!(on_set_end_playhead, |s: &mut UiState| {
-        if !s.lock_timing {
-            let id = s.active_cue_id;
-            let ph = s.playhead_ms;
-            s.ctrl.set_cue_end_ms(id, ph);
-        }
-    });
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_set_start_playhead(move || {
+            let mut s = st.borrow_mut();
+            if !s.lock_timing {
+                let id = s.active_cue_id;
+                let ph = s.playhead_ms;
+                s.ctrl.set_cue_start_ms(id, ph);
+                if let Some(u) = uw.upgrade() {
+                    sync_to_window(&u, &s);
+                }
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_set_end_playhead(move || {
+            let mut s = st.borrow_mut();
+            if !s.lock_timing {
+                let id = s.active_cue_id;
+                let ph = s.playhead_ms;
+                s.ctrl.set_cue_end_ms(id, ph);
+                if let Some(u) = uw.upgrade() {
+                    sync_to_window(&u, &s);
+                }
+            }
+        });
+    }
     {
         let uw = ui_weak.clone();
         ui.on_open_imported_project(move || {
