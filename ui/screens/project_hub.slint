@@ -221,7 +221,7 @@ export component ProjectHubScreen inherits Rectangle {
                                 width: parent.width * Math.clamp(root.active-project-progress, 0, 100) / 100;
                                 height: parent.height;
                                 background: Tokens.qc-ok;
-                                animate width { duration: 250ms; easing: ease-out-cubic; }
+                                animate width { duration: 250ms; easing: ease-out; }
                             }
                         }
 
@@ -231,7 +231,7 @@ export component ProjectHubScreen inherits Rectangle {
                             height: Tokens.touch-min;
                             border-radius: Tokens.radius-md;
                             background: cont-ta.pressed ? #d4d4d8 : Tokens.text-primary;
-                            animate background { duration: 120ms; easing: ease-out-quad; }
+                            animate background { duration: 120ms; easing: ease-out; }
                             Text {
                                 text: root.is-persian ? "ادامه ویرایش" : "Continue editing";
                                 font-family: root.ui-font-family;
@@ -283,7 +283,7 @@ export component ProjectHubScreen inherits Rectangle {
                             height: Tokens.touch-min;
                             border-radius: Tokens.radius-md;
                             background: start-ta.pressed ? #d4d4d8 : Tokens.text-primary;
-                            animate background { duration: 120ms; easing: ease-out-quad; }
+                            animate background { duration: 120ms; easing: ease-out; }
                             Text {
                                 text: root.is-persian ? "وارد کردن فیلم یا زیرنویس" : "Import video or subtitle";
                                 font-family: root.ui-font-family;

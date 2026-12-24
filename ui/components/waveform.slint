@@ -43,7 +43,7 @@ export component WaveformTimeline inherits Rectangle {
                         background: root.snap-cut ? #22352c : transparent;
                         border-width: 1px;
                         border-color: root.snap-cut ? #34d39966 : Tokens.border-hairline;
-                        animate background, border-color { duration: 140ms; easing: ease-out-quad; }
+                        animate background, border-color { duration: 140ms; easing: ease-out; }
                         HorizontalLayout {
                             padding-left: 8px;
                             padding-right: 8px;
@@ -64,7 +64,7 @@ export component WaveformTimeline inherits Rectangle {
                         background: root.snap-vad ? #22352c : transparent;
                         border-width: 1px;
                         border-color: root.snap-vad ? #34d39966 : Tokens.border-hairline;
-                        animate background, border-color { duration: 140ms; easing: ease-out-quad; }
+                        animate background, border-color { duration: 140ms; easing: ease-out; }
                         HorizontalLayout {
                             padding-left: 8px;
                             padding-right: 8px;
@@ -134,7 +134,7 @@ export component WaveformTimeline inherits Rectangle {
                 width: 2px;
                 height: parent.height;
                 background: #f43f5e;
-                animate x { duration: 65ms; easing: ease-out-quad; }
+                animate x { duration: 65ms; easing: ease-out; }
             }
 
             // Playhead cap pill
@@ -145,7 +145,7 @@ export component WaveformTimeline inherits Rectangle {
                 height: 15px;
                 border-radius: 3px;
                 background: #f43f5e;
-                animate x { duration: 65ms; easing: ease-out-quad; }
+                animate x { duration: 65ms; easing: ease-out; }
                 Text {
                     text: root.playhead-tc;
                     color: #ffffff;

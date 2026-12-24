@@ -166,7 +166,7 @@ export component ImportSheet inherits Rectangle {
                             border-width: 1px;
                             border-color: (t.sub-index == root.selected-main-track || t.sub-index == root.selected-ref-track)
                                 ? Tokens.qc-ok : Tokens.border-hairline;
-                            animate background, border-color { duration: 150ms; easing: ease-out-quad; }
+                            animate background, border-color { duration: 150ms; easing: ease-out; }
 
                             HorizontalLayout {
                                 padding-left: 10px;
@@ -195,7 +195,7 @@ export component ImportSheet inherits Rectangle {
                                     background: t.sub-index == root.selected-main-track ? Tokens.qc-ok : Tokens.bg-card;
                                     border-width: 1px;
                                     border-color: t.sub-index == root.selected-main-track ? Tokens.qc-ok : Tokens.border-strong;
-                                    animate background, border-color { duration: 140ms; easing: ease-out-quad; }
+                                    animate background, border-color { duration: 140ms; easing: ease-out; }
                                     HorizontalLayout {
                                         padding-left: 8px; padding-right: 8px;
                                         Text {
@@ -217,7 +217,7 @@ export component ImportSheet inherits Rectangle {
                                     background: t.sub-index == root.selected-ref-track ? Tokens.qc-ok : Tokens.bg-card;
                                     border-width: 1px;
                                     border-color: t.sub-index == root.selected-ref-track ? Tokens.qc-ok : Tokens.border-strong;
-                                    animate background, border-color { duration: 140ms; easing: ease-out-quad; }
+                                    animate background, border-color { duration: 140ms; easing: ease-out; }
                                     HorizontalLayout {
                                         padding-left: 8px; padding-right: 8px;
                                         Text {

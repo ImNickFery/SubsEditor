@@ -82,12 +82,12 @@ export component EditorScreen inherits Rectangle {
             height: (!root.is-desktop && root.top-bar-collapsed) ? 22px : 48px;
             background: Tokens.bg-deep;
             clip: true;
-            animate height { duration: 220ms; easing: ease-out-cubic; }
+            animate height { duration: 220ms; easing: ease-out; }
 
             // Expanded toolbar contents
             HorizontalLayout {
                 opacity: (!root.is-desktop && root.top-bar-collapsed) ? 0.0 : 1.0;
-                animate opacity { duration: 160ms; easing: ease-out-quad; }
+                animate opacity { duration: 160ms; easing: ease-out; }
                 padding-left: 12px;
                 padding-right: 4px;
                 spacing: 0px;
@@ -797,7 +797,7 @@ export component EditorScreen inherits Rectangle {
                         for c in root.cues: Rectangle {
                             height: 66px;
                             background: c.selected ? Tokens.bg-raised : Tokens.bg-base;
-                            animate background { duration: 150ms; easing: ease-out-quad; }
+                            animate background { duration: 150ms; easing: ease-out; }
                             HorizontalLayout {
                                 Rectangle {
                                     width: 3px;
@@ -1056,7 +1056,7 @@ export component EditorScreen inherits Rectangle {
                             height: parent.height - 4px;
                             border-radius: Tokens.radius-sm;
                             background: Tokens.bg-active;
-                            animate x { duration: 200ms; easing: ease-out-cubic; }
+                            animate x { duration: 200ms; easing: ease-out; }
                         }
 
                         HorizontalLayout {
