@@ -28,6 +28,7 @@ use sub_app_core::{
 use sub_media::{VadSegment, WaveformMipmap};
 use subcore::model::Subtitle;
 use subcore::qc::{QcProfile, QcSeverity};
+use subcore::time::FrameRate;
 use updater_client::{
     UpdateCheckOutcome, check_for_update_blocking, current_version, download_asset_blocking,
     ensure_android_storage_access, install_downloaded_package, load_settings, save_settings,
@@ -71,6 +72,7 @@ struct UiState {
     export_format_idx: i32,
     export_encoding_idx: i32,
     export_rtl_mode_idx: i32,
+    shift_scope: i32,
     selected_main_track: i32,
     selected_ref_track: i32,
     embedded_track_labels: Vec<String>,
@@ -118,6 +120,7 @@ impl UiState {
             export_format_idx: 0,
             export_encoding_idx: 0,
             export_rtl_mode_idx: 0,
+            shift_scope: 0,
             selected_main_track: -1,
             selected_ref_track: -1,
             embedded_track_labels: Vec::new(),
@@ -567,6 +570,8 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
     ui.set_projects(ModelRc::new(VecModel::from(state.recent_projects.clone())));
     ui.set_selected_main_track(state.selected_main_track);
     ui.set_selected_ref_track(state.selected_ref_track);
+    ui.set_shift_scope(state.shift_scope);
+    ui.set_total_cue_count(total_cues as i32);
     ui.set_cues(ModelRc::new(VecModel::from(rows)));
     let qc_items: Vec<QcIssueItemData> = qc
         .issues
@@ -627,16 +632,18 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
         let tel = compute_cue_telemetry(cue, prev, &state.ctrl.qc_profile);
         let sev = sev_map.get(&(idx + 1)).map(|&s| severity_to_int(s)).unwrap_or(0);
         let ref_txt = aligned_refs.get(idx).map(|s| s.as_str()).unwrap_or("");
+        let start_tc = fmt_tc(cue.start.as_millis_rounded());
+        let end_tc = fmt_tc(cue.end.as_millis_rounded());
+        let dur_sec = (cue.end.as_millis_rounded() - cue.start.as_millis_rounded()).max(0) as f64 / 1000.0;
         ui.set_active_cue_id(cue.id as i32);
         ui.set_active_text(SharedString::from(cue.text.as_str()));
         ui.set_active_ref(SharedString::from(ref_txt));
         ui.set_active_font_family(SharedString::from(state.settings.resolve_cue_font(&cue.text)));
         ui.set_active_is_rtl(state.settings.resolve_cue_rtl(&cue.text));
-        ui.set_active_tc_range(SharedString::from(format!(
-            "{} → {}",
-            fmt_tc(cue.start.as_millis_rounded()),
-            fmt_tc(cue.end.as_millis_rounded())
-        )));
+        ui.set_active_start_tc(SharedString::from(start_tc.as_str()));
+        ui.set_active_end_tc(SharedString::from(end_tc.as_str()));
+        ui.set_active_duration_label(SharedString::from(format!("{dur_sec:.2}s")));
+        ui.set_active_tc_range(SharedString::from(format!("{start_tc} → {end_tc}")));
         ui.set_active_cps_label(SharedString::from(format!(
             "CPS {:.1}/{:.0} · {}/{}",
             tel.cps, state.ctrl.qc_profile.max_cps, tel.max_cpl, state.ctrl.qc_profile.max_cpl
@@ -647,6 +654,9 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
         ui.set_active_cue_id(0);
         ui.set_active_text(SharedString::from(""));
         ui.set_active_ref(SharedString::from(""));
+        ui.set_active_start_tc(SharedString::from("00:00:00,000"));
+        ui.set_active_end_tc(SharedString::from("00:00:00,000"));
+        ui.set_active_duration_label(SharedString::from("0.00s"));
         ui.set_active_tc_range(SharedString::from("00:00:00,000 → 00:00:00,000"));
         ui.set_active_cps_label(SharedString::from("CPS 0.0/17 · 0/42"));
         ui.set_active_vu_percent(0.0);
@@ -852,6 +862,235 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             }
         });
     }
+    {
+        let uw = ui_weak.clone();
+        ui.on_open_sync(move || {
+            if let Some(u) = uw.upgrade() {
+                u.set_sync_status(SharedString::from(""));
+                u.set_sync_open(true);
+            }
+        });
+    }
+    {
+        let uw = ui_weak.clone();
+        ui.on_close_sync(move || {
+            if let Some(u) = uw.upgrade() {
+                u.set_sync_open(false);
+            }
+        });
+    }
+    wire!(on_sync_set_scope, |s: &mut UiState, scope: i32| {
+        s.shift_scope = scope;
+    });
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_sync_apply_shift(move |delta_ms| {
+            let mut s = st.borrow_mut();
+            if s.lock_timing {
+                return;
+            }
+            let scope = s.shift_scope;
+            let active_id = s.active_cue_id;
+            let n = s.ctrl.shift_scope_ms(scope, active_id, delta_ms as i64);
+            if let Some(c) = s.ctrl.subtitle.cues.iter().find(|c| c.id == s.active_cue_id) {
+                s.playhead_ms = c.start.as_millis_rounded();
+                s.center_ms = s.playhead_ms;
+            }
+            if let Some(ref vp) = s.video_path {
+                spawn_video_frame_fetch(uw.clone(), vp.clone(), s.playhead_ms, s.video_w, s.video_h);
+            }
+            if let Some(u) = uw.upgrade() {
+                let sign = if delta_ms >= 0 { "+" } else { "" };
+                u.set_sync_status(SharedString::from(format!(
+                    "Shifted {n} cue(s) by {sign}{delta_ms} ms"
+                )));
+                sync_to_window(&u, &s);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_sync_apply_custom_shift(move |ms_str, forward| {
+            let Ok(raw) = ms_str.trim().parse::<i64>() else {
+                if let Some(u) = uw.upgrade() {
+                    u.set_sync_status(SharedString::from("Enter a valid number in milliseconds"));
+                }
+                return;
+            };
+            let delta = if forward { raw.abs() } else { -raw.abs() };
+            let mut s = st.borrow_mut();
+            if s.lock_timing {
+                return;
+            }
+            let scope = s.shift_scope;
+            let active_id = s.active_cue_id;
+            let n = s.ctrl.shift_scope_ms(scope, active_id, delta);
+            if let Some(c) = s.ctrl.subtitle.cues.iter().find(|c| c.id == s.active_cue_id) {
+                s.playhead_ms = c.start.as_millis_rounded();
+                s.center_ms = s.playhead_ms;
+            }
+            if let Some(ref vp) = s.video_path {
+                spawn_video_frame_fetch(uw.clone(), vp.clone(), s.playhead_ms, s.video_w, s.video_h);
+            }
+            if let Some(u) = uw.upgrade() {
+                let sign = if delta >= 0 { "+" } else { "" };
+                u.set_sync_status(SharedString::from(format!(
+                    "Shifted {n} cue(s) by {sign}{delta} ms"
+                )));
+                sync_to_window(&u, &s);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_sync_convert_fps(move |preset| {
+            let mut s = st.borrow_mut();
+            if s.lock_timing {
+                return;
+            }
+            let (from, to, label) = match preset {
+                0 => (FrameRate::FPS_23_976, FrameRate::FPS_25, "23.976 → 25 fps"),
+                1 => (FrameRate::FPS_25, FrameRate::FPS_23_976, "25 → 23.976 fps"),
+                2 => (FrameRate::FPS_23_976, FrameRate::FPS_24, "23.976 → 24 fps"),
+                3 => (FrameRate::FPS_24, FrameRate::FPS_23_976, "24 → 23.976 fps"),
+                4 => (FrameRate::FPS_25, FrameRate::FPS_29_97_NDF, "25 → 29.97 fps"),
+                _ => (FrameRate::FPS_29_97_NDF, FrameRate::FPS_25, "29.97 → 25 fps"),
+            };
+            let msg = match s.ctrl.convert_fps(from, to) {
+                Ok(()) => format!("Converted FPS ({label})"),
+                Err(e) => format!("FPS error: {e}"),
+            };
+            if let Some(c) = s.ctrl.subtitle.cues.iter().find(|c| c.id == s.active_cue_id) {
+                s.playhead_ms = c.start.as_millis_rounded();
+                s.center_ms = s.playhead_ms;
+            }
+            if let Some(u) = uw.upgrade() {
+                u.set_sync_status(SharedString::from(msg));
+                sync_to_window(&u, &s);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_sync_fix_overlaps(move || {
+            let mut s = st.borrow_mut();
+            if s.lock_timing {
+                return;
+            }
+            let fixed = s.ctrl.fix_overlaps();
+            if let Some(u) = uw.upgrade() {
+                u.set_sync_status(SharedString::from(format!(
+                    "Fixed {fixed} overlapping cue(s)"
+                )));
+                sync_to_window(&u, &s);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_sync_merge_next(move || {
+            let mut s = st.borrow_mut();
+            if s.lock_timing {
+                return;
+            }
+            let msg = if let Some(idx) = s.ctrl.subtitle.cues.iter().position(|c| c.id == s.active_cue_id) {
+                match s.ctrl.merge_next(idx, false) {
+                    Ok(()) => "Merged active cue with next".to_string(),
+                    Err(e) => format!("Merge error: {e}"),
+                }
+            } else {
+                "No active cue".to_string()
+            };
+            if let Some(u) = uw.upgrade() {
+                u.set_sync_status(SharedString::from(msg));
+                sync_to_window(&u, &s);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_sync_delete_active(move || {
+            let mut s = st.borrow_mut();
+            if s.lock_timing {
+                return;
+            }
+            let id = s.active_cue_id;
+            if let Some(next_id) = s.ctrl.delete_cue(id) {
+                s.active_cue_id = next_id;
+            } else {
+                s.active_cue_id = 0;
+            }
+            if let Some(u) = uw.upgrade() {
+                u.set_sync_status(SharedString::from("Deleted active cue (Undo available)"));
+                sync_to_window(&u, &s);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_nudge_start(move |delta_ms| {
+            let mut s = st.borrow_mut();
+            if s.lock_timing {
+                return;
+            }
+            let id = s.active_cue_id;
+            if s.ctrl.nudge_cue_start(id, delta_ms as i64) {
+                if let Some(c) = s.ctrl.subtitle.cues.iter().find(|c| c.id == id) {
+                    s.playhead_ms = c.start.as_millis_rounded();
+                    s.center_ms = s.playhead_ms;
+                }
+                if let Some(ref vp) = s.video_path {
+                    spawn_video_frame_fetch(uw.clone(), vp.clone(), s.playhead_ms, s.video_w, s.video_h);
+                }
+                if let Some(u) = uw.upgrade() {
+                    sync_to_window(&u, &s);
+                }
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_nudge_end(move |delta_ms| {
+            let mut s = st.borrow_mut();
+            if s.lock_timing {
+                return;
+            }
+            let id = s.active_cue_id;
+            if s.ctrl.nudge_cue_end(id, delta_ms as i64) {
+                if let Some(c) = s.ctrl.subtitle.cues.iter().find(|c| c.id == id) {
+                    s.playhead_ms = c.end.as_millis_rounded();
+                }
+                if let Some(ref vp) = s.video_path {
+                    spawn_video_frame_fetch(uw.clone(), vp.clone(), s.playhead_ms, s.video_w, s.video_h);
+                }
+                if let Some(u) = uw.upgrade() {
+                    sync_to_window(&u, &s);
+                }
+            }
+        });
+    }
+    wire0!(on_set_start_playhead, |s: &mut UiState| {
+        if !s.lock_timing {
+            let id = s.active_cue_id;
+            let ph = s.playhead_ms;
+            s.ctrl.set_cue_start_ms(id, ph);
+        }
+    });
+    wire0!(on_set_end_playhead, |s: &mut UiState| {
+        if !s.lock_timing {
+            let id = s.active_cue_id;
+            let ph = s.playhead_ms;
+            s.ctrl.set_cue_end_ms(id, ph);
+        }
+    });
     {
         let uw = ui_weak.clone();
         ui.on_open_imported_project(move || {

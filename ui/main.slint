@@ -18,6 +18,7 @@ import { SettingsSheet } from "screens/settings_sheet.slint";
 import { ImportSheet } from "screens/import_sheet.slint";
 import { FileBrowserSheet } from "screens/file_browser_sheet.slint";
 import { ExportSheet } from "screens/export_sheet.slint";
+import { SyncSheet } from "screens/sync_sheet.slint";
 
 export { CueRowData, ProjectItemData, QcIssueItemData, FontOptionData, DirEntryData, ShortcutData, SubTrackData }
 
@@ -36,6 +37,7 @@ export component AppWindow inherits Window {
     in-out property <bool> import-open: false;
     in-out property <bool> browser-open: false;
     in-out property <bool> export-open: false;
+    in-out property <bool> sync-open: false;
     in-out property <bool> is-persian: false;
     in property <string> ui-font-family: "";
     in property <string> active-font-family: "Vazirmatn";
@@ -89,6 +91,12 @@ export component AppWindow inherits Window {
     in property <string> export-status: "";
     in property <bool> export-ok: false;
 
+    // Sync & Shift state
+    in property <int> shift-scope: 0;
+    in-out property <string> custom-shift-ms: "500";
+    in property <string> sync-status: "";
+    in property <int> total-cue-count: 0;
+
     in property <bool> has-active-project: false;
     in property <string> active-project-name: "";
     in property <string> active-project-meta: "";
@@ -109,6 +117,9 @@ export component AppWindow inherits Window {
     in property <int> active-cue-id: 0;
     in-out property <string> active-text: "";
     in property <string> active-ref: "";
+    in property <string> active-start-tc: "00:00:00,000";
+    in property <string> active-end-tc: "00:00:00,000";
+    in property <string> active-duration-label: "0.00s";
     in property <string> active-tc-range: "00:00:00,000 → 00:00:00,000";
     in property <string> active-cps-label: "CPS 0.0/17 · 0/42";
     in property <float> active-vu-percent: 0;
@@ -144,6 +155,19 @@ export component AppWindow inherits Window {
     callback export-set-rtl-mode(int);
     callback export-pick-folder();
     callback perform-export(string);
+    callback open-sync();
+    callback close-sync();
+    callback sync-set-scope(int);
+    callback sync-apply-shift(int);
+    callback sync-apply-custom-shift(string, bool);
+    callback sync-convert-fps(int);
+    callback sync-fix-overlaps();
+    callback sync-merge-next();
+    callback sync-delete-active();
+    callback nudge-start(int);
+    callback nudge-end(int);
+    callback set-start-playhead();
+    callback set-end-playhead();
     callback back-to-hub();
     callback toggle-language();
     callback open-batch();
@@ -242,6 +266,9 @@ export component AppWindow inherits Window {
                 active-cue-id: root.active-cue-id;
                 active-text <=> root.active-text;
                 active-ref: root.active-ref;
+                active-start-tc: root.active-start-tc;
+                active-end-tc: root.active-end-tc;
+                active-duration-label: root.active-duration-label;
                 active-tc-range: root.active-tc-range;
                 active-cps-label: root.active-cps-label;
                 active-vu-percent: root.active-vu-percent;
@@ -265,6 +292,11 @@ export component AppWindow inherits Window {
                 cycle-preset => { root.cycle-preset(); }
                 open-settings => { root.open-settings(); }
                 open-export => { root.open-export(); }
+                open-sync => { root.open-sync(); }
+                nudge-start(ms) => { root.nudge-start(ms); }
+                nudge-end(ms) => { root.nudge-end(ms); }
+                set-start-playhead => { root.set-start-playhead(); }
+                set-end-playhead => { root.set-end-playhead(); }
                 cycle-sub-dir => { root.cycle-sub-dir(); }
                 select-mobile-tab(t) => { root.select-mobile-tab(t); }
                 select-cue(id) => { root.select-cue(id); }
@@ -320,6 +352,25 @@ export component AppWindow inherits Window {
                 set-rtl-mode(i) => { root.export-set-rtl-mode(i); }
                 pick-folder => { root.export-pick-folder(); }
                 perform-export(name) => { root.perform-export(name); }
+            }
+
+            if root.sync-open: SyncSheet {
+                width: 100%; height: 100%;
+                is-persian: root.is-persian;
+                ui-font-family: root.ui-font-family;
+                lock-timing: root.lock-timing;
+                shift-scope: root.shift-scope;
+                custom-ms <=> root.custom-shift-ms;
+                sync-status: root.sync-status;
+                cue-count: root.total-cue-count;
+                close => { root.close-sync(); }
+                set-scope(s) => { root.sync-set-scope(s); }
+                apply-shift(ms) => { root.sync-apply-shift(ms); }
+                apply-custom-shift(s, fwd) => { root.sync-apply-custom-shift(s, fwd); }
+                convert-fps(idx) => { root.sync-convert-fps(idx); }
+                fix-overlaps => { root.sync-fix-overlaps(); }
+                merge-next => { root.sync-merge-next(); }
+                delete-active => { root.sync-delete-active(); }
             }
 
             if root.browser-open: FileBrowserSheet {

@@ -468,6 +468,150 @@ impl AppController {
         shift_all(&mut self.subtitle, Timestamp::from_millis(delta_ms));
     }
 
+    /// Shifts cues according to `scope`: `0` = all cues, `1` = from `active_cue_id` to end,
+    /// `2` = `active_cue_id` only. Clamps start/end to `>= 0` and records one undo checkpoint.
+    pub fn shift_scope_ms(&mut self, scope: i32, active_cue_id: u64, delta_ms: i64) -> usize {
+        if delta_ms == 0 || self.subtitle.cues.is_empty() {
+            return 0;
+        }
+        let delta = Timestamp::from_millis(delta_ms);
+        match scope {
+            0 => {
+                self.history.checkpoint("Shift all cues", &self.subtitle);
+                shift_all(&mut self.subtitle, delta);
+                for c in &mut self.subtitle.cues {
+                    if c.start.as_micros() < 0 {
+                        c.start = Timestamp::ZERO;
+                    }
+                    if c.end.as_micros() < c.start.as_micros() + 100_000 {
+                        c.end = Timestamp::from_micros(c.start.as_micros() + 100_000);
+                    }
+                }
+                self.subtitle.cues.len()
+            }
+            1 => {
+                let Some(start_idx) = self.subtitle.cues.iter().position(|c| c.id == active_cue_id)
+                else {
+                    return 0;
+                };
+                self.history.checkpoint("Shift from active cue", &self.subtitle);
+                let mut count = 0usize;
+                for c in &mut self.subtitle.cues[start_idx..] {
+                    let ns = (c.start.as_micros() + delta.as_micros()).max(0);
+                    let ne = (c.end.as_micros() + delta.as_micros()).max(ns + 100_000);
+                    c.start = Timestamp::from_micros(ns);
+                    c.end = Timestamp::from_micros(ne);
+                    count += 1;
+                }
+                count
+            }
+            _ => {
+                let Some(c) = self.subtitle.cues.iter_mut().find(|c| c.id == active_cue_id) else {
+                    return 0;
+                };
+                self.history.checkpoint("Shift active cue", &self.subtitle);
+                let ns = (c.start.as_micros() + delta.as_micros()).max(0);
+                let ne = (c.end.as_micros() + delta.as_micros()).max(ns + 100_000);
+                c.start = Timestamp::from_micros(ns);
+                c.end = Timestamp::from_micros(ne);
+                1
+            }
+        }
+    }
+
+    /// Nudges the start time of `cue_id` by `delta_ms` while keeping duration >= 150ms.
+    pub fn nudge_cue_start(&mut self, cue_id: u64, delta_ms: i64) -> bool {
+        let Some(idx) = self.subtitle.cues.iter().position(|c| c.id == cue_id) else {
+            return false;
+        };
+        let cur_start = self.subtitle.cues[idx].start.as_millis_rounded();
+        let cur_end = self.subtitle.cues[idx].end.as_millis_rounded();
+        let next_start = (cur_start + delta_ms).clamp(0, (cur_end - 150).max(0));
+        if next_start == cur_start {
+            return false;
+        }
+        self.history.checkpoint("Adjust start time", &self.subtitle);
+        self.subtitle.cues[idx].start = Timestamp::from_millis(next_start);
+        true
+    }
+
+    /// Nudges the end time of `cue_id` by `delta_ms` while keeping duration >= 150ms.
+    pub fn nudge_cue_end(&mut self, cue_id: u64, delta_ms: i64) -> bool {
+        let Some(idx) = self.subtitle.cues.iter().position(|c| c.id == cue_id) else {
+            return false;
+        };
+        let cur_start = self.subtitle.cues[idx].start.as_millis_rounded();
+        let cur_end = self.subtitle.cues[idx].end.as_millis_rounded();
+        let next_end = (cur_end + delta_ms).max(cur_start + 150);
+        if next_end == cur_end {
+            return false;
+        }
+        self.history.checkpoint("Adjust end time", &self.subtitle);
+        self.subtitle.cues[idx].end = Timestamp::from_millis(next_end);
+        true
+    }
+
+    /// Sets the start time of `cue_id` directly to `start_ms` (e.g. current playhead).
+    pub fn set_cue_start_ms(&mut self, cue_id: u64, start_ms: i64) -> bool {
+        let Some(idx) = self.subtitle.cues.iter().position(|c| c.id == cue_id) else {
+            return false;
+        };
+        let s = start_ms.max(0);
+        let cur_end = self.subtitle.cues[idx].end.as_millis_rounded();
+        self.history.checkpoint("Set start to playhead", &self.subtitle);
+        self.subtitle.cues[idx].start = Timestamp::from_millis(s);
+        if cur_end < s + 250 {
+            self.subtitle.cues[idx].end = Timestamp::from_millis(s + 1000);
+        }
+        true
+    }
+
+    /// Sets the end time of `cue_id` directly to `end_ms` (e.g. current playhead).
+    pub fn set_cue_end_ms(&mut self, cue_id: u64, end_ms: i64) -> bool {
+        let Some(idx) = self.subtitle.cues.iter().position(|c| c.id == cue_id) else {
+            return false;
+        };
+        let cur_start = self.subtitle.cues[idx].start.as_millis_rounded();
+        let e = end_ms.max(cur_start + 200);
+        self.history.checkpoint("Set end to playhead", &self.subtitle);
+        self.subtitle.cues[idx].end = Timestamp::from_millis(e);
+        true
+    }
+
+    /// Fixes overlapping consecutive cues by trimming the earlier cue's end time to respect `min_gap_ms`.
+    pub fn fix_overlaps(&mut self) -> usize {
+        if self.subtitle.cues.len() < 2 {
+            return 0;
+        }
+        let min_gap = self.qc_profile.min_gap_ms.max(0);
+        let mut next = self.subtitle.clone();
+        let mut fixed = 0usize;
+        for i in 0..(next.cues.len() - 1) {
+            let next_start = next.cues[i + 1].start.as_millis_rounded();
+            let cur_start = next.cues[i].start.as_millis_rounded();
+            let cur_end = next.cues[i].end.as_millis_rounded();
+            let max_allowed = next_start - min_gap;
+            if cur_end > max_allowed && max_allowed > cur_start + 150 {
+                next.cues[i].end = Timestamp::from_millis(max_allowed);
+                fixed += 1;
+            }
+        }
+        if fixed > 0 {
+            self.history.checkpoint("Fix overlaps", &self.subtitle);
+            self.subtitle = next;
+        }
+        fixed
+    }
+
+    /// Deletes `cue_id` in one undoable transaction and returns the next active cue ID (if any).
+    pub fn delete_cue(&mut self, cue_id: u64) -> Option<u64> {
+        let idx = self.subtitle.cues.iter().position(|c| c.id == cue_id)?;
+        self.history.checkpoint("Delete cue", &self.subtitle);
+        self.subtitle.cues.remove(idx);
+        let next_idx = idx.min(self.subtitle.cues.len().saturating_sub(1));
+        self.subtitle.cues.get(next_idx).map(|c| c.id)
+    }
+
     /// Converts subtitle frame rate using exact rational arithmetic.
     pub fn convert_fps(&mut self, from: FrameRate, to: FrameRate) -> subcore::Result<()> {
         self.history.checkpoint("Convert FPS", &self.subtitle);

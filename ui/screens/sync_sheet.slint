@@ -1,0 +1,363 @@
+import { Tokens } from "../tokens.slint";
+import { CloseIcon, SyncIcon } from "../components/icons.slint";
+
+export component SyncSheet inherits Rectangle {
+    in property <bool> is-persian: false;
+    in property <string> ui-font-family: "";
+    in property <bool> lock-timing: false;
+    in property <int> shift-scope: 0; // 0=All, 1=From active to end, 2=Active only
+    in-out property <string> custom-ms: "500";
+    in property <string> sync-status: "";
+    in property <int> cue-count: 0;
+
+    callback close();
+    callback set-scope(int);
+    callback apply-shift(int);
+    callback apply-custom-shift(string, bool); // (ms_str, forward)
+    callback convert-fps(int); // 0=23.976->25, 1=25->23.976, 2=23.976->24, 3=24->23.976, 4=25->29.97, 5=29.97->25
+    callback fix-overlaps();
+    callback merge-next();
+    callback delete-active();
+
+    background: #000000b8;
+
+    TouchArea { clicked => { root.close(); } }
+
+    Rectangle {
+        x: Math.max(12px, (parent.width - 520px) / 2);
+        y: Math.max(16px, (parent.height - 640px) / 2);
+        width: Math.min(parent.width - 24px, 520px);
+        height: Math.min(parent.height - 32px, 640px);
+        border-radius: Tokens.radius-xl;
+        background: Tokens.bg-card;
+        border-width: 1px;
+        border-color: Tokens.border-strong;
+        clip: true;
+
+        TouchArea {}
+
+        VerticalLayout {
+            // Header
+            Rectangle {
+                height: 52px;
+                background: Tokens.bg-deep;
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 8px;
+                    spacing: 8px;
+                    SyncIcon { y: (parent.height - self.height) / 2; icon-color: Tokens.qc-ok; }
+                    Text {
+                        text: root.is-persian ? "همگام‌سازی و زمان‌بندی" : "Sync & Shift Timing";
+                        font-family: root.ui-font-family;
+                        font-size: 15px;
+                        font-weight: 500;
+                        color: Tokens.text-primary;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    Rectangle {
+                        width: 40px; height: 40px; y: 6px;
+                        CloseIcon {
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            icon-color: Tokens.text-secondary;
+                        }
+                        TouchArea { clicked => { root.close(); } }
+                    }
+                }
+            }
+
+            Rectangle { height: 1px; background: Tokens.border-hairline; }
+
+            Flickable {
+                vertical-stretch: 1;
+                content-width: self.width;
+
+                VerticalLayout {
+                    alignment: start;
+                    padding: 16px;
+                    spacing: 14px;
+
+                    if root.lock-timing: Rectangle {
+                        border-radius: Tokens.radius-sm;
+                        background: Tokens.qc-err-bg;
+                        border-width: 1px;
+                        border-color: Tokens.qc-err;
+                        HorizontalLayout {
+                            padding: 10px;
+                            Text {
+                                text: root.is-persian
+                                    ? "قفل زمان‌بندی فعال است — برای تغییر زمان، قفل را از نوار بالا باز کنید."
+                                    : "Timing Lock is ON — unlock it in the top bar to shift timestamps.";
+                                font-family: root.ui-font-family;
+                                font-size: 11px;
+                                color: Tokens.qc-err-text;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+
+                    if root.sync-status != "": Rectangle {
+                        border-radius: Tokens.radius-sm;
+                        background: Tokens.bg-raised;
+                        border-width: 1px;
+                        border-color: Tokens.qc-ok;
+                        HorizontalLayout {
+                            padding: 10px;
+                            Text {
+                                text: root.sync-status;
+                                font-family: root.ui-font-family;
+                                font-size: 12px;
+                                color: Tokens.qc-ok;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+
+                    // Section 1: Shift Timing (Earlier / Later)
+                    Text {
+                        text: root.is-persian
+                            ? ("جابه‌جایی زمانی (" + root.cue-count + " خط)")
+                            : ("Shift Timestamps (" + root.cue-count + " cues)");
+                        font-family: root.ui-font-family;
+                        font-size: 12px;
+                        font-weight: 500;
+                        color: Tokens.text-secondary;
+                        horizontal-alignment: root.is-persian ? right : left;
+                    }
+
+                    // Scope selector (All / From Active / Active Only)
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Rectangle {
+                            height: 36px; horizontal-stretch: 1; border-radius: Tokens.radius-sm;
+                            background: root.shift-scope == 0 ? Tokens.bg-active : Tokens.bg-base;
+                            border-width: 1px;
+                            border-color: root.shift-scope == 0 ? Tokens.qc-ok : Tokens.border-hairline;
+                            animate background, border-color { duration: 140ms; easing: ease-out; }
+                            Text {
+                                text: root.is-persian ? "کل فایل" : "All cues";
+                                font-family: root.ui-font-family;
+                                font-size: 11px;
+                                color: root.shift-scope == 0 ? Tokens.text-primary : Tokens.text-secondary;
+                                horizontal-alignment: center; vertical-alignment: center;
+                            }
+                            TouchArea { clicked => { root.set-scope(0); } }
+                        }
+                        Rectangle {
+                            height: 36px; horizontal-stretch: 1; border-radius: Tokens.radius-sm;
+                            background: root.shift-scope == 1 ? Tokens.bg-active : Tokens.bg-base;
+                            border-width: 1px;
+                            border-color: root.shift-scope == 1 ? Tokens.qc-ok : Tokens.border-hairline;
+                            animate background, border-color { duration: 140ms; easing: ease-out; }
+                            Text {
+                                text: root.is-persian ? "از این خط به بعد" : "From active";
+                                font-family: root.ui-font-family;
+                                font-size: 11px;
+                                color: root.shift-scope == 1 ? Tokens.text-primary : Tokens.text-secondary;
+                                horizontal-alignment: center; vertical-alignment: center;
+                            }
+                            TouchArea { clicked => { root.set-scope(1); } }
+                        }
+                        Rectangle {
+                            height: 36px; horizontal-stretch: 1; border-radius: Tokens.radius-sm;
+                            background: root.shift-scope == 2 ? Tokens.bg-active : Tokens.bg-base;
+                            border-width: 1px;
+                            border-color: root.shift-scope == 2 ? Tokens.qc-ok : Tokens.border-hairline;
+                            animate background, border-color { duration: 140ms; easing: ease-out; }
+                            Text {
+                                text: root.is-persian ? "فقط خط فعلی" : "Active only";
+                                font-family: root.ui-font-family;
+                                font-size: 11px;
+                                color: root.shift-scope == 2 ? Tokens.text-primary : Tokens.text-secondary;
+                                horizontal-alignment: center; vertical-alignment: center;
+                            }
+                            TouchArea { clicked => { root.set-scope(2); } }
+                        }
+                    }
+
+                    // Quick Earlier (-) Row
+                    HorizontalLayout {
+                        spacing: 6px;
+                        for step in [
+                            { lbl: "-5s", ms: -5000 },
+                            { lbl: "-1s", ms: -1000 },
+                            { lbl: "-500ms", ms: -500 },
+                            { lbl: "-100ms", ms: -100 }
+                        ]: Rectangle {
+                            height: 38px; horizontal-stretch: 1; border-radius: Tokens.radius-sm;
+                            background: ta-m.pressed ? Tokens.bg-active : Tokens.bg-raised;
+                            border-width: 1px; border-color: Tokens.border-hairline;
+                            animate background { duration: 100ms; }
+                            Text { text: step.lbl; font-size: 12px; color: Tokens.qc-warn; horizontal-alignment: center; vertical-alignment: center; }
+                            ta-m := TouchArea { enabled: !root.lock-timing; clicked => { root.apply-shift(step.ms); } }
+                        }
+                    }
+
+                    // Quick Later (+) Row
+                    HorizontalLayout {
+                        spacing: 6px;
+                        for step in [
+                            { lbl: "+100ms", ms: 100 },
+                            { lbl: "+500ms", ms: 500 },
+                            { lbl: "+1s", ms: 1000 },
+                            { lbl: "+5s", ms: 5000 }
+                        ]: Rectangle {
+                            height: 38px; horizontal-stretch: 1; border-radius: Tokens.radius-sm;
+                            background: ta-p.pressed ? Tokens.bg-active : Tokens.bg-raised;
+                            border-width: 1px; border-color: Tokens.border-hairline;
+                            animate background { duration: 100ms; }
+                            Text { text: step.lbl; font-size: 12px; color: Tokens.qc-ok; horizontal-alignment: center; vertical-alignment: center; }
+                            ta-p := TouchArea { enabled: !root.lock-timing; clicked => { root.apply-shift(step.ms); } }
+                        }
+                    }
+
+                    // Custom Milliseconds Shift Input
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            height: 40px;
+                            border-radius: Tokens.radius-sm;
+                            background: Tokens.bg-base;
+                            border-width: 1px;
+                            border-color: Tokens.border-strong;
+                            HorizontalLayout {
+                                padding-left: 10px; padding-right: 10px; spacing: 6px;
+                                TextInput {
+                                    horizontal-stretch: 1;
+                                    text <=> root.custom-ms;
+                                    font-size: 13px;
+                                    color: Tokens.text-primary;
+                                    vertical-alignment: center;
+                                }
+                                Text { text: "ms"; font-size: 11px; color: Tokens.text-muted; vertical-alignment: center; }
+                            }
+                        }
+                        Rectangle {
+                            width: 78px; height: 40px; border-radius: Tokens.radius-sm;
+                            background: Tokens.bg-raised; border-width: 1px; border-color: Tokens.border-strong;
+                            Text {
+                                text: root.is-persian ? "عقب (-)" : "Earlier (-)";
+                                font-family: root.ui-font-family; font-size: 11px; color: Tokens.qc-warn;
+                                horizontal-alignment: center; vertical-alignment: center;
+                            }
+                            TouchArea { enabled: !root.lock-timing; clicked => { root.apply-custom-shift(root.custom-ms, false); } }
+                        }
+                        Rectangle {
+                            width: 78px; height: 40px; border-radius: Tokens.radius-sm;
+                            background: Tokens.text-primary;
+                            Text {
+                                text: root.is-persian ? "جلو (+)" : "Later (+)";
+                                font-family: root.ui-font-family; font-size: 11px; font-weight: 500; color: Tokens.text-on-primary;
+                                horizontal-alignment: center; vertical-alignment: center;
+                            }
+                            TouchArea { enabled: !root.lock-timing; clicked => { root.apply-custom-shift(root.custom-ms, true); } }
+                        }
+                    }
+
+                    Rectangle { height: 1px; background: Tokens.border-hairline; }
+
+                    // Section 2: Convert Frame Rate (FPS)
+                    Text {
+                        text: root.is-persian ? "تبدیل فریم‌ریت (Convert FPS)" : "Convert Frame Rate (FPS)";
+                        font-family: root.ui-font-family;
+                        font-size: 12px;
+                        font-weight: 500;
+                        color: Tokens.text-secondary;
+                        horizontal-alignment: root.is-persian ? right : left;
+                    }
+
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Rectangle {
+                            height: 36px; horizontal-stretch: 1; border-radius: Tokens.radius-sm;
+                            background: Tokens.bg-raised; border-width: 1px; border-color: Tokens.border-hairline;
+                            Text { text: "23.976 → 25"; font-size: 11px; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; }
+                            TouchArea { enabled: !root.lock-timing; clicked => { root.convert-fps(0); } }
+                        }
+                        Rectangle {
+                            height: 36px; horizontal-stretch: 1; border-radius: Tokens.radius-sm;
+                            background: Tokens.bg-raised; border-width: 1px; border-color: Tokens.border-hairline;
+                            Text { text: "25 → 23.976"; font-size: 11px; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; }
+                            TouchArea { enabled: !root.lock-timing; clicked => { root.convert-fps(1); } }
+                        }
+                        Rectangle {
+                            height: 36px; horizontal-stretch: 1; border-radius: Tokens.radius-sm;
+                            background: Tokens.bg-raised; border-width: 1px; border-color: Tokens.border-hairline;
+                            Text { text: "23.976 → 24"; font-size: 11px; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; }
+                            TouchArea { enabled: !root.lock-timing; clicked => { root.convert-fps(2); } }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Rectangle {
+                            height: 36px; horizontal-stretch: 1; border-radius: Tokens.radius-sm;
+                            background: Tokens.bg-raised; border-width: 1px; border-color: Tokens.border-hairline;
+                            Text { text: "24 → 23.976"; font-size: 11px; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; }
+                            TouchArea { enabled: !root.lock-timing; clicked => { root.convert-fps(3); } }
+                        }
+                        Rectangle {
+                            height: 36px; horizontal-stretch: 1; border-radius: Tokens.radius-sm;
+                            background: Tokens.bg-raised; border-width: 1px; border-color: Tokens.border-hairline;
+                            Text { text: "25 → 29.97"; font-size: 11px; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; }
+                            TouchArea { enabled: !root.lock-timing; clicked => { root.convert-fps(4); } }
+                        }
+                        Rectangle {
+                            height: 36px; horizontal-stretch: 1; border-radius: Tokens.radius-sm;
+                            background: Tokens.bg-raised; border-width: 1px; border-color: Tokens.border-hairline;
+                            Text { text: "29.97 → 25"; font-size: 11px; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; }
+                            TouchArea { enabled: !root.lock-timing; clicked => { root.convert-fps(5); } }
+                        }
+                    }
+
+                    Rectangle { height: 1px; background: Tokens.border-hairline; }
+
+                    // Section 3: Smart Timing & Cue Operations
+                    Text {
+                        text: root.is-persian ? "اصلاحات زمان‌بندی و خطوط" : "Smart Timing & Cue Tools";
+                        font-family: root.ui-font-family;
+                        font-size: 12px;
+                        font-weight: 500;
+                        color: Tokens.text-secondary;
+                        horizontal-alignment: root.is-persian ? right : left;
+                    }
+
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Rectangle {
+                            height: 38px; horizontal-stretch: 1; border-radius: Tokens.radius-sm;
+                            background: Tokens.bg-raised; border-width: 1px; border-color: Tokens.border-hairline;
+                            Text {
+                                text: root.is-persian ? "رفع هم‌پوشانی‌ها" : "Fix Overlaps";
+                                font-family: root.ui-font-family; font-size: 11px; color: Tokens.text-primary;
+                                horizontal-alignment: center; vertical-alignment: center;
+                            }
+                            TouchArea { enabled: !root.lock-timing; clicked => { root.fix-overlaps(); } }
+                        }
+                        Rectangle {
+                            height: 38px; horizontal-stretch: 1; border-radius: Tokens.radius-sm;
+                            background: Tokens.bg-raised; border-width: 1px; border-color: Tokens.border-hairline;
+                            Text {
+                                text: root.is-persian ? "ادغام با خط بعد" : "Merge Next";
+                                font-family: root.ui-font-family; font-size: 11px; color: Tokens.text-primary;
+                                horizontal-alignment: center; vertical-alignment: center;
+                            }
+                            TouchArea { enabled: !root.lock-timing; clicked => { root.merge-next(); } }
+                        }
+                        Rectangle {
+                            height: 38px; horizontal-stretch: 1; border-radius: Tokens.radius-sm;
+                            background: Tokens.qc-err-bg; border-width: 1px; border-color: Tokens.qc-err;
+                            Text {
+                                text: root.is-persian ? "حذف خط فعلی" : "Delete Cue";
+                                font-family: root.ui-font-family; font-size: 11px; color: Tokens.qc-err-text;
+                                horizontal-alignment: center; vertical-alignment: center;
+                            }
+                            TouchArea { enabled: !root.lock-timing; clicked => { root.delete-active(); } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
