@@ -8,9 +8,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to publish (e.g. v0.1.7)"
+        description: "Release tag to publish (e.g. v0.1.8)"
         required: false
-        default: "v0.1.7"
+        default: "v0.1.8"
 
 permissions:
   contents: write
@@ -116,11 +116,13 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Install Java 17
+      - name: Install Java 25 (ML-DSA PQC apksigner) & Java 17 (Android build)
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: |
+            25
+            17
 
       - name: Set up Android SDK & NDK
         uses: android-actions/setup-android@v3
@@ -253,7 +255,7 @@ jobs:
           elif [[ "${{ github.ref }}" == refs/tags/* ]]; then
             TAG="${GITHUB_REF_NAME}"
           else
-            TAG="v0.1.7"
+            TAG="v0.1.8"
           fi
           VER="${TAG#v}"
           IFS='.' read -r MAJ MIN PAT _ <<< "${VER%%-*}"
@@ -264,44 +266,126 @@ jobs:
           sed -i "s/^version = .*/version = \"${VER}\"/" crates/sub_app_ui/Cargo.toml
           echo "Stamped package version=$VER (derived version_code=$CODE)"
 
-      - name: Prepare release signing keystore (persistent if secrets set)
+      - name: Prepare K0, Classical, and PQC Hybrid v3.2 signing material
         env:
-          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          K0_KS_B64: ${{ secrets.ANDROID_K0_KEYSTORE_BASE64 }}
+          K0_PASS: ${{ secrets.ANDROID_K0_STORE_PASSWORD }}
+          CLASSICAL_KS_B64: ${{ secrets.ANDROID_CLASSICAL_KEYSTORE_BASE64 }}
+          CLASSICAL_PASS: ${{ secrets.ANDROID_CLASSICAL_STORE_PASSWORD }}
+          CLASSICAL_LINEAGE_B64: ${{ secrets.ANDROID_CLASSICAL_LINEAGE_BASE64 }}
+          PQC_KS_B64: ${{ secrets.ANDROID_PQC_KEYSTORE_BASE64 }}
+          PQC_PASS: ${{ secrets.ANDROID_PQC_STORE_PASSWORD }}
+          PQC_LINEAGE_B64: ${{ secrets.ANDROID_PQC_LINEAGE_BASE64 }}
         run: |
           set -euo pipefail
-          mkdir -p "$HOME/.android"
-          KS="$HOME/.android/subs-editor-release.keystore"
-          if [[ -n "${KEYSTORE_B64:-}" ]]; then
-            echo "Using persistent signing keystore from GitHub Secrets (in-place updates enabled)."
-            echo "$KEYSTORE_B64" | base64 -d > "$KS"
-            echo "CARGO_APK_RELEASE_KEYSTORE_PASSWORD=${KEYSTORE_PASS}" >> "$GITHUB_ENV"
-            echo "CARGO_APK_RELEASE_KEY_ALIAS=${KEY_ALIAS:-subs-editor}" >> "$GITHUB_ENV"
-            echo "CARGO_APK_RELEASE_KEY_PASSWORD=${KEY_PASS:-$KEYSTORE_PASS}" >> "$GITHUB_ENV"
+          SIGN_DIR="$RUNNER_TEMP/android-signing"
+          mkdir -p "$SIGN_DIR" "$HOME/.android"
+          chmod 700 "$SIGN_DIR"
+
+          if [[ -n "${K0_KS_B64:-}" && -n "${CLASSICAL_KS_B64:-}" && -n "${PQC_KS_B64:-}" ]]; then
+            echo "Decoding K0 + Classical + PQC keystores and dual SigningCertificateLineage files..."
+            printf '%s' "$K0_KS_B64" | tr -d ' \t\r\n' | base64 -d > "$SIGN_DIR/k0.keystore"
+            printf '%s' "$CLASSICAL_KS_B64" | tr -d ' \t\r\n' | base64 -d > "$SIGN_DIR/classical.keystore"
+            printf '%s' "$PQC_KS_B64" | tr -d ' \t\r\n' | base64 -d > "$SIGN_DIR/pqc.keystore"
+            printf '%s' "$CLASSICAL_LINEAGE_B64" | tr -d ' \t\r\n' | base64 -d > "$SIGN_DIR/classical.lineage"
+            printf '%s' "$PQC_LINEAGE_B64" | tr -d ' \t\r\n' | base64 -d > "$SIGN_DIR/pqc.lineage"
+            cp "$SIGN_DIR/k0.keystore" "$HOME/.android/subs-editor-release.keystore"
+            echo "CARGO_APK_RELEASE_KEYSTORE_PASSWORD=${K0_PASS}" >> "$GITHUB_ENV"
+            echo "HYBRID_PQC_SIGNING=1" >> "$GITHUB_ENV"
           else
-            echo "::warning::ANDROID_KEYSTORE_BASE64 secret is not configured — generating a temporary CI keystore. Configure ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASSWORD / ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD for seamless in-place APK upgrades!"
+            echo "::warning::Hybrid PQC secrets missing — falling back to temporary CI keystore."
             keytool -genkeypair -v \
-              -keystore "$KS" \
+              -keystore "$HOME/.android/subs-editor-release.keystore" \
               -storepass "subs-editor-ci" \
               -keypass "subs-editor-ci" \
               -alias "subs-editor" \
               -keyalg RSA -keysize 2048 -validity 10000 \
               -dname "CN=Subs Editor, OU=Dev, O=ImNickFery, L=Tehran, S=TE, C=IR"
             echo "CARGO_APK_RELEASE_KEYSTORE_PASSWORD=subs-editor-ci" >> "$GITHUB_ENV"
+            echo "HYBRID_PQC_SIGNING=0" >> "$GITHUB_ENV"
           fi
 
-      - name: Build APK (${{ matrix.abi }})
+      - name: Build & Sign APK (${{ matrix.abi }})
         env:
           CARGO_TARGET_DIR: ${{ github.workspace }}/target
+          K0_PASS: ${{ secrets.ANDROID_K0_STORE_PASSWORD }}
+          CLASSICAL_PASS: ${{ secrets.ANDROID_CLASSICAL_STORE_PASSWORD }}
+          PQC_PASS: ${{ secrets.ANDROID_PQC_STORE_PASSWORD }}
         working-directory: crates/sub_app_ui
         run: |
           set -euo pipefail
           export CARGO_APK_RELEASE_KEYSTORE="$HOME/.android/subs-editor-release.keystore"
           cargo apk2 build --release --lib --target ${{ matrix.target }}
           APK="${{ github.workspace }}/subs-editor-${{ matrix.target }}.apk"
-          cp "${{ github.workspace }}/target/release/apk/subs-editor.apk" "$APK"
+
+          if [[ "${HYBRID_PQC_SIGNING:-0}" == "1" ]]; then
+            echo "=== Signing APK with Android v3.2 Hybrid PQC (K0 + Classical + ML-DSA) ==="
+            SIGN_DIR="$RUNNER_TEMP/android-signing"
+            if [[ ! -d "$ANDROID_HOME/build-tools/37.0.0" ]]; then
+              yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --channel=3 "build-tools;37.0.0" >/dev/null 2>&1 || true
+            fi
+            BT_DIR=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+            echo "Using Android Build-Tools: $BT_DIR"
+            ZIPALIGN="$BT_DIR/zipalign"
+            APKSIGNER="$BT_DIR/apksigner"
+
+            # Switch to JDK 25 so JCA supports FIPS 204 ML-DSA keys inside apksigner
+            export JAVA_HOME="${JAVA_HOME_25_X64:-$JAVA_HOME}"
+            export PATH="$JAVA_HOME/bin:$PATH"
+            java -version
+
+            RAW_APK="${{ github.workspace }}/target/release/apk/subs-editor-unaligned.apk"
+            if [[ ! -f "$RAW_APK" ]]; then
+              RAW_APK="${{ github.workspace }}/target/release/apk/subs-editor.apk"
+              cp "$RAW_APK" "$SIGN_DIR/unsigned.apk"
+              zip -q -d "$SIGN_DIR/unsigned.apk" 'META-INF/*.SF' 'META-INF/*.RSA' 'META-INF/*.DSA' 'META-INF/*.EC' || true
+              RAW_APK="$SIGN_DIR/unsigned.apk"
+            fi
+
+            ALIGNED_APK="$SIGN_DIR/aligned.apk"
+            "$ZIPALIGN" -p -f 4 "$RAW_APK" "$ALIGNED_APK"
+
+            HELP_TXT=$("$APKSIGNER" sign --help 2>&1 || true)
+            if grep -F -q -- "--signer-lineage" <<< "$HELP_TXT"; then
+              LINEAGE_FLAG="--signer-lineage"
+            else
+              LINEAGE_FLAG="--lineage"
+            fi
+
+            if grep -F -q -- "--hybrid-signer-role" <<< "$HELP_TXT"; then
+              "$APKSIGNER" sign \
+                --ks "$SIGN_DIR/k0.keystore" \
+                --ks-pass "env:K0_PASS" \
+                --next-signer \
+                --ks "$SIGN_DIR/classical.keystore" \
+                --ks-pass "env:CLASSICAL_PASS" \
+                "$LINEAGE_FLAG" "$SIGN_DIR/classical.lineage" \
+                --hybrid-signer-role classical \
+                --next-signer \
+                --ks "$SIGN_DIR/pqc.keystore" \
+                --ks-pass "env:PQC_PASS" \
+                "$LINEAGE_FLAG" "$SIGN_DIR/pqc.lineage" \
+                --hybrid-signer-role pqc \
+                --out "$APK" \
+                "$ALIGNED_APK"
+            else
+              echo "::warning::apksigner in $BT_DIR lacks --hybrid-signer-role; signing with K0 + Classical lineage rotation"
+              "$APKSIGNER" sign \
+                --ks "$SIGN_DIR/k0.keystore" \
+                --ks-pass "env:K0_PASS" \
+                --next-signer \
+                --ks "$SIGN_DIR/classical.keystore" \
+                --ks-pass "env:CLASSICAL_PASS" \
+                --lineage "$SIGN_DIR/classical.lineage" \
+                --out "$APK" \
+                "$ALIGNED_APK"
+            fi
+
+            "$APKSIGNER" verify --verbose --print-certs "$APK"
+            rm -rf "$SIGN_DIR"
+          else
+            cp "${{ github.workspace }}/target/release/apk/subs-editor.apk" "$APK"
+          fi
 
           echo "=== Inspecting APK native libs & undefined symbols ==="
           unzip -l "$APK" | grep "lib/"
@@ -454,7 +538,7 @@ jobs:
           elif [[ "${{ github.ref }}" == refs/tags/* ]]; then
             echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
           else
-            echo "tag=v0.1.7" >> "$GITHUB_OUTPUT"
+            echo "tag=v0.1.8" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Collect release assets & generate update.json

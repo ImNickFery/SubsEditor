@@ -68,11 +68,12 @@ pub fn register_android_app(app: &slint::android::AndroidApp) {
     if !vm_ptr.is_null() && !act_ptr.is_null() {
         // SAFETY: `android-activity` guarantees these pointers remain valid for the activity lifetime.
         let vm_res = unsafe { jni::JavaVM::from_raw(vm_ptr) };
-        if let Ok(vm) = vm_res
-            && let Ok(mut env) = vm.attach_current_thread()
-        {
-            let act_obj = unsafe { jni::objects::JObject::from_raw(act_ptr) };
-            if let Ok(global) = env.new_global_ref(act_obj) {
+        if let Ok(vm) = vm_res {
+            let global_opt = vm.attach_current_thread().ok().and_then(|env| {
+                let act_obj = unsafe { jni::objects::JObject::from_raw(act_ptr) };
+                env.new_global_ref(act_obj).ok()
+            });
+            if let Some(global) = global_opt {
                 let _ = ANDROID_BRIDGE.set((vm, global));
             }
         }
