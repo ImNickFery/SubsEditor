@@ -2148,7 +2148,8 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 } else {
                     "Drag cue end"
                 };
-                s.ctrl.history.checkpoint(label, &s.ctrl.subtitle);
+                let ctrl = &mut s.ctrl;
+                ctrl.history.checkpoint(label, &ctrl.subtitle);
                 s.waveform_drag = mode;
             } else {
                 s.waveform_drag = WaveformDragMode::Scrub;

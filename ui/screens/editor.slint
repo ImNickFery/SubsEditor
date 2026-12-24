@@ -1002,8 +1002,8 @@ export component EditorScreen inherits Rectangle {
                         height: parent.height;
                         background: Tokens.bg-deep;
 
-                        property <length> max-scroll: Math.max(1px, browse-flick.viewport-height - browse-flick.height);
-                        property <length> thumb-h: Math.max(28px, (parent.height - 8px) * Math.min(1.0, browse-flick.height / Math.max(1px, browse-flick.viewport-height)));
+                        property <length> max-scroll: Math.max(1px, browse-flick.content-height - browse-flick.height);
+                        property <length> thumb-h: Math.max(28px, (parent.height - 8px) * Math.min(1.0, browse-flick.height / Math.max(1px, browse-flick.content-height)));
                         property <length> track-h: Math.max(1px, parent.height - 8px - thumb-h);
 
                         Rectangle {
@@ -1013,7 +1013,7 @@ export component EditorScreen inherits Rectangle {
 
                         Rectangle {
                             x: 3px;
-                            y: 4px + Math.clamp(-browse-flick.viewport-y / parent.max-scroll, 0.0, 1.0) * parent.track-h;
+                            y: 4px + Math.clamp(-browse-flick.content-y / parent.max-scroll, 0.0, 1.0) * parent.track-h;
                             width: 6px;
                             height: parent.thumb-h;
                             border-radius: 3px;
@@ -1023,11 +1023,11 @@ export component EditorScreen inherits Rectangle {
 
                         list-sb-ta := TouchArea {
                             clicked => {
-                                browse-flick.viewport-y = -Math.clamp((self.mouse-y - parent.thumb-h / 2) / parent.track-h, 0.0, 1.0) * parent.max-scroll;
+                                browse-flick.content-y = -Math.clamp((self.mouse-y - parent.thumb-h / 2) / parent.track-h, 0.0, 1.0) * parent.max-scroll;
                             }
                             moved => {
                                 if (self.pressed) {
-                                    browse-flick.viewport-y = -Math.clamp((self.mouse-y - parent.thumb-h / 2) / parent.track-h, 0.0, 1.0) * parent.max-scroll;
+                                    browse-flick.content-y = -Math.clamp((self.mouse-y - parent.thumb-h / 2) / parent.track-h, 0.0, 1.0) * parent.max-scroll;
                                 }
                             }
                         }
