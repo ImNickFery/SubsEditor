@@ -74,7 +74,7 @@ jobs:
     steps:
       - name: Cache FFmpeg source tarball
         id: cache-ff
-        uses: actions/cache@v7
+        uses: actions/cache@v4
         with:
           path: ffmpeg-src/ffmpeg-${{ env.FFMPEG_VERSION }}.tar.xz
           key: ffmpeg-src-${{ env.FFMPEG_VERSION }}
