@@ -8,9 +8,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to publish (e.g. v0.1.8)"
+        description: "Release tag to publish (e.g. v0.1.9)"
         required: false
-        default: "v0.1.8"
+        default: "v0.1.9"
 
 permissions:
   contents: write
@@ -193,7 +193,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: crates/sub_app_ui/runtime_libs/${{ matrix.abi }}/libffmpeg_bin.so
-          key: ffmpeg-${{ env.FFMPEG_VERSION }}-min-v2-${{ matrix.target }}
+          key: ffmpeg-${{ env.FFMPEG_VERSION }}-min-v3-${{ matrix.target }}
 
       - name: Cross-compile ultra-lightweight FFmpeg (${{ matrix.abi }})
         if: steps.ff-bin-cache.outputs.cache-hit != 'true'
@@ -233,9 +233,10 @@ jobs:
             --enable-protocol=file,pipe \
             --enable-demuxer=matroska,mov,avi,mpegts,ogg,wav,flv,asf,srt,ass,webvtt \
             --enable-muxer=rawvideo,pcm_s16le,null,srt,ass,webvtt \
+            --enable-encoder=rawvideo,pcm_s16le,srt,subrip,ass,ssa,webvtt \
             --enable-decoder=h264,hevc,vp8,vp9,av1,mpeg4,mpeg2video,aac,mp3,opus,vorbis,flac,ac3,eac3,pcm_s16le,pcm_f32le,srt,subrip,ass,ssa,webvtt \
             --enable-parser=h264,hevc,vp8,vp9,av1,mpeg4video,aac,mpegaudio,opus,vorbis,flac,ac3 \
-            --enable-filter=scale,format,aresample,aformat \
+            --enable-filter=scale,format,aresample,aformat,null,anull \
             --enable-bsf=h264_mp4toannexb,hevc_mp4toannexb
           make -j"$(nproc)" ffmpeg
           "$TOOLCHAIN/bin/llvm-strip" ffmpeg
@@ -255,7 +256,7 @@ jobs:
           elif [[ "${{ github.ref }}" == refs/tags/* ]]; then
             TAG="${GITHUB_REF_NAME}"
           else
-            TAG="v0.1.8"
+            TAG="v0.1.9"
           fi
           VER="${TAG#v}"
           IFS='.' read -r MAJ MIN PAT _ <<< "${VER%%-*}"
@@ -468,7 +469,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ffmpeg-${{ matrix.target }}
-          key: ffmpeg-${{ env.FFMPEG_VERSION }}-min-v2-${{ matrix.target }}
+          key: ffmpeg-${{ env.FFMPEG_VERSION }}-min-v3-${{ matrix.target }}
 
       - name: Build minimal FFmpeg sidecar (Linux/macOS)
         if: runner.os != 'Windows' && steps.ff-desk-cache.outputs.cache-hit != 'true'
@@ -488,9 +489,10 @@ jobs:
             --enable-protocol=file,pipe \
             --enable-demuxer=matroska,mov,avi,mpegts,ogg,wav,flv,asf,srt,ass,webvtt \
             --enable-muxer=rawvideo,pcm_s16le,null,srt,ass,webvtt \
+            --enable-encoder=rawvideo,pcm_s16le,srt,subrip,ass,ssa,webvtt \
             --enable-decoder=h264,hevc,vp8,vp9,av1,mpeg4,mpeg2video,aac,mp3,opus,vorbis,flac,ac3,eac3,pcm_s16le,pcm_f32le,srt,subrip,ass,ssa,webvtt \
             --enable-parser=h264,hevc,vp8,vp9,av1,mpeg4video,aac,mpegaudio,opus,vorbis,flac,ac3 \
-            --enable-filter=scale,format,aresample,aformat \
+            --enable-filter=scale,format,aresample,aformat,null,anull \
             --enable-bsf=h264_mp4toannexb,hevc_mp4toannexb
           make -j"$(getconf _NPROCESSORS_ONLN)" ffmpeg
           strip ffmpeg || true
@@ -538,7 +540,7 @@ jobs:
           elif [[ "${{ github.ref }}" == refs/tags/* ]]; then
             echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
           else
-            echo "tag=v0.1.8" >> "$GITHUB_OUTPUT"
+            echo "tag=v0.1.9" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Collect release assets & generate update.json

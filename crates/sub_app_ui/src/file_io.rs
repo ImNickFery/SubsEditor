@@ -229,8 +229,15 @@ pub fn export_subtitle_file(
     let mut clean_name = file_name.trim().to_string();
     if clean_name.is_empty() {
         clean_name = format!("translated.{ext}");
-    }
-    if !clean_name.to_ascii_lowercase().ends_with(&format!(".{ext}")) {
+    } else {
+        let lower = clean_name.to_ascii_lowercase();
+        for old_ext in [".srt", ".ass", ".ssa", ".vtt", ".sbv", ".sub"] {
+            if lower.ends_with(old_ext) {
+                let keep = clean_name.len().saturating_sub(old_ext.len());
+                clean_name.truncate(keep);
+                break;
+            }
+        }
         clean_name = format!("{clean_name}.{ext}");
     }
 
