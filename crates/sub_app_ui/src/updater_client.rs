@@ -57,6 +57,12 @@ static APP_DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
 #[cfg(target_os = "android")]
 static ANDROID_BRIDGE: OnceLock<(jni::JavaVM, jni::objects::GlobalRef)> = OnceLock::new();
 
+/// Returns the cached Android `JavaVM` reference for pure Rust JNI audio playback.
+#[cfg(target_os = "android")]
+pub(crate) fn android_java_vm() -> Option<&'static jni::JavaVM> {
+    ANDROID_BRIDGE.get().map(|(vm, _)| vm)
+}
+
 /// Captures Android runtime handles once during `android_main` for pure Rust `PackageInstaller` JNI.
 #[cfg(target_os = "android")]
 pub fn register_android_app(app: &slint::android::AndroidApp) {

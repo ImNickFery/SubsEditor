@@ -5,6 +5,7 @@
 
 mod file_io;
 mod media_engine;
+mod playback_engine;
 mod updater_client;
 
 use file_io::{
@@ -15,12 +16,14 @@ use media_engine::{
     extract_audio_waveform, extract_embedded_subtitle, extract_frame_rgba_raw, ffmpeg_status_label,
     probe_video, raw_frame_to_image,
 };
+use playback_engine::PlaybackEngine;
 use slint::{Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, VecModel, Weak};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 use sub_app_core::{
     AppController, AppSettings, LATIN_FONTS, PERSIAN_FONTS, ReleaseInfo, SearchQuery,
     TextDirection, compute_asymmetric_lanes, compute_cue_telemetry,
@@ -78,6 +81,12 @@ struct UiState {
     selected_ref_track: i32,
     embedded_track_labels: Vec<String>,
     recent_projects: Vec<ProjectItemData>,
+    // Continuous playback state
+    is_playing: bool,
+    play_origin_ms: i64,
+    play_started_at: Option<Instant>,
+    play_stop_at_ms: Option<i64>,
+    playback_speed: f32,
 }
 
 impl UiState {
@@ -127,6 +136,11 @@ impl UiState {
             selected_ref_track: -1,
             embedded_track_labels: Vec::new(),
             recent_projects: Vec::new(),
+            is_playing: false,
+            play_origin_ms: 0,
+            play_started_at: None,
+            play_stop_at_ms: None,
+            playback_speed: 1.0,
         }
     }
 
@@ -708,6 +722,8 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
     let span_ms = (14_000.0 / state.zoom.clamp(0.5, 8.0)) as i64;
     let start_ms = state.center_ms - (span_ms as f64 * 0.45) as i64;
     let ratio = ((state.playhead_ms - start_ms) as f32 / span_ms as f32).clamp(0.0, 1.0);
+    ui.set_is_playing(state.is_playing);
+    ui.set_playback_speed_label(SharedString::from(format!("{:.2}x", state.playback_speed).replace(".00x", ".0x")));
     ui.set_playhead_ratio(ratio);
     ui.set_playhead_tc(SharedString::from(fmt_tc_short(state.playhead_ms)));
     ui.set_waveform_image(render_waveform_image(state, 960, 168));
@@ -775,6 +791,7 @@ type SharedWaveform = Arc<Mutex<Option<(WaveformMipmap, Vec<VadSegment>)>>>;
 pub fn run_app() -> Result<(), slint::PlatformError> {
     let ui = AppWindow::new()?;
     let state = Rc::new(RefCell::new(UiState::empty()));
+    let playback = Rc::new(PlaybackEngine::new());
     let latest_release: Arc<Mutex<Option<ReleaseInfo>>> = Arc::new(Mutex::new(None));
     let shared_waveform: SharedWaveform = Arc::new(Mutex::new(None));
 
@@ -826,6 +843,81 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         );
     }
 
+    // Smooth 50ms playback clock: updates playhead, streams live video frames, auto-syncs active subtitle cue
+    let play_timer = slint::Timer::default();
+    {
+        let st = Rc::clone(&state);
+        let pb = Rc::clone(&playback);
+        let uw = ui.as_weak();
+        play_timer.start(
+            slint::TimerMode::Repeated,
+            std::time::Duration::from_millis(50),
+            move || {
+                let mut s = st.borrow_mut();
+                if !s.is_playing {
+                    return;
+                }
+                let Some(started) = s.play_started_at else {
+                    return;
+                };
+                let elapsed = (started.elapsed().as_millis() as f64 * s.playback_speed as f64) as i64;
+                let mut now_ms = (s.play_origin_ms + elapsed).max(0);
+                let mut stopped_at_end = false;
+                if let Some(stop_ms) = s.play_stop_at_ms
+                    && now_ms >= stop_ms
+                {
+                    now_ms = stop_ms;
+                    s.is_playing = false;
+                    s.play_started_at = None;
+                    s.play_stop_at_ms = None;
+                    pb.stop();
+                    stopped_at_end = true;
+                }
+                s.playhead_ms = now_ms;
+
+                let Some(u) = uw.upgrade() else {
+                    return;
+                };
+                if let Some(raw) = pb.take_latest_frame() {
+                    u.set_video_frame_image(raw_frame_to_image(&raw));
+                    u.set_has_video_frame(true);
+                }
+
+                // Auto-page waveform when playhead approaches right edge
+                let span_ms = (14_000.0 / s.zoom.clamp(0.5, 8.0)) as i64;
+                let start_ms = s.center_ms - (span_ms as f64 * 0.45) as i64;
+                let ratio = (s.playhead_ms - start_ms) as f32 / span_ms as f32;
+                let mut needs_full_sync = stopped_at_end;
+                if !(0.0..=0.84).contains(&ratio) {
+                    s.center_ms = s.playhead_ms + (span_ms as f64 * 0.25) as i64;
+                    needs_full_sync = true;
+                }
+
+                // Auto-follow active cue at playhead for live subtitle overlay
+                if let Some(hit) = s.ctrl.subtitle.cues.iter().find(|c| {
+                    let cs = c.start.as_millis_rounded();
+                    let ce = c.end.as_millis_rounded();
+                    now_ms >= cs && now_ms <= ce
+                }) {
+                    if hit.id != s.active_cue_id {
+                        s.active_cue_id = hit.id;
+                        needs_full_sync = true;
+                    }
+                } else if !u.get_active_text().is_empty() && !stopped_at_end {
+                    // Between cues: clear live video overlay without losing active_cue_id
+                    u.set_active_text(SharedString::from(""));
+                }
+
+                if needs_full_sync {
+                    sync_to_window(&u, &s);
+                } else {
+                    u.set_playhead_ratio(ratio.clamp(0.0, 1.0));
+                    u.set_playhead_tc(SharedString::from(fmt_tc_short(s.playhead_ms)));
+                }
+            },
+        );
+    }
+
     // Automatic non-blocking update check on startup
     {
         let s = state.borrow();
@@ -863,10 +955,119 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         });
     }
     {
+        let st = Rc::clone(&state);
+        let pb = Rc::clone(&playback);
         let uw = ui_weak.clone();
         ui.on_back_to_hub(move || {
+            let mut s = st.borrow_mut();
+            if s.is_playing {
+                s.is_playing = false;
+                s.play_started_at = None;
+                s.play_stop_at_ms = None;
+                pb.stop();
+            }
             if let Some(u) = uw.upgrade() {
+                u.set_is_playing(false);
                 u.set_in_editor(false);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let pb = Rc::clone(&playback);
+        let uw = ui_weak.clone();
+        ui.on_toggle_play(move || {
+            let mut s = st.borrow_mut();
+            if s.is_playing {
+                s.is_playing = false;
+                s.play_started_at = None;
+                s.play_stop_at_ms = None;
+                pb.stop();
+            } else if let Some(vp) = s.video_path.clone() {
+                s.is_playing = true;
+                s.play_origin_ms = s.playhead_ms;
+                s.play_started_at = Some(Instant::now());
+                s.play_stop_at_ms = None;
+                pb.start(vp, s.playhead_ms, s.video_w, s.video_h, s.playback_speed);
+            }
+            if let Some(u) = uw.upgrade() {
+                sync_to_window(&u, &s);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let pb = Rc::clone(&playback);
+        let uw = ui_weak.clone();
+        ui.on_rewind_2s(move || {
+            let mut s = st.borrow_mut();
+            s.playhead_ms = (s.playhead_ms - 2000).max(0);
+            s.center_ms = s.playhead_ms;
+            if s.is_playing {
+                if let Some(vp) = s.video_path.clone() {
+                    s.play_origin_ms = s.playhead_ms;
+                    s.play_started_at = Some(Instant::now());
+                    s.play_stop_at_ms = None;
+                    pb.start(vp, s.playhead_ms, s.video_w, s.video_h, s.playback_speed);
+                }
+            } else if let Some(ref vp) = s.video_path {
+                spawn_video_frame_fetch(uw.clone(), vp.clone(), s.playhead_ms, s.video_w, s.video_h);
+            }
+            if let Some(u) = uw.upgrade() {
+                sync_to_window(&u, &s);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let pb = Rc::clone(&playback);
+        let uw = ui_weak.clone();
+        ui.on_play_active_cue(move || {
+            let mut s = st.borrow_mut();
+            let Some(vp) = s.video_path.clone() else {
+                return;
+            };
+            let Some(c) = s.ctrl.subtitle.cues.iter().find(|c| c.id == s.active_cue_id) else {
+                return;
+            };
+            let start_ms = c.start.as_millis_rounded().max(0);
+            let end_ms = c.end.as_millis_rounded().max(start_ms + 300);
+            s.playhead_ms = start_ms;
+            s.center_ms = start_ms;
+            s.is_playing = true;
+            s.play_origin_ms = start_ms;
+            s.play_started_at = Some(Instant::now());
+            s.play_stop_at_ms = Some(end_ms);
+            pb.start(vp, start_ms, s.video_w, s.video_h, s.playback_speed);
+            if let Some(u) = uw.upgrade() {
+                sync_to_window(&u, &s);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let pb = Rc::clone(&playback);
+        let uw = ui_weak.clone();
+        ui.on_cycle_speed(move || {
+            let mut s = st.borrow_mut();
+            s.playback_speed = if s.playback_speed < 0.9 {
+                1.0
+            } else if s.playback_speed < 1.15 {
+                1.25
+            } else if s.playback_speed < 1.4 {
+                1.5
+            } else {
+                0.75
+            };
+            if s.is_playing
+                && let Some(vp) = s.video_path.clone()
+            {
+                s.play_origin_ms = s.playhead_ms;
+                s.play_started_at = Some(Instant::now());
+                pb.start(vp, s.playhead_ms, s.video_w, s.video_h, s.playback_speed);
+            }
+            if let Some(u) = uw.upgrade() {
+                sync_to_window(&u, &s);
             }
         });
     }
@@ -1816,13 +2017,21 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
     });
     {
         let st = Rc::clone(&state);
+        let pb = Rc::clone(&playback);
         let uw = ui_weak.clone();
         ui.on_scrub_ratio(move |ratio| {
             let mut s = st.borrow_mut();
             let span_ms = (14_000.0 / s.zoom.clamp(0.5, 8.0)) as i64;
             let start_ms = s.center_ms - (span_ms as f64 * 0.45) as i64;
             s.playhead_ms = (start_ms + (ratio.clamp(0.0, 1.0) * span_ms as f32) as i64).max(0);
-            if let Some(ref vp) = s.video_path {
+            if s.is_playing {
+                if let Some(vp) = s.video_path.clone() {
+                    s.play_origin_ms = s.playhead_ms;
+                    s.play_started_at = Some(Instant::now());
+                    s.play_stop_at_ms = None;
+                    pb.start(vp, s.playhead_ms, s.video_w, s.video_h, s.playback_speed);
+                }
+            } else if let Some(ref vp) = s.video_path {
                 spawn_video_frame_fetch(uw.clone(), vp.clone(), s.playhead_ms, s.video_w, s.video_h);
             }
             if let Some(u) = uw.upgrade() {

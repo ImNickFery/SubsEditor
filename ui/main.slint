@@ -141,6 +141,8 @@ export component AppWindow inherits Window {
     in property <image> waveform-image;
     in property <image> video-frame-image;
     in property <bool> has-video-frame: false;
+    in property <bool> is-playing: false;
+    in property <string> playback-speed-label: "1.0x";
     in property <string> playhead-tc: "00:00.0";
     in property <float> playhead-ratio: 0.45;
     in property <string> zoom-label: "1.0x";
@@ -192,6 +194,10 @@ export component AppWindow inherits Window {
     callback nudge-end(int);
     callback set-start-playhead();
     callback set-end-playhead();
+    callback toggle-play();
+    callback rewind-2s();
+    callback play-active-cue();
+    callback cycle-speed();
     callback back-to-hub();
     callback toggle-language();
     callback open-batch();
@@ -300,6 +306,8 @@ export component AppWindow inherits Window {
                 waveform-image: root.waveform-image;
                 video-frame-image: root.video-frame-image;
                 has-video-frame: root.has-video-frame;
+                is-playing: root.is-playing;
+                playback-speed-label: root.playback-speed-label;
                 playhead-tc: root.playhead-tc;
                 playhead-ratio: root.playhead-ratio;
                 zoom-label: root.zoom-label;
@@ -322,6 +330,10 @@ export component AppWindow inherits Window {
                 nudge-end(ms) => { root.nudge-end(ms); }
                 set-start-playhead => { root.set-start-playhead(); }
                 set-end-playhead => { root.set-end-playhead(); }
+                toggle-play => { root.toggle-play(); }
+                rewind-2s => { root.rewind-2s(); }
+                play-active-cue => { root.play-active-cue(); }
+                cycle-speed => { root.cycle-speed(); }
                 cycle-sub-dir => { root.cycle-sub-dir(); }
                 select-mobile-tab(t) => { root.select-mobile-tab(t); }
                 select-cue(id) => { root.select-cue(id); }
