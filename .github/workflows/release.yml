@@ -11,6 +11,11 @@ on:
         description: "Release tag to publish (e.g. v0.1.9)"
         required: false
         default: "v0.1.9"
+      build_desktop:
+        description: "Also build Desktop binaries (Linux/Windows/macOS)"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -407,9 +412,10 @@ jobs:
           name: subs-editor-${{ matrix.target }}
           path: subs-editor-${{ matrix.target }}.apk
 
-  # ── Stage 2B: Desktop Binaries (Parallel Matrix) ───────────────────────────
+  # ── Stage 2B: Desktop Binaries (Disabled by default for fast Android iteration) ──
   build-desktop:
     name: Stage 2 · Build (${{ matrix.target }})
+    if: github.event_name == 'workflow_dispatch' && inputs.build_desktop == true
     needs: [ci-verify, fetch-ffmpeg]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
