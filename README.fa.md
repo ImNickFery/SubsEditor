@@ -80,6 +80,6 @@ cargo apk2 build --release --lib --target aarch64-linux-android
 
 ## مجوز
 
-این پروژه تحت مجوز دوگانه **MIT** یا **Apache-2.0** منتشر شده است.
+این پروژه تحت مجوز **GNU General Public License v3.0 or later ([`GPL-3.0-or-later`](LICENSE))** منتشر شده است (کاملاً سازگار با لایسنس متن‌باز Slint و بیلد حداقلی LGPL FFmpeg).
 
 </div>

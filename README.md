@@ -13,7 +13,7 @@
     <img src="https://img.shields.io/badge/UI-Slint%201.19-111112?style=flat-square" alt="Slint 1.19" />
     <img src="https://img.shields.io/badge/Media-FFmpeg%209.1%20Minimal-111112?style=flat-square" alt="FFmpeg 9.1" />
     <img src="https://img.shields.io/badge/Android%20Signing-v3.2%20Hybrid%20ML--DSA%20%2B%20RSA--4096-111112?style=flat-square" alt="Hybrid PQC Signing" />
-    <img src="https://img.shields.io/badge/License-MIT%20%2F%20Apache--2.0-111112?style=flat-square" alt="License" />
+    <img src="https://img.shields.io/badge/License-GPL--3.0--or--later-111112?style=flat-square" alt="License GPL-3.0-or-later" />
   </p>
 </div>
 
@@ -130,4 +130,4 @@ The unified staged workflow ([`.github/workflows/release.yml`](.github/workflows
 
 ## License
 
-Dual-licensed under **MIT** or **Apache-2.0**, at your option.
+Licensed under the **GNU General Public License v3.0 or later ([`GPL-3.0-or-later`](LICENSE))**, compatible with Slint's open-source license and FFmpeg's LGPL-2.1+ minimal build.
