@@ -5,6 +5,10 @@ export component ProjectHubScreen inherits Rectangle {
     in property <bool> is-wide: false;
     in property <bool> is-persian: false;
     in property <string> ui-font-family: "";
+    in property <bool> has-active-project: false;
+    in property <string> active-project-name: "";
+    in property <string> active-project-meta: "";
+    in property <int> active-project-progress: 0;
     in property <[ProjectItemData]> projects;
     in property <bool> update-available: false;
     in property <string> update-tag: "";
@@ -164,8 +168,8 @@ export component ProjectHubScreen inherits Rectangle {
                     }
                 }
 
-                // Continue Last Project Card (tight content-hugging layout)
-                Rectangle {
+                // Active Project Card (or clean Welcome / Empty Start card — zero fake demo projects)
+                if root.has-active-project: Rectangle {
                     border-radius: Tokens.radius-lg;
                     background: Tokens.bg-card;
                     border-width: 1px;
@@ -179,28 +183,30 @@ export component ProjectHubScreen inherits Rectangle {
                         HorizontalLayout {
                             Text {
                                 text: root.is-persian ? "ادامه آخرین پروژه" : "Continue last project";
+                                font-family: root.ui-font-family;
                                 font-size: 12px;
                                 color: Tokens.text-muted;
                                 horizontal-stretch: 1;
                                 horizontal-alignment: root.is-persian ? right : left;
                             }
                             Text {
-                                text: "64%";
+                                text: root.active-project-progress + "%";
                                 font-size: 12px;
                                 color: Tokens.text-muted;
                             }
                         }
 
                         Text {
-                            text: "PlanetEarth.S03E02.fa.srt";
+                            text: root.active-project-name;
+                            font-family: root.ui-font-family;
                             font-size: 16px;
                             font-weight: 500;
                             color: Tokens.text-primary;
                             overflow: elide;
                         }
 
-                        Text {
-                            text: "PlanetEarth.S03E02.1080p.mkv · SRT · Win-1256";
+                        if root.active-project-meta != "": Text {
+                            text: root.active-project-meta;
                             font-size: 12px;
                             color: Tokens.text-secondary;
                             overflow: elide;
@@ -212,28 +218,82 @@ export component ProjectHubScreen inherits Rectangle {
                             background: Tokens.bg-active;
                             Rectangle {
                                 x: 0;
-                                width: parent.width * 0.64;
+                                width: parent.width * Math.clamp(root.active-project-progress, 0, 100) / 100;
                                 height: parent.height;
-                                background: Tokens.text-primary;
+                                background: Tokens.qc-ok;
+                                animate width { duration: 250ms; easing: ease-out-cubic; }
                             }
                         }
 
                         Rectangle { height: 2px; }
 
-                        // Primary action button (off-white fill, dark text = 16.12:1 contrast)
                         Rectangle {
                             height: Tokens.touch-min;
                             border-radius: Tokens.radius-md;
-                            background: Tokens.text-primary;
+                            background: cont-ta.pressed ? #d4d4d8 : Tokens.text-primary;
+                            animate background { duration: 120ms; easing: ease-out-quad; }
                             Text {
                                 text: root.is-persian ? "ادامه ویرایش" : "Continue editing";
+                                font-family: root.ui-font-family;
                                 color: Tokens.text-on-primary;
                                 font-size: 14px;
                                 font-weight: 500;
                                 horizontal-alignment: center;
                                 vertical-alignment: center;
                             }
-                            TouchArea { clicked => { root.open-editor(); } }
+                            cont-ta := TouchArea { clicked => { root.open-editor(); } }
+                        }
+                    }
+                }
+
+                if !root.has-active-project: Rectangle {
+                    border-radius: Tokens.radius-lg;
+                    background: Tokens.bg-card;
+                    border-width: 1px;
+                    border-color: Tokens.border-hairline;
+
+                    VerticalLayout {
+                        alignment: start;
+                        padding: 18px;
+                        spacing: 10px;
+
+                        Text {
+                            text: root.is-persian ? "شروع یک پروژه جدید" : "Start a subtitle project";
+                            font-family: root.ui-font-family;
+                            font-size: 16px;
+                            font-weight: 500;
+                            color: Tokens.text-primary;
+                            horizontal-alignment: root.is-persian ? right : left;
+                        }
+
+                        Text {
+                            text: root.is-persian
+                                ? "فیلم (MKV / MP4) یا فایل زیرنویس (SRT / ASS / VTT) را باز کنید تا ویرایش و ترجمه را شروع کنید."
+                                : "Import a video (MKV / MP4) or subtitle file (SRT / ASS / VTT) to begin editing and translating.";
+                            font-family: root.ui-font-family;
+                            font-size: 12px;
+                            color: Tokens.text-secondary;
+                            wrap: word-wrap;
+                            horizontal-alignment: root.is-persian ? right : left;
+                        }
+
+                        Rectangle { height: 2px; }
+
+                        Rectangle {
+                            height: Tokens.touch-min;
+                            border-radius: Tokens.radius-md;
+                            background: start-ta.pressed ? #d4d4d8 : Tokens.text-primary;
+                            animate background { duration: 120ms; easing: ease-out-quad; }
+                            Text {
+                                text: root.is-persian ? "وارد کردن فیلم یا زیرنویس" : "Import video or subtitle";
+                                font-family: root.ui-font-family;
+                                color: Tokens.text-on-primary;
+                                font-size: 14px;
+                                font-weight: 500;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            start-ta := TouchArea { clicked => { root.open-import(); } }
                         }
                     }
                 }
@@ -291,15 +351,16 @@ export component ProjectHubScreen inherits Rectangle {
                     }
                 }
 
-                // Recent projects list
-                Text {
+                // Recent projects list (only shown when user has opened real projects)
+                if root.projects.length > 0: Text {
                     text: root.is-persian ? "پروژه‌های اخیر" : "Recent projects";
+                    font-family: root.ui-font-family;
                     font-size: 12px;
                     color: Tokens.text-muted;
                     horizontal-alignment: root.is-persian ? right : left;
                 }
 
-                Rectangle {
+                if root.projects.length > 0: Rectangle {
                     border-radius: Tokens.radius-lg;
                     background: Tokens.bg-card;
                     border-width: 1px;

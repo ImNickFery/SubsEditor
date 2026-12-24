@@ -69,6 +69,8 @@ export component AppWindow inherits Window {
     in property <string> trans-sub-path: "";
     in property <string> import-status: "";
     in property <[SubTrackData]> embedded-tracks;
+    in property <int> selected-main-track: -1;
+    in property <int> selected-ref-track: -1;
 
     // File browser state
     in property <string> browser-title: "Select file";
@@ -87,8 +89,12 @@ export component AppWindow inherits Window {
     in property <string> export-status: "";
     in property <bool> export-ok: false;
 
-    in property <string> file-name: "PlanetEarth.S03E02.fa.srt";
-    in property <string> file-meta: "SRT · UTF-8 · Saved";
+    in property <bool> has-active-project: false;
+    in property <string> active-project-name: "";
+    in property <string> active-project-meta: "";
+    in property <int> active-project-progress: 0;
+    in property <string> file-name: "";
+    in property <string> file-meta: "";
     in property <[ProjectItemData]> projects;
     in property <[CueRowData]> cues;
     in property <[QcIssueItemData]> qc-issues;
@@ -100,17 +106,17 @@ export component AppWindow inherits Window {
     in property <bool> spotting-armed: false;
     in property <int> mobile-tab: 0;
     in property <int> studio-preset: 0;
-    in property <int> active-cue-id: 3;
+    in property <int> active-cue-id: 0;
     in-out property <string> active-text: "";
     in property <string> active-ref: "";
-    in property <string> active-tc-range: "00:12:03,824 → 00:12:06,724";
-    in property <string> active-cps-label: "CPS 16.2/17 · 34/42";
-    in property <float> active-vu-percent: 72;
+    in property <string> active-tc-range: "00:00:00,000 → 00:00:00,000";
+    in property <string> active-cps-label: "CPS 0.0/17 · 0/42";
+    in property <float> active-vu-percent: 0;
     in property <int> active-severity: 0;
     in property <image> waveform-image;
     in property <image> video-frame-image;
     in property <bool> has-video-frame: false;
-    in property <string> playhead-tc: "00:12:04.4";
+    in property <string> playhead-tc: "00:00.0";
     in property <float> playhead-ratio: 0.45;
     in property <string> zoom-label: "1.0x";
     in property <bool> snap-cut: true;
@@ -122,7 +128,8 @@ export component AppWindow inherits Window {
     callback pick-video();
     callback pick-ref-sub();
     callback pick-trans-sub();
-    callback use-embedded-track(int);
+    callback use-embedded-track-main(int);
+    callback use-embedded-track-ref(int);
     callback grant-storage();
     callback open-imported-project();
     callback close-browser();
@@ -192,6 +199,10 @@ export component AppWindow inherits Window {
                 is-wide: parent.width >= 600px;
                 is-persian: root.is-persian;
                 ui-font-family: root.ui-font-family;
+                has-active-project: root.has-active-project;
+                active-project-name: root.active-project-name;
+                active-project-meta: root.active-project-meta;
+                active-project-progress: root.active-project-progress;
                 projects: root.projects;
                 update-available: root.update-available;
                 update-tag: root.update-tag;
@@ -244,6 +255,7 @@ export component AppWindow inherits Window {
                 snap-cut: root.snap-cut;
                 snap-vad: root.snap-vad;
                 back-to-hub => { root.back-to-hub(); }
+                open-import => { root.open-import(); }
                 undo => { root.undo(); }
                 redo => { root.redo(); }
                 toggle-lock => { root.toggle-lock(); }
@@ -279,11 +291,14 @@ export component AppWindow inherits Window {
                 trans-sub-path: root.trans-sub-path;
                 import-status: root.import-status;
                 embedded-tracks: root.embedded-tracks;
+                selected-main-track: root.selected-main-track;
+                selected-ref-track: root.selected-ref-track;
                 close => { root.close-import(); }
                 pick-video => { root.pick-video(); }
                 pick-ref-sub => { root.pick-ref-sub(); }
                 pick-trans-sub => { root.pick-trans-sub(); }
-                use-embedded-track(idx) => { root.use-embedded-track(idx); }
+                use-embedded-track-main(idx) => { root.use-embedded-track-main(idx); }
+                use-embedded-track-ref(idx) => { root.use-embedded-track-ref(idx); }
                 grant-storage => { root.grant-storage(); }
                 open-imported-project => { root.open-imported-project(); }
             }

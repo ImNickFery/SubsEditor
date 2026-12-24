@@ -1,14 +1,15 @@
 import { Tokens } from "../tokens.slint";
 
-// Dual-envelope Peak + RMS waveform timeline backed by pure Rust RGBA image buffer
+// Subtitle Edit-inspired studio waveform timeline backed by pure Rust RGBA buffer
 // from `crates/sub_media::WaveformMipmap`. Time axis is strictly LTR even in Persian RTL UI.
 export component WaveformTimeline inherits Rectangle {
     in property <image> waveform-image;
-    in property <string> playhead-tc: "00:12:04.4";
+    in property <string> playhead-tc: "00:00.0";
     in property <float> playhead-ratio: 0.45; // 0..1 across visible window
     in property <string> zoom-label: "1.0x";
     in property <bool> snap-cut: true;
     in property <bool> snap-vad: true;
+    in property <bool> compact: false;
 
     callback zoom-in();
     callback zoom-out();
@@ -17,13 +18,13 @@ export component WaveformTimeline inherits Rectangle {
     callback toggle-snap-vad();
     callback scrub-ratio(float);
 
-    background: Tokens.bg-deep;
-    border-width: 1px;
+    background: #0b0e12;
+    border-width: root.compact ? 0px : 1px;
     border-color: Tokens.border-hairline;
 
     VerticalLayout {
-        // Slim timeline control strip
-        Rectangle {
+        // Slim timeline control strip (hidden in compact Browse inline mode)
+        if !root.compact: Rectangle {
             height: 36px;
             background: Tokens.bg-deep;
 
@@ -37,36 +38,42 @@ export component WaveformTimeline inherits Rectangle {
                     spacing: 4px;
                     Rectangle {
                         height: 26px;
+                        y: 5px;
                         border-radius: Tokens.radius-xs;
-                        background: root.snap-cut ? Tokens.bg-raised : transparent;
+                        background: root.snap-cut ? #22352c : transparent;
                         border-width: 1px;
-                        border-color: root.snap-cut ? Tokens.border-strong : transparent;
+                        border-color: root.snap-cut ? #34d39966 : Tokens.border-hairline;
+                        animate background, border-color { duration: 140ms; easing: ease-out-quad; }
                         HorizontalLayout {
                             padding-left: 8px;
                             padding-right: 8px;
                             Text {
                                 text: "Cut Snap";
                                 font-size: 11px;
-                                color: root.snap-cut ? Tokens.text-primary : Tokens.text-muted;
+                                color: root.snap-cut ? #6ee7b7 : Tokens.text-muted;
                                 vertical-alignment: center;
+                                animate color { duration: 140ms; }
                             }
                         }
                         TouchArea { clicked => { root.toggle-snap-cut(); } }
                     }
                     Rectangle {
                         height: 26px;
+                        y: 5px;
                         border-radius: Tokens.radius-xs;
-                        background: root.snap-vad ? Tokens.bg-raised : transparent;
+                        background: root.snap-vad ? #22352c : transparent;
                         border-width: 1px;
-                        border-color: root.snap-vad ? Tokens.border-strong : transparent;
+                        border-color: root.snap-vad ? #34d39966 : Tokens.border-hairline;
+                        animate background, border-color { duration: 140ms; easing: ease-out-quad; }
                         HorizontalLayout {
                             padding-left: 8px;
                             padding-right: 8px;
                             Text {
                                 text: "Speech VAD";
                                 font-size: 11px;
-                                color: root.snap-vad ? Tokens.text-primary : Tokens.text-muted;
+                                color: root.snap-vad ? #6ee7b7 : Tokens.text-muted;
                                 vertical-alignment: center;
+                                animate color { duration: 140ms; }
                             }
                         }
                         TouchArea { clicked => { root.toggle-snap-vad(); } }
@@ -78,33 +85,40 @@ export component WaveformTimeline inherits Rectangle {
                     Rectangle {
                         width: 28px;
                         height: 26px;
+                        y: 5px;
                         border-radius: Tokens.radius-xs;
+                        background: zout-ta.pressed ? Tokens.bg-active : transparent;
+                        animate background { duration: 100ms; }
                         Text { text: "-"; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
-                        TouchArea { clicked => { root.zoom-out(); } }
+                        zout-ta := TouchArea { clicked => { root.zoom-out(); } }
                     }
                     Text {
                         text: root.zoom-label;
                         font-size: 11px;
-                        color: Tokens.text-muted;
+                        color: Tokens.text-secondary;
                         vertical-alignment: center;
                     }
                     Rectangle {
                         width: 28px;
                         height: 26px;
+                        y: 5px;
                         border-radius: Tokens.radius-xs;
+                        background: zin-ta.pressed ? Tokens.bg-active : transparent;
+                        animate background { duration: 100ms; }
                         Text { text: "+"; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
-                        TouchArea { clicked => { root.zoom-in(); } }
+                        zin-ta := TouchArea { clicked => { root.zoom-in(); } }
                     }
                 }
             }
         }
 
-        Rectangle { height: 1px; background: Tokens.border-hairline; }
+        if !root.compact: Rectangle { height: 1px; background: Tokens.border-hairline; }
 
-        // Waveform & asymmetric 48/20dp cue blocks rendered into RGBA buffer by Rust
+        // Subtitle Edit-inspired Waveform & translucent overlaid cue blocks
         Rectangle {
             vertical-stretch: 1;
             clip: true;
+            background: #0b0e12;
 
             Image {
                 width: parent.width;
@@ -113,28 +127,30 @@ export component WaveformTimeline inherits Rectangle {
                 image-fit: fill;
             }
 
-            // Crisp playhead stem
+            // Crisp coral-red Subtitle Edit playhead needle
             Rectangle {
                 x: parent.width * Math.clamp(root.playhead-ratio, 0, 1);
                 y: 0;
                 width: 2px;
                 height: parent.height;
-                background: Tokens.text-primary;
+                background: #f43f5e;
+                animate x { duration: 65ms; easing: ease-out-quad; }
             }
 
-            // Playhead ruler cap badge
+            // Playhead cap pill
             Rectangle {
-                x: Math.clamp(parent.width * root.playhead-ratio - 32px, 4px, parent.width - 68px);
-                y: 2px;
-                width: 64px;
-                height: 16px;
+                x: Math.clamp(parent.width * root.playhead-ratio - 28px, 4px, parent.width - 60px);
+                y: root.compact ? 2px : 3px;
+                width: 56px;
+                height: 15px;
                 border-radius: 3px;
-                background: Tokens.text-primary;
+                background: #f43f5e;
+                animate x { duration: 65ms; easing: ease-out-quad; }
                 Text {
                     text: root.playhead-tc;
-                    color: Tokens.text-on-primary;
+                    color: #ffffff;
                     font-size: 9px;
-                    font-weight: 500;
+                    font-weight: 600;
                     horizontal-alignment: center;
                     vertical-alignment: center;
                 }

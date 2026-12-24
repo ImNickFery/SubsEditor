@@ -28,7 +28,6 @@ use sub_app_core::{
 use sub_media::{VadSegment, WaveformMipmap};
 use subcore::model::Subtitle;
 use subcore::qc::{QcProfile, QcSeverity};
-use subcore::time::Timestamp;
 use updater_client::{
     UpdateCheckOutcome, check_for_update_blocking, current_version, download_asset_blocking,
     ensure_android_storage_access, install_downloaded_package, load_settings, save_settings,
@@ -72,10 +71,14 @@ struct UiState {
     export_format_idx: i32,
     export_encoding_idx: i32,
     export_rtl_mode_idx: i32,
+    selected_main_track: i32,
+    selected_ref_track: i32,
+    embedded_track_labels: Vec<String>,
+    recent_projects: Vec<ProjectItemData>,
 }
 
 impl UiState {
-    fn sample() -> Self {
+    fn empty() -> Self {
         let settings = load_settings();
         let mut ctrl = AppController::new();
         ctrl.qc_profile = if settings.ui_persian {
@@ -83,35 +86,13 @@ impl UiState {
         } else {
             QcProfile::NETFLIX_EN
         };
-        let samples = [
-            (718_000, 720_900, "در تاریکی شب‌های صحرا،"),
-            (721_000, 723_800, "تنها نور ستاره‌ها باقی می‌ماند."),
-            (
-                723_824,
-                726_724,
-                "مستند حیاط وحش در غالب یک فیلم خیلی طولانی که از سقف نتفلیکس عبور می‌کند",
-            ),
-            (
-                726_584,
-                729_300,
-                "و اما هیچ‌كس متوجه آن نشد؛\nآیا شما صدای باد را شنیدید؟",
-            ),
-            (729_500, 732_600, "The desert wind carries every whisper."),
-            (732_750, 735_200, "- کجا می‌روی؟\n- به سمت شمال."),
-            (735_300, 738_600, ""),
-        ];
-        for (s, e, text) in samples {
-            ctrl.subtitle
-                .push_cue(Timestamp::from_millis(s), Timestamp::from_millis(e), text);
-        }
-        let active_cue_id = ctrl.subtitle.cues.get(2).map(|c| c.id).unwrap_or(1);
         let start_dir = default_start_dir();
         Self {
             ctrl,
             settings,
-            active_cue_id,
-            playhead_ms: 724_400,
-            center_ms: 725_000,
+            active_cue_id: 0,
+            playhead_ms: 0,
+            center_ms: 0,
             zoom: 1.0,
             snap_cut: true,
             snap_vad: true,
@@ -120,9 +101,9 @@ impl UiState {
             inspector_open: false,
             mobile_tab: 0,
             studio_preset: 0,
-            shot_changes_ms: vec![720_950, 723_800, 729_400, 735_250],
-            file_name: "PlanetEarth.S03E02.fa.srt".to_string(),
-            file_meta: "SRT · UTF-8 · Sample".to_string(),
+            shot_changes_ms: Vec::new(),
+            file_name: String::new(),
+            file_meta: String::new(),
             video_path: None,
             video_w: 1280,
             video_h: 720,
@@ -137,7 +118,47 @@ impl UiState {
             export_format_idx: 0,
             export_encoding_idx: 0,
             export_rtl_mode_idx: 0,
+            selected_main_track: -1,
+            selected_ref_track: -1,
+            embedded_track_labels: Vec::new(),
+            recent_projects: Vec::new(),
         }
+    }
+
+    fn record_recent_project(&mut self, name: &str, format: &str, cue_count: usize) {
+        let video_name = self
+            .video_path
+            .as_ref()
+            .and_then(|p| p.file_name())
+            .and_then(|f| f.to_str())
+            .unwrap_or("")
+            .to_string();
+        let non_empty = self
+            .ctrl
+            .subtitle
+            .cues
+            .iter()
+            .filter(|c| !c.text.trim().is_empty())
+            .count();
+        let progress = if cue_count == 0 {
+            0
+        } else {
+            ((non_empty * 100) / cue_count) as i32
+        };
+        self.recent_projects.retain(|p| p.name.as_str() != name);
+        self.recent_projects.insert(
+            0,
+            ProjectItemData {
+                name: name.into(),
+                video_name: video_name.into(),
+                format: format.to_ascii_uppercase().into(),
+                cue_count: cue_count as i32,
+                progress,
+                dirty: false,
+                updated: "Just now".into(),
+            },
+        );
+        self.recent_projects.truncate(8);
     }
 }
 
@@ -167,8 +188,11 @@ fn fmt_tc_short(ms: i64) -> String {
     format!("{m:02}:{s:02}.{t}")
 }
 
-/// Pure Rust dual-envelope Peak + RMS waveform + VAD + shot-change + asymmetric 48/20dp cue blocks.
-/// Renders real FFmpeg-extracted PCM mipmap when a video is loaded, or a crisp preview otherwise.
+/// Subtitle Edit-inspired pure Rust waveform renderer:
+/// - Studio-dark canvas with 1s/5s vertical grid & crisp time ruler
+/// - Auto-gained, pixel-dense emerald-green Peak + RMS audio envelope (classic Subtitle Edit feel)
+/// - Translucent overlaid subtitle cue blocks (alpha-blended over the waveform) with amber active selection & side drag grips
+/// - Golden shot-change markers + bottom Speech VAD strip
 fn render_waveform_image(state: &UiState, width: u32, height: u32) -> Image {
     let mut buf = SharedPixelBuffer::<Rgba8Pixel>::new(width, height);
     let pixels = buf.make_mut_slice();
@@ -177,9 +201,23 @@ fn render_waveform_image(state: &UiState, width: u32, height: u32) -> Image {
             px[(y as u32 * width + x as u32) as usize] = Rgba8Pixel { r, g, b, a: 255 };
         }
     };
+    let blend_px = |px: &mut [Rgba8Pixel], x: i32, y: i32, r: u8, g: u8, b: u8, alpha: u16| {
+        if x >= 0 && y >= 0 && (x as u32) < width && (y as u32) < height {
+            let idx = (y as u32 * width + x as u32) as usize;
+            let dst = px[idx];
+            let inv = 255 - alpha;
+            px[idx] = Rgba8Pixel {
+                r: ((r as u16 * alpha + dst.r as u16 * inv) / 255) as u8,
+                g: ((g as u16 * alpha + dst.g as u16 * inv) / 255) as u8,
+                b: ((b as u16 * alpha + dst.b as u16 * inv) / 255) as u8,
+                a: 255,
+            };
+        }
+    };
 
+    // Studio-dark Subtitle Edit canvas (#0B0E12)
     for p in pixels.iter_mut() {
-        *p = Rgba8Pixel { r: 15, g: 15, b: 16, a: 255 };
+        *p = Rgba8Pixel { r: 11, g: 14, b: 18, a: 255 };
     }
 
     let span_ms = (14_000.0 / state.zoom.clamp(0.5, 8.0)) as i64;
@@ -188,15 +226,15 @@ fn render_waveform_image(state: &UiState, width: u32, height: u32) -> Image {
     let ms_to_x =
         |ms: i64| -> i32 { (((ms - start_ms) as f64 / span_ms as f64) * width as f64) as i32 };
 
-    // 1. Time Ruler (top 20px)
-    let ruler_h = 20i32;
+    // 1. Time Ruler (top 18px) + subtle Subtitle Edit vertical 1s / 5s grid lines
+    let ruler_h = 18i32;
     for y in 0..ruler_h {
         for x in 0..width as i32 {
-            set_px(pixels, x, y, 20, 20, 21);
+            set_px(pixels, x, y, 16, 20, 26);
         }
     }
     for x in 0..width as i32 {
-        set_px(pixels, x, ruler_h, 42, 42, 44);
+        set_px(pixels, x, ruler_h, 34, 42, 52);
     }
 
     let major = if span_ms > 18_000 {
@@ -211,26 +249,49 @@ fn render_waveform_image(state: &UiState, width: u32, height: u32) -> Image {
     while tick <= end_ms {
         let tx = ms_to_x(tick);
         let is_major = tick % major == 0;
-        let top = if is_major { 8 } else { 14 };
-        let c = if is_major { 86 } else { 44 };
+        let top = if is_major { 6 } else { 12 };
+        let (tr, tg, tb) = if is_major { (104, 118, 136) } else { (50, 58, 70) };
         for y in top..ruler_h {
-            set_px(pixels, tx, y, c, c, c + 2);
+            set_px(pixels, tx, y, tr, tg, tb);
+        }
+        // Subtle vertical grid lines through the waveform area
+        if is_major || minor >= 500 {
+            let (gr, gg, gb) = if is_major { (26, 33, 42) } else { (17, 22, 28) };
+            for y in (ruler_h + 1)..(height as i32 - 5) {
+                set_px(pixels, tx, y, gr, gg, gb);
+            }
         }
         tick += minor;
     }
 
-    // 2. Dual-envelope Peak + RMS waveform (real FFmpeg PCM mipmap if loaded)
-    let wave_top = ruler_h + 2;
-    let wave_h = ((height as i32) * 42 / 100).max(36);
+    // 2. Subtitle Edit-style full-height auto-gained emerald Peak + RMS waveform
+    let wave_top = ruler_h + 4;
+    let wave_bot = (height as i32 - 8).max(wave_top + 20);
+    let wave_h = wave_bot - wave_top;
     let mid_y = wave_top + wave_h / 2;
+
+    // Subtle horizontal zero-crossing baseline
+    for x in 0..width as i32 {
+        set_px(pixels, x, mid_y, 26, 46, 38);
+    }
 
     if let Some(ref wf) = state.real_waveform {
         let s_us = start_ms.max(0) as u64 * 1000;
         let e_us = end_ms.max(1) as u64 * 1000;
         let (bin_us, bins) = wf.slice_for_viewport(s_us, e_us, width as usize);
         if bin_us > 0 && !bins.is_empty() {
+            // Auto-gain normalization so quiet movie dialogue fills ~78% of waveform height
+            let max_peak = bins
+                .iter()
+                .map(|b| b.peak)
+                .max()
+                .unwrap_or(0)
+                .max(42) as f64;
+            let gain = (255.0 / max_peak).min(5.0);
             let base_idx = s_us / bin_us;
-            for x in (0..width as i32).step_by(2) {
+            let half_h = (wave_h as f64) * 0.46;
+
+            for x in 0..width as i32 {
                 let ms = start_ms + ((x as f64 / width as f64) * span_ms as f64) as i64;
                 if ms < 0 {
                     continue;
@@ -242,120 +303,125 @@ fn render_waveform_image(state: &UiState, width: u32, height: u32) -> Image {
                 let Some(b) = bins.get(rel_idx as usize) else {
                     continue;
                 };
-                let ph = ((b.peak as f64 / 255.0) * (wave_h as f64 * 0.48)) as i32;
-                let rh = ((b.rms as f64 / 255.0) * (wave_h as f64 * 0.48)) as i32;
-                for y in (mid_y - ph)..=(mid_y + ph) {
-                    set_px(pixels, x, y, 52, 52, 56);
-                }
-                for y in (mid_y - rh)..=(mid_y + rh) {
-                    set_px(pixels, x, y, 110, 110, 116);
-                }
-            }
-        }
-    } else {
-        for x in (0..width as i32).step_by(2) {
-            let ms = start_ms + ((x as f64 / width as f64) * span_ms as f64) as i64;
-            let in_speech = state.ctrl.subtitle.cues.iter().any(|c| {
-                ms >= c.start.as_millis_rounded() + 50 && ms <= c.end.as_millis_rounded() - 60
-            });
-            let osc = ((ms as f64 * 0.013).sin() * (ms as f64 * 0.0041).cos()).abs();
-            let peak = if in_speech { 0.25 + osc * 0.68 } else { 0.04 + osc * 0.07 };
-            let rms = peak * if in_speech { 0.56 } else { 0.42 };
-            let ph = (peak * (wave_h as f64 * 0.46)) as i32;
-            let rh = (rms * (wave_h as f64 * 0.46)) as i32;
-            for y in (mid_y - ph)..=(mid_y + ph) {
-                set_px(pixels, x, y, 48, 48, 50);
-            }
-            for y in (mid_y - rh)..=(mid_y + rh) {
-                set_px(pixels, x, y, 96, 96, 100);
-            }
-        }
-    }
+                let norm_peak = ((b.peak as f64 * gain) / 255.0).clamp(0.0, 1.0);
+                let norm_rms = ((b.rms as f64 * gain) / 255.0).clamp(0.0, norm_peak);
+                let ph = (norm_peak * half_h) as i32;
+                let rh = (norm_rms * half_h) as i32;
 
-    // 3. Shot-change vertical dashed lines
-    for &sc in &state.shot_changes_ms {
-        if sc >= start_ms && sc <= end_ms {
-            let sx = ms_to_x(sc);
-            for y in ruler_h..height as i32 {
-                if (y / 4) % 2 == 0 {
-                    set_px(pixels, sx, y, 128, 128, 134);
-                }
-            }
-        }
-    }
-
-    // 4. VAD speech bar (real FFmpeg VAD when available)
-    let vad_top = wave_top + wave_h + 2;
-    if !state.real_vad.is_empty() {
-        for seg in &state.real_vad {
-            let x1 = ms_to_x(seg.start.as_millis_rounded()).max(0);
-            let x2 = ms_to_x(seg.end.as_millis_rounded()).min(width as i32 - 1);
-            if x2 > x1 {
-                for x in x1..=x2 {
-                    for y in (vad_top + 1)..(vad_top + 7) {
-                        set_px(pixels, x, y, 52, 128, 92);
+                if ph > 0 {
+                    // Outer Peak envelope (deep Subtitle Edit emerald)
+                    for y in (mid_y - ph)..=(mid_y + ph) {
+                        set_px(pixels, x, y, 22, 122, 74);
                     }
-                }
-            }
-        }
-    } else {
-        for c in &state.ctrl.subtitle.cues {
-            let x1 = ms_to_x(c.start.as_millis_rounded() + 80).max(0);
-            let x2 = ms_to_x(c.end.as_millis_rounded() - 100).min(width as i32 - 1);
-            for x in x1..=x2 {
-                for y in (vad_top + 1)..(vad_top + 7) {
-                    set_px(pixels, x, y, 52, 128, 92);
+                    // Inner RMS body (bright vibrant Subtitle Edit green)
+                    for y in (mid_y - rh)..=(mid_y + rh) {
+                        set_px(pixels, x, y, 52, 211, 153);
+                    }
+                    // Crisp 1px peak silhouette highlights
+                    set_px(pixels, x, mid_y - ph, 110, 231, 183);
+                    set_px(pixels, x, mid_y + ph, 110, 231, 183);
                 }
             }
         }
     }
 
-    // 5. Dynamic asymmetric 48/20dp overlapping cue blocks (draw inactive first, active on top)
+    // 3. Translucent Subtitle Edit cue blocks overlaid directly ON the waveform
     let qc = state.ctrl.run_qc();
     let mut lanes = compute_asymmetric_lanes(&state.ctrl.subtitle, state.active_cue_id, &qc);
     lanes.sort_by_key(|b| b.cue_id == state.active_cue_id);
-    let lane_top = vad_top + 12;
-    let lane_avail = (height as i32 - lane_top - 4).max(20);
+    let any_overlap = lanes.iter().any(|b| b.overlaps);
+
     for blk in lanes {
         let x1 = ms_to_x(blk.start_us / 1000).max(0);
         let x2 = ms_to_x(blk.end_us / 1000).min(width as i32 - 1);
-        if x2 <= x1 {
+        if x2 <= x1 + 1 {
             continue;
         }
         let is_sel = blk.cue_id == state.active_cue_id;
-        let bh = if is_sel {
-            (blk.height_dp as i32).min(lane_avail)
-        } else {
-            (blk.height_dp as i32).min((lane_avail / 2 - 2).max(16))
-        };
-        let y1 = if is_sel {
-            lane_top + (blk.lane as i32 * 4).min((lane_avail - bh).max(0))
+        let (y1, y2) = if !any_overlap {
+            (wave_top + 2, wave_bot - 2)
         } else if blk.lane == 0 {
-            lane_top
+            (wave_top + 2, mid_y - 1)
         } else {
-            (lane_top + (blk.lane as i32 * (bh + 3)))
-                .min(height as i32 - bh - 2)
-                .max(lane_top)
+            (mid_y + 1, wave_bot - 2)
         };
-        let y2 = (y1 + bh).min(height as i32 - 1);
+
+        let (fr, fg, fb, fa) = if is_sel {
+            (251, 191, 36, 56) // Warm luminous amber overlay for active cue
+        } else if blk.severity == QcSeverity::Error {
+            (229, 72, 77, 46)
+        } else if blk.severity == QcSeverity::Warning {
+            (217, 164, 65, 40)
+        } else {
+            (59, 130, 246, 44) // Classic Subtitle Edit translucent slate-blue
+        };
+
         let (br, bg, bb) = if is_sel {
-            (237, 237, 237)
+            (251, 191, 36)
         } else if blk.severity == QcSeverity::Error {
             (229, 72, 77)
         } else if blk.severity == QcSeverity::Warning {
             (217, 164, 65)
         } else {
-            (80, 80, 86)
+            (96, 165, 250)
         };
-        let (fr, fg, fb) = if is_sel { (44, 44, 47) } else { (25, 25, 27) };
+
+        // Alpha-blend translucent interior so green audio wave shines through!
+        for y in (y1 + 1)..y2 {
+            for x in (x1 + 1)..x2 {
+                blend_px(pixels, x, y, fr, fg, fb, fa);
+            }
+        }
+
+        // Crisp 1-2px border & top accent bar
+        for x in x1..=x2 {
+            set_px(pixels, x, y1, br, bg, bb);
+            set_px(pixels, x, y1 + 1, br, bg, bb);
+            set_px(pixels, x, y2, br, bg, bb);
+        }
         for y in y1..=y2 {
-            for x in x1..=x2 {
-                if x == x1 || x == x2 || y == y1 || y == y2 {
-                    set_px(pixels, x, y, br, bg, bb);
-                } else if is_sel && (x < x1 + 4 || x > x2 - 4) {
-                    set_px(pixels, x, y, 237, 237, 237);
-                } else {
-                    set_px(pixels, x, y, fr, fg, fb);
+            set_px(pixels, x1, y, br, bg, bb);
+            set_px(pixels, x2, y, br, bg, bb);
+            if is_sel {
+                // Subtitle Edit wide left & right resize handles on active cue
+                if x1 + 1 < x2 {
+                    set_px(pixels, x1 + 1, y, br, bg, bb);
+                    set_px(pixels, x1 + 2, y, br, bg, bb);
+                }
+                if x2 - 1 > x1 {
+                    set_px(pixels, x2 - 1, y, br, bg, bb);
+                    set_px(pixels, x2 - 2, y, br, bg, bb);
+                }
+            }
+        }
+    }
+
+    // 4. Shot-change vertical golden dashed lines
+    if state.snap_cut {
+        for &sc in &state.shot_changes_ms {
+            if sc >= start_ms && sc <= end_ms {
+                let sx = ms_to_x(sc);
+                for y in (ruler_h + 1)..wave_bot {
+                    if (y / 4) % 2 == 0 {
+                        set_px(pixels, sx, y, 217, 164, 65);
+                    }
+                }
+            }
+        }
+    }
+
+    // 5. Sleek 4px Speech VAD indicator bar at the very bottom edge
+    if state.snap_vad && !state.real_vad.is_empty() {
+        let vad_y1 = (height as i32 - 5).max(wave_bot);
+        let vad_y2 = (height as i32 - 1).max(vad_y1 + 1);
+        for seg in &state.real_vad {
+            let x1 = ms_to_x(seg.start.as_millis_rounded()).max(0);
+            let x2 = ms_to_x(seg.end.as_millis_rounded()).min(width as i32 - 1);
+            if x2 > x1 {
+                for x in x1..=x2 {
+                    for y in vad_y1..vad_y2 {
+                        set_px(pixels, x, y, 52, 211, 153);
+                    }
                 }
             }
         }
@@ -479,6 +545,36 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
 
     ui.set_file_name(SharedString::from(state.file_name.as_str()));
     ui.set_file_meta(SharedString::from(state.file_meta.as_str()));
+    let has_proj = !state.file_name.is_empty() || !state.ctrl.subtitle.cues.is_empty() || state.video_path.is_some();
+    ui.set_has_active_project(has_proj);
+    ui.set_active_project_name(SharedString::from(if !state.file_name.is_empty() {
+        state.file_name.as_str()
+    } else {
+        state
+            .video_path
+            .as_ref()
+            .and_then(|p| p.file_name())
+            .and_then(|f| f.to_str())
+            .unwrap_or("")
+    }));
+    ui.set_active_project_meta(SharedString::from(state.file_meta.as_str()));
+    let total_cues = state.ctrl.subtitle.cues.len();
+    let non_empty = state
+        .ctrl
+        .subtitle
+        .cues
+        .iter()
+        .filter(|c| !c.text.trim().is_empty())
+        .count();
+    let pct = if total_cues == 0 {
+        0
+    } else {
+        ((non_empty * 100) / total_cues) as i32
+    };
+    ui.set_active_project_progress(pct);
+    ui.set_projects(ModelRc::new(VecModel::from(state.recent_projects.clone())));
+    ui.set_selected_main_track(state.selected_main_track);
+    ui.set_selected_ref_track(state.selected_ref_track);
     ui.set_cues(ModelRc::new(VecModel::from(rows)));
     let qc_items: Vec<QcIssueItemData> = qc
         .issues
@@ -555,6 +651,14 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
         )));
         ui.set_active_vu_percent(tel.vu_percent);
         ui.set_active_severity(sev);
+    } else {
+        ui.set_active_cue_id(0);
+        ui.set_active_text(SharedString::from(""));
+        ui.set_active_ref(SharedString::from(""));
+        ui.set_active_tc_range(SharedString::from("00:00:00,000 → 00:00:00,000"));
+        ui.set_active_cps_label(SharedString::from("CPS 0.0/17 · 0/42"));
+        ui.set_active_vu_percent(0.0);
+        ui.set_active_severity(0);
     }
 
     let span_ms = (14_000.0 / state.zoom.clamp(0.5, 8.0)) as i64;
@@ -626,7 +730,7 @@ type SharedWaveform = Arc<Mutex<Option<(WaveformMipmap, Vec<VadSegment>)>>>;
 /// Starts the Slint event loop shared across Windows, macOS, Linux, and Android.
 pub fn run_app() -> Result<(), slint::PlatformError> {
     let ui = AppWindow::new()?;
-    let state = Rc::new(RefCell::new(UiState::sample()));
+    let state = Rc::new(RefCell::new(UiState::empty()));
     let latest_release: Arc<Mutex<Option<ReleaseInfo>>> = Arc::new(Mutex::new(None));
     let shared_waveform: SharedWaveform = Arc::new(Mutex::new(None));
 
@@ -652,28 +756,6 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
     ui.set_ffmpeg_status(SharedString::from(ffmpeg_status_label()));
     ui.set_update_url(SharedString::from(state.borrow().settings.update_url.as_str()));
     ui.set_update_token(SharedString::from(state.borrow().settings.update_token.as_str()));
-
-    let projects = vec![
-        ProjectItemData {
-            name: "PlanetEarth.S03E02.fa.srt".into(),
-            video_name: "PlanetEarth.S03E02.1080p.mkv".into(),
-            format: "SRT".into(),
-            cue_count: 1428,
-            progress: 64,
-            dirty: true,
-            updated: "5m ago".into(),
-        },
-        ProjectItemData {
-            name: "TehranArchive.Ep04.ass".into(),
-            video_name: "TehranArchive.Ep04.mp4".into(),
-            format: "ASS".into(),
-            cue_count: 892,
-            progress: 92,
-            dirty: false,
-            updated: "2h ago".into(),
-        },
-    ];
-    ui.set_projects(ModelRc::new(VecModel::from(projects)));
     sync_to_window(&ui, &state.borrow());
 
     // Pull completed real FFmpeg waveform back onto UI thread periodically when ready
@@ -891,15 +973,22 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                         sync_to_window(&u, &s);
                     }
                     // Probe video metadata & embedded subtitle tracks
+                    s.selected_main_track = -1;
+                    s.selected_ref_track = -1;
+                    s.embedded_track_labels.clear();
                     if let Ok(info) = probe_video(&path) {
                         s.video_w = info.width;
                         s.video_h = info.height;
                         let tracks: Vec<SubTrackData> = info
                             .sub_tracks
                             .into_iter()
-                            .map(|t| SubTrackData {
-                                sub_index: t.sub_index as i32,
-                                label: format!("#{} · {} ({})", t.sub_index + 1, t.language, t.codec).into(),
+                            .map(|t| {
+                                let lbl = format!("#{} · {} ({})", t.sub_index + 1, t.language, t.codec);
+                                s.embedded_track_labels.push(lbl.clone());
+                                SubTrackData {
+                                    sub_index: t.sub_index as i32,
+                                    label: lbl.into(),
+                                }
                             })
                             .collect();
                         if let Some(u) = uw.upgrade() {
@@ -976,6 +1065,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                                 report.encoding.name()
                             );
                             s.trans_sub_path = path.to_string_lossy().to_string();
+                            s.record_recent_project(&name, report.format_id, n);
                             if let Some(u) = uw.upgrade() {
                                 u.set_browser_open(false);
                                 u.set_export_file_name(SharedString::from(name));
@@ -1002,7 +1092,62 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
     {
         let st = Rc::clone(&state);
         let uw = ui_weak.clone();
-        ui.on_use_embedded_track(move |sub_idx| {
+        ui.on_use_embedded_track_main(move |sub_idx| {
+            let mut s = st.borrow_mut();
+            let Some(vpath) = s.video_path.clone() else {
+                return;
+            };
+            match extract_embedded_subtitle(&vpath, sub_idx as usize)
+                .and_then(|bytes| import_subtitle_bytes(&bytes))
+            {
+                Ok(report) => {
+                    let n = report.subtitle.cues.len();
+                    let stem = vpath
+                        .file_stem()
+                        .and_then(|f| f.to_str())
+                        .unwrap_or("video");
+                    let name = format!("{stem}.track{}.srt", sub_idx + 1);
+                    s.ctrl.subtitle = report.subtitle;
+                    s.active_cue_id = s.ctrl.subtitle.cues.first().map(|c| c.id).unwrap_or(0);
+                    s.playhead_ms = s
+                        .ctrl
+                        .subtitle
+                        .cues
+                        .first()
+                        .map(|c| c.start.as_millis_rounded())
+                        .unwrap_or(0);
+                    s.center_ms = s.playhead_ms;
+                    s.file_name = name.clone();
+                    s.file_meta = format!("SRT · UTF-8 · {n} cues");
+                    s.trans_sub_path = s
+                        .embedded_track_labels
+                        .get(sub_idx as usize)
+                        .cloned()
+                        .unwrap_or_else(|| format!("Embedded track #{}", sub_idx + 1));
+                    s.selected_main_track = sub_idx;
+                    s.record_recent_project(&name, "SRT", n);
+                    spawn_video_frame_fetch(uw.clone(), vpath, s.playhead_ms, s.video_w, s.video_h);
+                    if let Some(u) = uw.upgrade() {
+                        u.set_export_file_name(SharedString::from(name));
+                        u.set_import_status(SharedString::from(format!(
+                            "Selected track #{} as Main ({n} cues)",
+                            sub_idx + 1
+                        )));
+                        sync_to_window(&u, &s);
+                    }
+                }
+                Err(e) => {
+                    if let Some(u) = uw.upgrade() {
+                        u.set_import_status(SharedString::from(e));
+                    }
+                }
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_use_embedded_track_ref(move |sub_idx| {
             let mut s = st.borrow_mut();
             let Some(vpath) = s.video_path.clone() else {
                 return;
@@ -1013,10 +1158,15 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 Ok(report) => {
                     let n = report.subtitle.cues.len();
                     s.ref_sub = Some(report.subtitle);
-                    s.ref_sub_path = format!("Embedded track #{}", sub_idx + 1);
+                    s.ref_sub_path = s
+                        .embedded_track_labels
+                        .get(sub_idx as usize)
+                        .cloned()
+                        .unwrap_or_else(|| format!("Embedded track #{}", sub_idx + 1));
+                    s.selected_ref_track = sub_idx;
                     if let Some(u) = uw.upgrade() {
                         u.set_import_status(SharedString::from(format!(
-                            "Extracted embedded track #{}: {n} cues as reference",
+                            "Selected track #{} as Reference ({n} cues)",
                             sub_idx + 1
                         )));
                         sync_to_window(&u, &s);
