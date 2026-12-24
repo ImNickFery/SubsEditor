@@ -842,52 +842,6 @@ export component EditorScreen inherits Rectangle {
                 }
                 if root.has-video-frame: Rectangle { height: 1px; background: Tokens.border-hairline; }
                 // Inline Subtitle Edit-style Waveform directly between Video and Cue List
-                // Playback transport strip in Timing tab (Play/Pause | -2s | Play Cue | Speed)
-                if root.has-video-frame: Rectangle {
-                    height: 38px;
-                    background: Tokens.bg-deep;
-                    HorizontalLayout {
-                        padding-left: 8px; padding-right: 10px; spacing: 6px;
-                        Rectangle {
-                            width: 46px; height: 28px; y: 5px; border-radius: Tokens.radius-xs; background: Tokens.bg-raised;
-                            HorizontalLayout {
-                                alignment: center; spacing: 3px;
-                                RewindIcon { y: (parent.height - self.height) / 2; icon-color: Tokens.text-secondary; }
-                                Text { text: "2s"; font-size: 10px; color: Tokens.text-secondary; vertical-alignment: center; }
-                            }
-                            TouchArea { clicked => { root.rewind-2s(); } }
-                        }
-                        Rectangle {
-                            width: 54px; height: 28px; y: 5px; border-radius: Tokens.radius-xs;
-                            background: root.is-playing ? Tokens.qc-ok : Tokens.text-primary;
-                            animate background { duration: 140ms; }
-                            if !root.is-playing: PlayIcon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.text-on-primary; }
-                            if root.is-playing: PauseIcon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.text-on-primary; }
-                            TouchArea { clicked => { root.toggle-play(); } }
-                        }
-                        Rectangle {
-                            height: 28px; y: 5px; border-radius: Tokens.radius-xs; background: Tokens.bg-raised;
-                            HorizontalLayout {
-                                padding-left: 8px; padding-right: 8px;
-                                Text { text: root.is-persian ? "پخش خط" : "Play Cue"; font-family: root.ui-font-family; font-size: 11px; color: Tokens.text-primary; vertical-alignment: center; }
-                            }
-                            TouchArea { clicked => { root.play-active-cue(); } }
-                        }
-                        Rectangle {
-                            width: 42px; height: 28px; y: 5px; border-radius: Tokens.radius-xs; background: Tokens.bg-raised;
-                            Text { text: root.playback-speed-label; font-size: 11px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
-                            TouchArea { clicked => { root.cycle-speed(); } }
-                        }
-                        Text {
-                            horizontal-stretch: 1;
-                            text: root.playhead-tc;
-                            font-size: 11px;
-                            color: root.is-playing ? Tokens.qc-ok : Tokens.text-muted;
-                            horizontal-alignment: right;
-                            vertical-alignment: center;
-                        }
-                    }
-                }
                 WaveformTimeline {
                     height: 82px;
                     compact: true;
