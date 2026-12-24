@@ -140,11 +140,7 @@ impl UiState {
             .iter()
             .filter(|c| !c.text.trim().is_empty())
             .count();
-        let progress = if cue_count == 0 {
-            0
-        } else {
-            ((non_empty * 100) / cue_count) as i32
-        };
+        let progress = (non_empty * 100).checked_div(cue_count).unwrap_or(0) as i32;
         self.recent_projects.retain(|p| p.name.as_str() != name);
         self.recent_projects.insert(
             0,
@@ -566,11 +562,7 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
         .iter()
         .filter(|c| !c.text.trim().is_empty())
         .count();
-    let pct = if total_cues == 0 {
-        0
-    } else {
-        ((non_empty * 100) / total_cues) as i32
-    };
+    let pct = (non_empty * 100).checked_div(total_cues).unwrap_or(0) as i32;
     ui.set_active_project_progress(pct);
     ui.set_projects(ModelRc::new(VecModel::from(state.recent_projects.clone())));
     ui.set_selected_main_track(state.selected_main_track);
