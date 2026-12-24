@@ -145,6 +145,8 @@ export component AppWindow inherits Window {
     in property <string> playback-speed-label: "1.0x";
     in property <string> playhead-tc: "00:00.0";
     in property <float> playhead-ratio: 0.45;
+    in property <float> waveform-scroll-ratio: 0.0;
+    in property <float> waveform-thumb-ratio: 0.12;
     in property <string> zoom-label: "1.0x";
     in property <bool> snap-cut: true;
     in property <bool> snap-vad: true;
@@ -233,6 +235,7 @@ export component AppWindow inherits Window {
     callback toggle-snap-cut();
     callback toggle-snap-vad();
     callback scrub-ratio(float);
+    callback scroll-timeline(float);
 
     Rectangle {
         width: 100%;
@@ -310,6 +313,8 @@ export component AppWindow inherits Window {
                 playback-speed-label: root.playback-speed-label;
                 playhead-tc: root.playhead-tc;
                 playhead-ratio: root.playhead-ratio;
+                waveform-scroll-ratio: root.waveform-scroll-ratio;
+                waveform-thumb-ratio: root.waveform-thumb-ratio;
                 zoom-label: root.zoom-label;
                 snap-cut: root.snap-cut;
                 snap-vad: root.snap-vad;
@@ -348,6 +353,7 @@ export component AppWindow inherits Window {
                 toggle-snap-cut => { root.toggle-snap-cut(); }
                 toggle-snap-vad => { root.toggle-snap-vad(); }
                 scrub-ratio(r) => { root.scrub-ratio(r); }
+                scroll-timeline(r) => { root.scroll-timeline(r); }
             }
 
             if root.import-open: ImportSheet {

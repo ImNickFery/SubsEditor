@@ -64,6 +64,7 @@ struct UiState {
     video_path: Option<PathBuf>,
     video_w: u32,
     video_h: u32,
+    video_duration_ms: i64,
     real_waveform: Option<WaveformMipmap>,
     real_vad: Vec<VadSegment>,
     ref_sub: Option<Subtitle>,
@@ -119,6 +120,7 @@ impl UiState {
             video_path: None,
             video_w: 1280,
             video_h: 720,
+            video_duration_ms: 0,
             real_waveform: None,
             real_vad: Vec::new(),
             ref_sub: None,
@@ -722,9 +724,21 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
     let span_ms = (14_000.0 / state.zoom.clamp(0.5, 8.0)) as i64;
     let start_ms = state.center_ms - (span_ms as f64 * 0.45) as i64;
     let ratio = ((state.playhead_ms - start_ms) as f32 / span_ms as f32).clamp(0.0, 1.0);
+    let last_cue_ms = state
+        .ctrl
+        .subtitle
+        .cues
+        .last()
+        .map(|c| c.end.as_millis_rounded())
+        .unwrap_or(0);
+    let total_dur_ms = state.video_duration_ms.max(last_cue_ms).max(span_ms).max(60_000);
+    let scroll_ratio = (state.center_ms as f32 / total_dur_ms as f32).clamp(0.0, 1.0);
+    let thumb_ratio = (span_ms as f32 / total_dur_ms as f32).clamp(0.05, 1.0);
     ui.set_is_playing(state.is_playing);
     ui.set_playback_speed_label(SharedString::from(format!("{:.2}x", state.playback_speed).replace(".00x", ".0x")));
     ui.set_playhead_ratio(ratio);
+    ui.set_waveform_scroll_ratio(scroll_ratio);
+    ui.set_waveform_thumb_ratio(thumb_ratio);
     ui.set_playhead_tc(SharedString::from(fmt_tc_short(state.playhead_ms)));
     ui.set_waveform_image(render_waveform_image(state, 960, 168));
 }
@@ -1588,6 +1602,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                     if let Ok(info) = probe_video(&path) {
                         s.video_w = info.width;
                         s.video_h = info.height;
+                        s.video_duration_ms = info.duration_ms;
                         let tracks: Vec<SubTrackData> = info
                             .sub_tracks
                             .into_iter()
@@ -2039,6 +2054,18 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             }
         });
     }
+    wire!(on_scroll_timeline, |s: &mut UiState, ratio: f32| {
+        let span_ms = (14_000.0 / s.zoom.clamp(0.5, 8.0)) as i64;
+        let last_cue_ms = s
+            .ctrl
+            .subtitle
+            .cues
+            .last()
+            .map(|c| c.end.as_millis_rounded())
+            .unwrap_or(0);
+        let total_dur_ms = s.video_duration_ms.max(last_cue_ms).max(span_ms).max(60_000);
+        s.center_ms = ((ratio.clamp(0.0, 1.0) as f64) * (total_dur_ms as f64)) as i64;
+    });
     wire!(on_jump_to_cue, |s: &mut UiState, id: i32| {
         s.active_cue_id = id as u64;
         if let Some(c) = s.ctrl.subtitle.cues.iter().find(|c| c.id == s.active_cue_id) {

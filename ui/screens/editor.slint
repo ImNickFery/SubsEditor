@@ -49,6 +49,8 @@ export component EditorScreen inherits Rectangle {
     in property <string> playback-speed-label: "1.0x";
     in property <string> playhead-tc: "00:00.0";
     in property <float> playhead-ratio: 0.45;
+    in property <float> waveform-scroll-ratio: 0.0;
+    in property <float> waveform-thumb-ratio: 0.12;
     in property <string> zoom-label: "1.0x";
     in property <bool> snap-cut: true;
     in property <bool> snap-vad: true;
@@ -88,6 +90,7 @@ export component EditorScreen inherits Rectangle {
     callback toggle-snap-cut();
     callback toggle-snap-vad();
     callback scrub-ratio(float);
+    callback scroll-timeline(float);
 
     background: Tokens.bg-base;
 
@@ -843,11 +846,13 @@ export component EditorScreen inherits Rectangle {
                 if root.has-video-frame: Rectangle { height: 1px; background: Tokens.border-hairline; }
                 // Inline Subtitle Edit-style Waveform directly between Video and Cue List
                 WaveformTimeline {
-                    height: 82px;
+                    height: 92px;
                     compact: true;
                     waveform-image: root.waveform-image;
                     playhead-tc: root.playhead-tc;
                     playhead-ratio: root.playhead-ratio;
+                    scroll-ratio: root.waveform-scroll-ratio;
+                    thumb-ratio: root.waveform-thumb-ratio;
                     zoom-label: root.zoom-label;
                     snap-cut: root.snap-cut;
                     snap-vad: root.snap-vad;
@@ -856,6 +861,7 @@ export component EditorScreen inherits Rectangle {
                     toggle-snap-cut => { root.toggle-snap-cut(); }
                     toggle-snap-vad => { root.toggle-snap-vad(); }
                     scrub-ratio(r) => { root.scrub-ratio(r); }
+                    scroll-timeline(r) => { root.scroll-timeline(r); }
                 }
                 Rectangle { height: 1px; background: Tokens.border-hairline; }
                 if root.cues.length == 0: Rectangle {
@@ -908,64 +914,112 @@ export component EditorScreen inherits Rectangle {
                         }
                     }
                 }
-                if root.cues.length > 0: Flickable {
+                if root.cues.length > 0: Rectangle {
                     vertical-stretch: 1;
-                    content-width: self.width;
-                    VerticalLayout {
-                        alignment: start;
-                        for c in root.cues: Rectangle {
-                            height: 66px;
-                            background: c.selected ? Tokens.bg-raised : Tokens.bg-base;
-                            animate background { duration: 150ms; easing: ease-out; }
-                            HorizontalLayout {
-                                Rectangle {
-                                    width: 3px;
-                                    background: c.severity >= 3 ? Tokens.qc-err :
-                                                c.severity == 2 ? Tokens.qc-warn :
-                                                c.selected ? Tokens.qc-ok : transparent;
-                                    animate background { duration: 150ms; }
+                    background: Tokens.bg-base;
+                    clip: true;
+
+                    browse-flick := Flickable {
+                        x: 0;
+                        y: 0;
+                        width: parent.width - 12px;
+                        height: parent.height;
+                        content-width: self.width;
+                        VerticalLayout {
+                            alignment: start;
+                            for c in root.cues: Rectangle {
+                                height: 66px;
+                                background: c.selected ? Tokens.bg-raised : Tokens.bg-base;
+                                animate background { duration: 150ms; easing: ease-out; }
+                                HorizontalLayout {
+                                    Rectangle {
+                                        width: 3px;
+                                        background: c.severity >= 3 ? Tokens.qc-err :
+                                                    c.severity == 2 ? Tokens.qc-warn :
+                                                    c.selected ? Tokens.qc-ok : transparent;
+                                        animate background { duration: 150ms; }
+                                    }
+                                    VerticalLayout {
+                                        padding-left: 10px;
+                                        padding-right: 6px;
+                                        alignment: center;
+                                        spacing: 3px;
+                                        horizontal-stretch: 1;
+                                        HorizontalLayout {
+                                            spacing: 8px;
+                                            Text { text: "#" + c.number; font-size: 11px; color: Tokens.text-muted; width: 32px; }
+                                            Text { text: c.start-tc + " → " + c.end-tc; font-size: 11px; color: Tokens.text-secondary; horizontal-stretch: 1; overflow: elide; }
+                                            Text { text: c.cps-text; font-size: 11px; color: c.severity >= 3 ? Tokens.qc-err-text : c.severity == 2 ? Tokens.qc-warn : Tokens.text-muted; }
+                                        }
+                                        Text {
+                                            text: c.text;
+                                            font-family: c.font-family;
+                                            font-size: 14px;
+                                            color: Tokens.text-primary;
+                                            overflow: elide;
+                                            horizontal-alignment: c.is-rtl ? right : left;
+                                        }
+                                    }
+                                    Rectangle {
+                                        width: 38px;
+                                        height: parent.height;
+                                        EditIcon {
+                                            x: (parent.width - self.width) / 2;
+                                            y: (parent.height - self.height) / 2;
+                                            icon-color: c.selected ? Tokens.text-primary : Tokens.text-muted;
+                                        }
+                                        TouchArea { clicked => { root.edit-cue(c.id); } }
+                                    }
                                 }
-                                VerticalLayout {
-                                    padding-left: 10px;
-                                    padding-right: 6px;
-                                    alignment: center;
-                                    spacing: 3px;
-                                    horizontal-stretch: 1;
-                                    HorizontalLayout {
-                                        spacing: 8px;
-                                        Text { text: "#" + c.number; font-size: 11px; color: Tokens.text-muted; width: 32px; }
-                                        Text { text: c.start-tc + " → " + c.end-tc; font-size: 11px; color: Tokens.text-secondary; horizontal-stretch: 1; overflow: elide; }
-                                        Text { text: c.cps-text; font-size: 11px; color: c.severity >= 3 ? Tokens.qc-err-text : c.severity == 2 ? Tokens.qc-warn : Tokens.text-muted; }
+                                Rectangle { y: parent.height - 1px; height: 1px; background: Tokens.border-hairline; }
+                                TouchArea {
+                                    width: parent.width - 40px;
+                                    clicked => {
+                                        if (c.selected) {
+                                            root.edit-cue(c.id);
+                                        } else {
+                                            root.select-cue(c.id);
+                                        }
                                     }
-                                    Text {
-                                        text: c.text;
-                                        font-family: c.font-family;
-                                        font-size: 14px;
-                                        color: Tokens.text-primary;
-                                        overflow: elide;
-                                        horizontal-alignment: c.is-rtl ? right : left;
-                                    }
-                                }
-                                Rectangle {
-                                    width: 40px;
-                                    height: parent.height;
-                                    EditIcon {
-                                        x: (parent.width - self.width) / 2;
-                                        y: (parent.height - self.height) / 2;
-                                        icon-color: c.selected ? Tokens.text-primary : Tokens.text-muted;
-                                    }
-                                    TouchArea { clicked => { root.edit-cue(c.id); } }
                                 }
                             }
-                            Rectangle { y: parent.height - 1px; height: 1px; background: Tokens.border-hairline; }
-                            TouchArea {
-                                width: parent.width - 42px;
-                                clicked => {
-                                    if (c.selected) {
-                                        root.edit-cue(c.id);
-                                    } else {
-                                        root.select-cue(c.id);
-                                    }
+                        }
+                    }
+
+                    // Slim interactive vertical scrollbar right next to the subtitle list
+                    Rectangle {
+                        x: parent.width - 12px;
+                        y: 0;
+                        width: 12px;
+                        height: parent.height;
+                        background: Tokens.bg-deep;
+
+                        property <length> max-scroll: Math.max(1px, browse-flick.viewport-height - browse-flick.height);
+                        property <length> thumb-h: Math.max(28px, (parent.height - 8px) * Math.min(1.0, browse-flick.height / Math.max(1px, browse-flick.viewport-height)));
+                        property <length> track-h: Math.max(1px, parent.height - 8px - thumb-h);
+
+                        Rectangle {
+                            x: 0; y: 0; width: 1px; height: parent.height;
+                            background: Tokens.border-hairline;
+                        }
+
+                        Rectangle {
+                            x: 3px;
+                            y: 4px + Math.clamp(-browse-flick.viewport-y / parent.max-scroll, 0.0, 1.0) * parent.track-h;
+                            width: 6px;
+                            height: parent.thumb-h;
+                            border-radius: 3px;
+                            background: list-sb-ta.pressed ? #34d399 : #52525b;
+                            animate background { duration: 120ms; }
+                        }
+
+                        list-sb-ta := TouchArea {
+                            clicked => {
+                                browse-flick.viewport-y = -Math.clamp((self.mouse-y - parent.thumb-h / 2) / parent.track-h, 0.0, 1.0) * parent.max-scroll;
+                            }
+                            moved => {
+                                if (self.pressed) {
+                                    browse-flick.viewport-y = -Math.clamp((self.mouse-y - parent.thumb-h / 2) / parent.track-h, 0.0, 1.0) * parent.max-scroll;
                                 }
                             }
                         }
@@ -1187,6 +1241,8 @@ export component EditorScreen inherits Rectangle {
                     waveform-image: root.waveform-image;
                     playhead-tc: root.playhead-tc;
                     playhead-ratio: root.playhead-ratio;
+                    scroll-ratio: root.waveform-scroll-ratio;
+                    thumb-ratio: root.waveform-thumb-ratio;
                     zoom-label: root.zoom-label;
                     snap-cut: root.snap-cut;
                     snap-vad: root.snap-vad;
@@ -1195,6 +1251,7 @@ export component EditorScreen inherits Rectangle {
                     toggle-snap-cut => { root.toggle-snap-cut(); }
                     toggle-snap-vad => { root.toggle-snap-vad(); }
                     scrub-ratio(r) => { root.scrub-ratio(r); }
+                    scroll-timeline(r) => { root.scroll-timeline(r); }
                 }
                 // Active Cue Start / End Time Adjuster (direct millisecond precision + Playhead snap)
                 Rectangle {

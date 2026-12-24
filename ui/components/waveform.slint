@@ -10,6 +10,8 @@ export component WaveformTimeline inherits Rectangle {
     in property <bool> snap-cut: true;
     in property <bool> snap-vad: true;
     in property <bool> compact: false;
+    in property <float> scroll-ratio: 0.0; // 0..1 across total timeline duration
+    in property <float> thumb-ratio: 0.12; // visible fraction of total duration
 
     callback zoom-in();
     callback zoom-out();
@@ -17,6 +19,7 @@ export component WaveformTimeline inherits Rectangle {
     callback toggle-snap-cut();
     callback toggle-snap-vad();
     callback scrub-ratio(float);
+    callback scroll-timeline(float);
 
     background: #0b0e12;
     border-width: root.compact ? 0px : 1px;
@@ -163,6 +166,42 @@ export component WaveformTimeline inherits Rectangle {
                 moved => {
                     if (self.pressed) {
                         root.scrub-ratio(self.mouse-x / parent.width);
+                    }
+                }
+            }
+        }
+
+        // Compact interactive horizontal scrollbar directly under the waveform
+        Rectangle {
+            height: root.compact ? 12px : 14px;
+            background: #080a0d;
+
+            Rectangle {
+                y: 0;
+                height: 1px;
+                width: parent.width;
+                background: Tokens.border-hairline;
+            }
+
+            Rectangle {
+                property <length> track-w: Math.max(1px, parent.width - 8px);
+                property <length> thumb-w: Math.max(28px, track-w * Math.clamp(root.thumb-ratio, 0.05, 1.0));
+                x: 4px + (track-w - thumb-w) * Math.clamp(root.scroll-ratio, 0.0, 1.0);
+                y: (parent.height - self.height) / 2;
+                width: thumb-w;
+                height: root.compact ? 5px : 6px;
+                border-radius: 3px;
+                background: wf-sb-ta.pressed ? #34d399 : #52525b;
+                animate background { duration: 120ms; }
+            }
+
+            wf-sb-ta := TouchArea {
+                clicked => {
+                    root.scroll-timeline(Math.clamp(self.mouse-x / Math.max(1px, parent.width), 0.0, 1.0));
+                }
+                moved => {
+                    if (self.pressed) {
+                        root.scroll-timeline(Math.clamp(self.mouse-x / Math.max(1px, parent.width), 0.0, 1.0));
                     }
                 }
             }
