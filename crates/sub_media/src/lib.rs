@@ -21,6 +21,121 @@ pub struct WaveformBin {
     pub rms: u8,
 }
 
+/// Streaming incremental builder for [`WaveformMipmap`] requiring O(1) audio RAM even for 4-hour movies.
+pub struct WaveformStreamBuilder {
+    sr: u64,
+    bin_ms: u64,
+    samples_per_bin: usize,
+    total_samples: u64,
+    cur_count: usize,
+    cur_max_abs: i32,
+    cur_sum_sq: f64,
+    pending_byte: Option<u8>,
+    level0: Vec<WaveformBin>,
+}
+
+impl WaveformStreamBuilder {
+    /// Creates a new incremental builder for mono `s16le` PCM at `sample_rate_hz`.
+    pub fn new(sample_rate_hz: u32, base_bin_ms: u32) -> Self {
+        let sr = sample_rate_hz.max(1) as u64;
+        let bin_ms = base_bin_ms.max(1) as u64;
+        let samples_per_bin = ((sr * bin_ms) / 1000).max(1) as usize;
+        Self {
+            sr,
+            bin_ms,
+            samples_per_bin,
+            total_samples: 0,
+            cur_count: 0,
+            cur_max_abs: 0,
+            cur_sum_sq: 0.0,
+            pending_byte: None,
+            level0: Vec::new(),
+        }
+    }
+
+    #[inline]
+    fn push_sample(&mut self, s: i16) {
+        let v = (s as i32).abs();
+        if v > self.cur_max_abs {
+            self.cur_max_abs = v;
+        }
+        let norm = (s as f64) / 32768.0;
+        self.cur_sum_sq += norm * norm;
+        self.cur_count += 1;
+        self.total_samples += 1;
+        if self.cur_count >= self.samples_per_bin {
+            self.flush_bin();
+        }
+    }
+
+    fn flush_bin(&mut self) {
+        if self.cur_count == 0 {
+            return;
+        }
+        let peak = ((self.cur_max_abs as f64 / 32768.0).clamp(0.0, 1.0) * 255.0).round() as u8;
+        let rms_norm = (self.cur_sum_sq / (self.cur_count as f64))
+            .sqrt()
+            .clamp(0.0, 1.0);
+        let rms = (rms_norm * 255.0).round() as u8;
+        self.level0.push(WaveformBin { peak, rms });
+        self.cur_count = 0;
+        self.cur_max_abs = 0;
+        self.cur_sum_sq = 0.0;
+    }
+
+    /// Feeds an arbitrary chunk of raw little-endian signed 16-bit PCM bytes.
+    pub fn push_s16le_bytes(&mut self, bytes: &[u8]) {
+        let mut slice = bytes;
+        if let Some(lo) = self.pending_byte.take() {
+            if let Some((&hi, rest)) = slice.split_first() {
+                self.push_sample(i16::from_le_bytes([lo, hi]));
+                slice = rest;
+            } else {
+                self.pending_byte = Some(lo);
+                return;
+            }
+        }
+        let (chunks, rem) = slice.as_chunks::<2>();
+        for &pair in chunks {
+            self.push_sample(i16::from_le_bytes(pair));
+        }
+        if let Some(&b) = rem.first() {
+            self.pending_byte = Some(b);
+        }
+    }
+
+    /// Returns total audio samples ingested so far.
+    pub fn total_samples(&self) -> u64 {
+        self.total_samples
+    }
+
+    /// Finalizes the 5-level [`WaveformMipmap`] pyramid.
+    pub fn finish(mut self) -> WaveformMipmap {
+        self.flush_bin();
+        let duration_us = ((self.total_samples as u128 * 1_000_000u128) / self.sr as u128) as u64;
+        let mut levels = vec![self.level0];
+        for _ in 1..5 {
+            let prev = levels.last().unwrap();
+            if prev.len() <= 1 {
+                break;
+            }
+            let mut next = Vec::with_capacity(prev.len().div_ceil(2));
+            for pair in prev.chunks(2) {
+                let peak = pair.iter().map(|b| b.peak).max().unwrap_or(0);
+                let rms =
+                    (pair.iter().map(|b| b.rms as u16).sum::<u16>() / (pair.len() as u16)) as u8;
+                next.push(WaveformBin { peak, rms });
+            }
+            levels.push(next);
+        }
+        WaveformMipmap {
+            base_bin_us: self.bin_ms * 1000,
+            duration_us,
+            levels,
+        }
+    }
+}
+
 /// Multi-resolution waveform pyramid (`5` mipmap levels, doubling bucket size per level).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WaveformMipmap {
@@ -297,6 +412,23 @@ mod tests {
         assert!(bin_us >= decoded.base_bin_us);
         assert!(!slice.is_empty());
         assert!(slice.iter().all(|b| b.peak >= b.rms));
+    }
+
+    #[test]
+    fn streaming_builder_matches_batch_mipmap() {
+        let mut samples = vec![0i16; 16_047];
+        for (i, s) in samples.iter_mut().enumerate() {
+            *s = if i % 7 < 3 { 12_345 } else { -8_192 };
+        }
+        let batch = WaveformMipmap::from_pcm_i16(&samples, 4_000, 20);
+        let raw_bytes: Vec<u8> = samples.iter().flat_map(|s| s.to_le_bytes()).collect();
+        let mut builder = WaveformStreamBuilder::new(4_000, 20);
+        // Feed odd-sized chunks to test cross-chunk byte boundary handling
+        for chunk in raw_bytes.chunks(137) {
+            builder.push_s16le_bytes(chunk);
+        }
+        let streamed = builder.finish();
+        assert_eq!(streamed, batch);
     }
 
     #[test]

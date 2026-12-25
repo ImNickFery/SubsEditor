@@ -181,25 +181,23 @@ export component WaveformTimeline inherits Rectangle {
                 image-fit: fill;
             }
 
-            // Crisp coral-red Subtitle Edit playhead needle
-            Rectangle {
-                x: parent.width * Math.clamp(root.playhead-ratio, 0, 1);
+            // Crisp coral-red Subtitle Edit playhead needle (hidden when scrolled off-screen; zero drag lag)
+            if root.playhead-ratio >= 0.0 && root.playhead-ratio <= 1.0: Rectangle {
+                x: parent.width * root.playhead-ratio;
                 y: 0;
                 width: 2px;
                 height: parent.height;
                 background: #f43f5e;
-                animate x { duration: 65ms; easing: ease-out; }
             }
 
-            // Playhead cap pill on the native ruler bar
-            Rectangle {
+            // Playhead cap pill on the native ruler bar (visible only when playhead is inside viewport)
+            if root.playhead-ratio >= 0.0 && root.playhead-ratio <= 1.0: Rectangle {
                 x: Math.clamp(parent.width * root.playhead-ratio - 28px, 4px, parent.width - 60px);
                 y: 2px;
                 width: 56px;
                 height: 16px;
                 border-radius: 3px;
                 background: #f43f5e;
-                animate x { duration: 65ms; easing: ease-out; }
                 Text {
                     text: root.playhead-tc;
                     color: #ffffff;

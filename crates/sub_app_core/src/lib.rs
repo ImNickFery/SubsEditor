@@ -172,7 +172,7 @@ pub fn compute_asymmetric_lanes(
     qc: &QcReport,
 ) -> Vec<TimelineBlockLayout> {
     let mut sev_by_num: BTreeMap<usize, QcSeverity> = BTreeMap::new();
-    for issue in &qc.issues {
+    for issue in qc.issues.iter().filter(|i| i.code != "qc.empty_cue") {
         sev_by_num
             .entry(issue.cue_number)
             .and_modify(|s| {
@@ -223,6 +223,78 @@ pub fn compute_asymmetric_lanes(
             }
         })
         .collect()
+}
+
+/// Resolved live subtitle overlay for the video player at a given `playhead_ms`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct VideoOverlayState {
+    /// Clean rendered text (tags stripped, `\N` normalized, simultaneous cues joined).
+    pub text: String,
+    /// `true` when any active cue carries `<i>` or `{\i1}` styling.
+    pub italic: bool,
+    /// Vertical screen placement: `0` = bottom (default `\an1..3`), `1` = middle (`\an4..6`), `2` = top (`\an7..9`).
+    pub align_v: i32,
+    /// Number of non-empty cues simultaneously active at `playhead_ms`.
+    pub active_count: usize,
+}
+
+fn parse_ass_align_v(raw: &str) -> Option<i32> {
+    let bytes = raw.as_bytes();
+    let mut i = 0;
+    while i + 3 < bytes.len() {
+        if bytes[i] == b'\\' && bytes[i + 1] == b'a' && bytes[i + 2] == b'n' {
+            match bytes[i + 3] {
+                b'7' | b'8' | b'9' => return Some(2), // Top
+                b'4' | b'5' | b'6' => return Some(1), // Middle
+                b'1' | b'2' | b'3' => return Some(0), // Bottom
+                _ => {}
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+fn cue_has_italic_tag(raw: &str) -> bool {
+    let lower = raw.to_ascii_lowercase();
+    lower.contains("<i>") || lower.contains("\\i1")
+}
+
+/// Computes the exact tag-clean, multi-cue live video overlay active at `playhead_ms`.
+pub fn compute_video_overlay_at(sub: &Subtitle, playhead_ms: i64) -> VideoOverlayState {
+    let mut lines: Vec<String> = Vec::new();
+    let mut italic = false;
+    let mut align_v = 0i32;
+
+    for cue in &sub.cues {
+        let cs = cue.start.as_millis_rounded();
+        let ce = cue.end.as_millis_rounded();
+        if playhead_ms < cs || playhead_ms > ce {
+            continue;
+        }
+        let normalized = cue.text.replace("\\N", "\n").replace("\\n", "\n");
+        let clean = strip_tags(&normalized).trim().to_string();
+        if clean.is_empty() {
+            continue;
+        }
+        if lines.is_empty()
+            && let Some(av) = parse_ass_align_v(&cue.text)
+        {
+            align_v = av;
+        }
+        if cue_has_italic_tag(&cue.text) {
+            italic = true;
+        }
+        lines.push(clean);
+    }
+
+    let active_count = lines.len();
+    VideoOverlayState {
+        text: lines.join("\n"),
+        italic,
+        align_v,
+        active_count,
+    }
 }
 
 /// Live telemetry readout for the active cue editor and hardware-style CPS VU meter.
@@ -826,6 +898,35 @@ mod tests {
             .expect("linear sync fit");
         assert!((fit.scale - 1.0).abs() < 1e-6);
         assert_eq!(ctrl.subtitle.cues[0].start.as_millis_rounded(), 2850);
+    }
+
+    #[test]
+    fn video_overlay_strips_tags_handles_overlap_and_gaps() {
+        let mut sub = Subtitle::new();
+        sub.push_cue(
+            Timestamp::from_millis(1000),
+            Timestamp::from_millis(3000),
+            "{\\an8}<i>فصل ۲</i>\\Nقسمت ۸",
+        );
+        sub.push_cue(
+            Timestamp::from_millis(2500),
+            Timestamp::from_millis(4500),
+            "NO TAIL TO TELL",
+        );
+        // Before any cue -> empty
+        assert_eq!(compute_video_overlay_at(&sub, 500).active_count, 0);
+        // Single top-aligned italic cue
+        let o1 = compute_video_overlay_at(&sub, 1500);
+        assert_eq!(o1.active_count, 1);
+        assert_eq!(o1.align_v, 2);
+        assert!(o1.italic);
+        assert_eq!(o1.text, "فصل ۲\nقسمت ۸");
+        // Overlap region -> both active cues cleanly joined
+        let o2 = compute_video_overlay_at(&sub, 2700);
+        assert_eq!(o2.active_count, 2);
+        assert_eq!(o2.text, "فصل ۲\nقسمت ۸\nNO TAIL TO TELL");
+        // After all cues -> empty gap
+        assert!(compute_video_overlay_at(&sub, 5000).text.is_empty());
     }
 
     #[test]

@@ -8,10 +8,10 @@
     بدون Kotlin · بدون Java · بدون Gradle · ساخته‌شده با Rust <code>1.100.1</code>، Slint <code>1.19</code> و FFmpeg <code>9.1</code> داخلی
   </p>
   <p>
-    <a href="README.md">🌐 English</a> &nbsp;·&nbsp; <strong>فارسی</strong> &nbsp;·&nbsp; <a href="https://github.com/ImNickFery/subs-editor-app/releases/latest">⬇️ دانلود آخرین نسخه (v0.2.6)</a>
+    <a href="README.md">🌐 English</a> &nbsp;·&nbsp; <strong>فارسی</strong> &nbsp;·&nbsp; <a href="https://github.com/ImNickFery/subs-editor-app/releases/latest">⬇️ دانلود آخرین نسخه (v0.2.7)</a>
   </p>
   <p>
-    <a href="https://github.com/ImNickFery/subs-editor-app/releases/latest"><img src="https://img.shields.io/badge/Version-v0.2.6-10b981?style=flat&labelColor=1e293b" alt="نسخه v0.2.6" /></a>
+    <a href="https://github.com/ImNickFery/subs-editor-app/releases/latest"><img src="https://img.shields.io/badge/Version-v0.2.7-10b981?style=flat&labelColor=1e293b" alt="نسخه v0.2.7" /></a>
     <img src="https://img.shields.io/badge/Rust-1.100.1-f97316?style=flat&labelColor=1e293b&logo=rust&logoColor=white" alt="Rust 1.100.1" />
     <img src="https://img.shields.io/badge/UI-Slint%201.19-3b82f6?style=flat&labelColor=1e293b" alt="Slint 1.19" />
     <img src="https://img.shields.io/badge/FFmpeg-9.1-22c55e?style=flat&labelColor=1e293b&logo=ffmpeg&logoColor=white" alt="FFmpeg 9.1" />

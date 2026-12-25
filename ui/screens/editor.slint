@@ -39,6 +39,15 @@ export component EditorScreen inherits Rectangle {
     in property <int> active-cue-id: 0;
     in-out property <string> active-text: "";
     in property <string> active-ref: "";
+    // Decoupled live video overlay state (tag-stripped, multi-cue aware, never wipes active-text in gaps)
+    in property <string> overlay-text: "";
+    in property <string> overlay-font-family: "Vazirmatn";
+    in property <bool> overlay-italic: false;
+    in property <int> overlay-align-v: 0; // 0=bottom, 1=middle, 2=top
+    in property <int> overlay-overlap-count: 0;
+    // Browse list auto-scroll trigger
+    in property <int> browse-scroll-row: -1;
+    in property <int> browse-scroll-seq: 0;
     in property <string> active-start-tc: "00:00:00,000";
     in property <string> active-end-tc: "00:00:00,000";
     in property <string> active-duration-label: "0.00s";
@@ -500,24 +509,50 @@ export component EditorScreen inherits Rectangle {
                                     }
 
                                     VerticalLayout {
-                                        alignment: end;
+                                        alignment: root.overlay-align-v == 2 ? start : (root.overlay-align-v == 1 ? center : end);
                                         padding: 12px;
-                                        if root.active-text != "": Rectangle {
-                                            border-radius: Tokens.radius-xs;
-                                            background: #000000b8;
-                                            VerticalLayout {
-                                                padding-left: 10px;
-                                                padding-right: 10px;
-                                                padding-top: 6px;
-                                                padding-bottom: 6px;
-                                                Text {
-                                                    text: root.active-text;
-                                                    font-family: root.active-font-family;
-                                                    color: #f5f5f5;
-                                                    font-size: 14px;
-                                                    wrap: word-wrap;
-                                                    horizontal-alignment: center;
+                                        if root.overlay-text != "": HorizontalLayout {
+                                            alignment: center;
+                                            Rectangle {
+                                                max-width: parent.width;
+                                                border-radius: Tokens.radius-xs;
+                                                background: #000000c8;
+                                                VerticalLayout {
+                                                    padding-left: 12px;
+                                                    padding-right: 12px;
+                                                    padding-top: 5px;
+                                                    padding-bottom: 5px;
+                                                    Text {
+                                                        text: root.overlay-text;
+                                                        font-family: root.overlay-font-family;
+                                                        font-italic: root.overlay-italic;
+                                                        color: #f5f5f5;
+                                                        font-size: 14px;
+                                                        wrap: word-wrap;
+                                                        horizontal-alignment: center;
+                                                    }
                                                 }
+                                            }
+                                        }
+                                    }
+
+                                    if root.overlay-overlap-count >= 2: Rectangle {
+                                        x: 8px;
+                                        y: 8px;
+                                        height: 20px;
+                                        border-radius: Tokens.radius-xs;
+                                        background: #141415cc;
+                                        border-width: 1px;
+                                        border-color: Tokens.qc-warn;
+                                        HorizontalLayout {
+                                            padding-left: 6px; padding-right: 6px; spacing: 4px;
+                                            Rectangle { width: 5px; height: 5px; y: 7px; border-radius: 3px; background: Tokens.qc-warn; }
+                                            Text {
+                                                text: root.overlay-overlap-count + (root.is-persian ? " خط هم‌زمان" : " active");
+                                                font-family: root.ui-font-family;
+                                                font-size: 9.5px;
+                                                color: Tokens.qc-warn;
+                                                vertical-alignment: center;
                                             }
                                         }
                                     }
@@ -805,24 +840,49 @@ export component EditorScreen inherits Rectangle {
                         image-fit: contain;
                     }
                     VerticalLayout {
-                        alignment: end;
+                        alignment: root.overlay-align-v == 2 ? start : (root.overlay-align-v == 1 ? center : end);
                         padding: 10px;
-                        if root.active-text != "" && !root.video-collapsed: Rectangle {
-                            border-radius: Tokens.radius-xs;
-                            background: #000000bf;
-                            VerticalLayout {
-                                padding-left: 10px;
-                                padding-right: 10px;
-                                padding-top: 5px;
-                                padding-bottom: 5px;
-                                Text {
-                                    text: root.active-text;
-                                    font-family: root.active-font-family;
-                                    color: #f5f5f5;
-                                    font-size: 13px;
-                                    wrap: word-wrap;
-                                    horizontal-alignment: center;
+                        if root.overlay-text != "" && !root.video-collapsed: HorizontalLayout {
+                            alignment: center;
+                            Rectangle {
+                                max-width: parent.width;
+                                border-radius: Tokens.radius-xs;
+                                background: #000000c8;
+                                VerticalLayout {
+                                    padding-left: 11px;
+                                    padding-right: 11px;
+                                    padding-top: 4px;
+                                    padding-bottom: 4px;
+                                    Text {
+                                        text: root.overlay-text;
+                                        font-family: root.overlay-font-family;
+                                        font-italic: root.overlay-italic;
+                                        color: #f5f5f5;
+                                        font-size: 13px;
+                                        wrap: word-wrap;
+                                        horizontal-alignment: center;
+                                    }
                                 }
+                            }
+                        }
+                    }
+                    if root.overlay-overlap-count >= 2 && !root.video-collapsed: Rectangle {
+                        x: 8px;
+                        y: 8px;
+                        height: 20px;
+                        border-radius: Tokens.radius-xs;
+                        background: #141415cc;
+                        border-width: 1px;
+                        border-color: Tokens.qc-warn;
+                        HorizontalLayout {
+                            padding-left: 6px; padding-right: 6px; spacing: 4px;
+                            Rectangle { width: 5px; height: 5px; y: 7px; border-radius: 3px; background: Tokens.qc-warn; }
+                            Text {
+                                text: root.overlay-overlap-count + (root.is-persian ? " خط هم‌زمان" : " active");
+                                font-family: root.ui-font-family;
+                                font-size: 9.5px;
+                                color: Tokens.qc-warn;
+                                vertical-alignment: center;
                             }
                         }
                     }
@@ -1148,6 +1208,16 @@ export component EditorScreen inherits Rectangle {
                         width: parent.width - 12px;
                         height: parent.height;
                         content-width: self.width;
+                        property <int> sync-seq: root.browse-scroll-seq;
+                        changed sync-seq => {
+                            if (root.browse-scroll-row >= 0) {
+                                self.content-y = -Math.clamp(
+                                    root.browse-scroll-row * (root.active-ref != "" ? 82px : 64px) - self.height / 3,
+                                    0px,
+                                    Math.max(0px, self.content-height - self.height)
+                                );
+                            }
+                        }
                         VerticalLayout {
                             alignment: start;
                             for c in root.cues: Rectangle {
@@ -1725,24 +1795,49 @@ export component EditorScreen inherits Rectangle {
                         image-fit: contain;
                     }
                     VerticalLayout {
-                        alignment: end;
-                        padding: 12px;
-                        if root.active-text != "" && !root.video-collapsed: Rectangle {
-                            border-radius: Tokens.radius-xs;
-                            background: #000000b8;
-                            VerticalLayout {
-                                padding-left: 10px;
-                                padding-right: 10px;
-                                padding-top: 6px;
-                                padding-bottom: 6px;
-                                Text {
-                                    text: root.active-text;
-                                    font-family: root.active-font-family;
-                                    color: #f5f5f5;
-                                    font-size: 14px;
-                                    wrap: word-wrap;
-                                    horizontal-alignment: center;
+                        alignment: root.overlay-align-v == 2 ? start : (root.overlay-align-v == 1 ? center : end);
+                        padding: 10px;
+                        if root.overlay-text != "" && !root.video-collapsed: HorizontalLayout {
+                            alignment: center;
+                            Rectangle {
+                                max-width: parent.width;
+                                border-radius: Tokens.radius-xs;
+                                background: #000000c8;
+                                VerticalLayout {
+                                    padding-left: 11px;
+                                    padding-right: 11px;
+                                    padding-top: 5px;
+                                    padding-bottom: 5px;
+                                    Text {
+                                        text: root.overlay-text;
+                                        font-family: root.overlay-font-family;
+                                        font-italic: root.overlay-italic;
+                                        color: #f5f5f5;
+                                        font-size: 14px;
+                                        wrap: word-wrap;
+                                        horizontal-alignment: center;
+                                    }
                                 }
+                            }
+                        }
+                    }
+                    if root.overlay-overlap-count >= 2 && !root.video-collapsed: Rectangle {
+                        x: 8px;
+                        y: 8px;
+                        height: 20px;
+                        border-radius: Tokens.radius-xs;
+                        background: #141415cc;
+                        border-width: 1px;
+                        border-color: Tokens.qc-warn;
+                        HorizontalLayout {
+                            padding-left: 6px; padding-right: 6px; spacing: 4px;
+                            Rectangle { width: 5px; height: 5px; y: 7px; border-radius: 3px; background: Tokens.qc-warn; }
+                            Text {
+                                text: root.overlay-overlap-count + (root.is-persian ? " خط هم‌زمان" : " active");
+                                font-family: root.ui-font-family;
+                                font-size: 9.5px;
+                                color: Tokens.qc-warn;
+                                vertical-alignment: center;
                             }
                         }
                     }

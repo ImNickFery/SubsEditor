@@ -14,7 +14,7 @@ use file_io::{
     import_subtitle_bytes, import_subtitle_file, list_directory, quick_folders,
 };
 use media_engine::{
-    VideoProbe, extract_audio_waveform, extract_embedded_subtitle, extract_frame_rgba_raw,
+    FrameFetcher, VideoProbe, extract_embedded_subtitle, extract_or_load_audio_waveform,
     ffmpeg_status_label, probe_video, raw_frame_to_image,
 };
 use playback_engine::PlaybackEngine;
@@ -24,11 +24,10 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::sync::{Arc, Mutex, OnceLock};
 use sub_app_core::{
     AppController, AppSettings, LATIN_FONTS, MAX_RECENT_PROJECTS, PERSIAN_FONTS, RecentProject,
-    ReleaseInfo, SearchQuery, TextDirection, compute_asymmetric_lanes, compute_cue_telemetry,
+    ReleaseInfo, SearchQuery, TextDirection, compute_cue_telemetry, compute_video_overlay_at,
     stable_autosave_filename, upsert_recent_project,
 };
 use sub_media::{VadSegment, WaveformMipmap};
@@ -40,6 +39,7 @@ use updater_client::{
     UpdateCheckOutcome, app_temp_dir, autosave_dir, check_for_update_blocking, current_version,
     download_asset_blocking, ensure_android_storage_access, install_downloaded_package,
     load_recent_projects, load_settings, now_epoch_secs, save_recent_projects, save_settings,
+    waveform_cache_dir,
 };
 use video_tools::{
     OutputContainer, SoftsubSource, SoftsubTrackSpec, VideoJobCancelHandle, VideoJobOutcome,
@@ -127,10 +127,12 @@ struct UiState {
     // Continuous playback state
     is_playing: bool,
     play_origin_ms: i64,
-    play_started_at: Option<Instant>,
     play_stop_at_ms: Option<i64>,
     playback_speed: f32,
     waveform_drag: WaveformDragMode,
+    waveform_drag_dirty: bool,
+    cached_sev_map: RefCell<BTreeMap<usize, QcSeverity>>,
+    browse_scroll_seq: i32,
     // Video Tools (FFmpeg Remux, Multi-Softsub & Combined) state
     vt_mode: i32,
     vt_video_path: Option<PathBuf>,
@@ -200,10 +202,12 @@ impl UiState {
             recent_projects: load_recent_projects(),
             is_playing: false,
             play_origin_ms: 0,
-            play_started_at: None,
             play_stop_at_ms: None,
             playback_speed: 1.0,
             waveform_drag: WaveformDragMode::None,
+            waveform_drag_dirty: false,
+            cached_sev_map: RefCell::new(BTreeMap::new()),
+            browse_scroll_seq: 0,
             vt_mode: 0,
             vt_video_path: None,
             vt_video_probe: None,
@@ -602,12 +606,17 @@ fn compute_ruler_ticks(state: &UiState) -> Vec<RulerTickData> {
     out
 }
 
-/// Subtitle Edit-inspired pure Rust waveform renderer (pure bars/blocks — time ruler is native vector Text):
+/// Subtitle Edit-inspired pure Rust viewport-culled waveform renderer:
 /// - Studio-dark canvas with 1s/5s vertical grid lines
-/// - Auto-gained, pixel-dense emerald-green Peak + RMS audio envelope (classic Subtitle Edit feel)
-/// - Clean translucent overlaid subtitle cue blocks (no harsh top/bottom lines) + side boundary edges
+/// - Auto-gained emerald-green Peak + RMS audio envelope (supports full 4-hour movies via streaming SWFM)
+/// - Translucent Subtitle Edit slate-blue inactive blocks + luminous amber active block (uses cached QC severity)
 /// - Golden shot-change markers + bottom Speech VAD strip
-fn render_waveform_image(state: &UiState, width: u32, height: u32) -> Image {
+fn render_waveform_image(
+    state: &UiState,
+    sev_map: &BTreeMap<usize, QcSeverity>,
+    width: u32,
+    height: u32,
+) -> Image {
     let mut buf = SharedPixelBuffer::<Rgba8Pixel>::new(width, height);
     let pixels = buf.make_mut_slice();
     let set_px = |px: &mut [Rgba8Pixel], x: i32, y: i32, r: u8, g: u8, b: u8| {
@@ -723,19 +732,48 @@ fn render_waveform_image(state: &UiState, width: u32, height: u32) -> Image {
         }
     }
 
-    // 3. Translucent Subtitle Edit cue blocks overlaid directly ON the waveform
-    let qc = state.ctrl.run_qc();
-    let mut lanes = compute_asymmetric_lanes(&state.ctrl.subtitle, state.active_cue_id, &qc);
-    lanes.sort_by_key(|b| b.cue_id == state.active_cue_id);
-    let any_overlap = lanes.iter().any(|b| b.overlaps);
+    // 3. Viewport-culled translucent Subtitle Edit cue blocks (O(visible cues), zero duplicate QC!)
+    struct VisCue {
+        id: u64,
+        start_ms: i64,
+        end_ms: i64,
+        lane: u8,
+        sev: Option<QcSeverity>,
+    }
+    let mut visible: Vec<VisCue> = Vec::with_capacity(24);
+    let mut lane0_end = i64::MIN;
+    let mut any_overlap = false;
+    for (idx, c) in state.ctrl.subtitle.cues.iter().enumerate() {
+        let cs = c.start.as_millis_rounded();
+        let ce = c.end.as_millis_rounded();
+        if ce < start_ms || cs > end_ms {
+            continue;
+        }
+        let lane = if cs < lane0_end {
+            any_overlap = true;
+            1u8
+        } else {
+            lane0_end = lane0_end.max(ce);
+            0u8
+        };
+        visible.push(VisCue {
+            id: c.id,
+            start_ms: cs,
+            end_ms: ce,
+            lane,
+            sev: sev_map.get(&(idx + 1)).copied(),
+        });
+    }
+    // Paint selected cue last so its amber borders stay cleanly above neighbors
+    visible.sort_by_key(|b| b.id == state.active_cue_id);
 
-    for blk in lanes {
-        let x1 = ms_to_x(blk.start_us / 1000).max(0);
-        let x2 = ms_to_x(blk.end_us / 1000).min(width as i32 - 1);
+    for blk in visible {
+        let x1 = ms_to_x(blk.start_ms).max(0);
+        let x2 = ms_to_x(blk.end_ms).min(width as i32 - 1);
         if x2 <= x1 + 1 {
             continue;
         }
-        let is_sel = blk.cue_id == state.active_cue_id;
+        let is_sel = blk.id == state.active_cue_id;
         let (y1, y2) = if !any_overlap {
             (wave_top + 2, wave_bot - 2)
         } else if blk.lane == 0 {
@@ -745,33 +783,31 @@ fn render_waveform_image(state: &UiState, width: u32, height: u32) -> Image {
         };
 
         let (fr, fg, fb, fa) = if is_sel {
-            (251, 191, 36, 56) // Warm luminous amber overlay for active cue
-        } else if blk.severity == QcSeverity::Error {
-            (229, 72, 77, 46)
-        } else if blk.severity == QcSeverity::Warning {
-            (217, 164, 65, 40)
+            (251, 191, 36, 58) // Warm luminous amber overlay for active cue
+        } else if blk.sev == Some(QcSeverity::Error) {
+            (229, 72, 77, 48)
+        } else if blk.sev == Some(QcSeverity::Warning) {
+            (217, 164, 65, 42)
         } else {
-            (59, 130, 246, 44) // Classic Subtitle Edit translucent slate-blue
+            (59, 130, 246, 48) // Classic Subtitle Edit translucent slate-blue
         };
 
         let (br, bg, bb) = if is_sel {
             (251, 191, 36)
-        } else if blk.severity == QcSeverity::Error {
+        } else if blk.sev == Some(QcSeverity::Error) {
             (229, 72, 77)
-        } else if blk.severity == QcSeverity::Warning {
+        } else if blk.sev == Some(QcSeverity::Warning) {
             (217, 164, 65)
         } else {
             (96, 165, 250)
         };
 
-        // Alpha-blend translucent interior so green audio wave shines through cleanly
         for y in y1..=y2 {
             for x in (x1 + 1)..x2 {
                 blend_px(pixels, x, y, fr, fg, fb, fa);
             }
         }
 
-        // Clean vertical start/end boundary edges only (no bright top/bottom horizontal lines)
         for y in y1..=y2 {
             if is_sel {
                 set_px(pixels, x1, y, br, bg, bb);
@@ -785,8 +821,8 @@ fn render_waveform_image(state: &UiState, width: u32, height: u32) -> Image {
                     set_px(pixels, x2 - 2, y, br, bg, bb);
                 }
             } else {
-                blend_px(pixels, x1, y, br, bg, bb, 120);
-                blend_px(pixels, x2, y, br, bg, bb, 120);
+                blend_px(pixels, x1, y, br, bg, bb, 135);
+                blend_px(pixels, x2, y, br, bg, bb, 135);
             }
         }
     }
@@ -810,8 +846,13 @@ fn render_waveform_image(state: &UiState, width: u32, height: u32) -> Image {
         let vad_y1 = (height as i32 - 5).max(wave_bot);
         let vad_y2 = (height as i32 - 1).max(vad_y1 + 1);
         for seg in &state.real_vad {
-            let x1 = ms_to_x(seg.start.as_millis_rounded()).max(0);
-            let x2 = ms_to_x(seg.end.as_millis_rounded()).min(width as i32 - 1);
+            let sm = seg.start.as_millis_rounded();
+            let em = seg.end.as_millis_rounded();
+            if em < start_ms || sm > end_ms {
+                continue;
+            }
+            let x1 = ms_to_x(sm).max(0);
+            let x2 = ms_to_x(em).min(width as i32 - 1);
             if x2 > x1 {
                 for x in x1..=x2 {
                     for y in vad_y1..vad_y2 {
@@ -825,17 +866,223 @@ fn render_waveform_image(state: &UiState, width: u32, height: u32) -> Image {
     Image::from_rgba8(buf)
 }
 
+static FRAME_FETCHER: OnceLock<FrameFetcher> = OnceLock::new();
+
+fn frame_fetcher() -> &'static FrameFetcher {
+    FRAME_FETCHER.get_or_init(FrameFetcher::new)
+}
+
 fn spawn_video_frame_fetch(weak: Weak<AppWindow>, path: PathBuf, ts_ms: i64, w: u32, h: u32) {
-    std::thread::spawn(move || {
-        if let Ok(raw) = extract_frame_rgba_raw(&path, ts_ms, 640, w, h) {
-            let _ = slint::invoke_from_event_loop(move || {
-                if let Some(u) = weak.upgrade() {
-                    u.set_video_frame_image(raw_frame_to_image(&raw));
-                    u.set_has_video_frame(true);
-                }
-            });
-        }
+    frame_fetcher().request(path, ts_ms, w, h, move |raw| {
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(u) = weak.upgrade() {
+                u.set_video_frame_image(raw_frame_to_image(&raw));
+                u.set_has_video_frame(true);
+            }
+        });
     });
+}
+
+fn start_playback_session(
+    s: &mut UiState,
+    pb: &PlaybackEngine,
+    vp: PathBuf,
+    start_ms: i64,
+    stop_at_ms: Option<i64>,
+) {
+    s.is_playing = true;
+    s.play_origin_ms = start_ms.max(0);
+    s.play_stop_at_ms = stop_at_ms;
+    frame_fetcher().set_playing(true);
+    pb.start(vp, s.play_origin_ms, s.video_w, s.video_h, s.playback_speed);
+}
+
+fn stop_playback_session(s: &mut UiState, pb: &PlaybackEngine) {
+    s.is_playing = false;
+    s.play_stop_at_ms = None;
+    pb.stop();
+    frame_fetcher().set_playing(false);
+}
+
+/// Magnetic snapping for waveform cue edge drags (VAD speech boundaries, shot cuts, neighbor gap).
+fn snap_drag_edge_ms(
+    state: &UiState,
+    raw_ms: i64,
+    is_start: bool,
+    span_ms: i64,
+    active_idx: usize,
+) -> i64 {
+    let tol = ((span_ms as f64) * 0.022).clamp(55.0, 220.0) as i64;
+    let mut best = raw_ms;
+    let mut best_dist = tol + 1;
+
+    if state.snap_vad {
+        for seg in &state.real_vad {
+            let candidate = if is_start {
+                seg.start.as_millis_rounded()
+            } else {
+                seg.end.as_millis_rounded()
+            };
+            let d = (raw_ms - candidate).abs();
+            if d < best_dist {
+                best_dist = d;
+                best = candidate;
+            }
+        }
+    }
+
+    if state.snap_cut {
+        for &sc in &state.shot_changes_ms {
+            let d = (raw_ms - sc).abs();
+            if d < best_dist {
+                best_dist = d;
+                best = sc;
+            }
+        }
+    }
+
+    let min_gap = state.ctrl.qc_profile.min_gap_ms.max(0);
+    if is_start && active_idx > 0 {
+        let neighbor = state.ctrl.subtitle.cues[active_idx - 1].end.as_millis_rounded() + min_gap;
+        let d = (raw_ms - neighbor).abs();
+        if d < best_dist {
+            best_dist = d;
+            best = neighbor;
+        }
+    } else if !is_start && active_idx + 1 < state.ctrl.subtitle.cues.len() {
+        let neighbor =
+            (state.ctrl.subtitle.cues[active_idx + 1].start.as_millis_rounded() - min_gap).max(0);
+        let d = (raw_ms - neighbor).abs();
+        if d < best_dist {
+            best = neighbor;
+        }
+    }
+
+    best.max(0)
+}
+
+/// Syncs ONLY the decoupled live video subtitle overlay at `state.playhead_ms` (O(N) tiny integer scan).
+fn sync_video_overlay(ui: &AppWindow, state: &UiState) {
+    let ov = compute_video_overlay_at(&state.ctrl.subtitle, state.playhead_ms);
+    ui.set_overlay_text(SharedString::from(ov.text.as_str()));
+    ui.set_overlay_font_family(SharedString::from(state.settings.resolve_cue_font(&ov.text)));
+    ui.set_overlay_italic(ov.italic);
+    ui.set_overlay_align_v(ov.align_v);
+    ui.set_overlay_overlap_count(ov.active_count as i32);
+}
+
+/// Ultra-fast 60 FPS waveform/timeline refresh (zero full QC, zero 937-row cue list rebuild).
+fn sync_waveform_fast(ui: &AppWindow, state: &UiState) {
+    let span_ms = (14_000.0 / state.zoom.clamp(0.5, 8.0)) as i64;
+    let start_ms = state.center_ms - (span_ms as f64 * 0.45) as i64;
+    // Unclamped ratio lets WaveformTimeline hide off-screen playhead needle & cap cleanly
+    let ratio = (state.playhead_ms - start_ms) as f32 / span_ms as f32;
+    let last_cue_ms = state
+        .ctrl
+        .subtitle
+        .cues
+        .last()
+        .map(|c| c.end.as_millis_rounded())
+        .unwrap_or(0);
+    let total_dur_ms = state
+        .video_duration_ms
+        .max(last_cue_ms)
+        .max(span_ms)
+        .max(60_000);
+    let scroll_ratio = (state.center_ms as f32 / total_dur_ms as f32).clamp(0.0, 1.0);
+    let thumb_ratio = (span_ms as f32 / total_dur_ms as f32).clamp(0.05, 1.0);
+
+    if let Some(cue) = state.ctrl.subtitle.cues.iter().find(|c| c.id == state.active_cue_id) {
+        let s_tc = fmt_tc(cue.start.as_millis_rounded());
+        let e_tc = fmt_tc(cue.end.as_millis_rounded());
+        let dur_sec = (cue.end.as_millis_rounded() - cue.start.as_millis_rounded()).max(0) as f64 / 1000.0;
+        ui.set_active_start_tc(SharedString::from(s_tc.as_str()));
+        ui.set_active_end_tc(SharedString::from(e_tc.as_str()));
+        ui.set_active_duration_label(SharedString::from(format!("{dur_sec:.2}s")));
+        ui.set_active_tc_range(SharedString::from(format!("{s_tc} → {e_tc}")));
+    }
+
+    ui.set_zoom_label(SharedString::from(format!("{:.1}x", state.zoom)));
+    ui.set_playhead_ratio(ratio);
+    ui.set_waveform_scroll_ratio(scroll_ratio);
+    ui.set_waveform_thumb_ratio(thumb_ratio);
+    ui.set_playhead_tc(SharedString::from(fmt_tc_short(state.playhead_ms)));
+    ui.set_ruler_ticks(ModelRc::new(VecModel::from(compute_ruler_ticks(state))));
+    let sev_guard = state.cached_sev_map.borrow();
+    ui.set_waveform_image(render_waveform_image(state, &sev_guard, 720, 140));
+    sync_video_overlay(ui, state);
+}
+
+/// Ultra-fast O(1) keystroke sync for Translate / Desktop editor typing (never rebuilds cue list or waveform).
+fn sync_active_text_fast(ui: &AppWindow, state: &UiState) {
+    if let Some((idx, cue)) = state
+        .ctrl
+        .subtitle
+        .cues
+        .iter()
+        .enumerate()
+        .find(|(_, c)| c.id == state.active_cue_id)
+    {
+        let prev = if idx > 0 {
+            state.ctrl.subtitle.cues.get(idx - 1)
+        } else {
+            None
+        };
+        let tel = compute_cue_telemetry(cue, prev, &state.ctrl.qc_profile);
+        let (line_stats, line_over) = compute_line_stats(
+            &cue.plain_text(),
+            state.ctrl.qc_profile.max_cpl,
+            state.ctrl.qc_profile.max_lines,
+            state.settings.ui_persian,
+        );
+        let live_sev = if tel.cps > state.ctrl.qc_profile.max_cps * 1.15 || line_over {
+            2
+        } else {
+            0
+        };
+        ui.set_active_font_family(SharedString::from(state.settings.resolve_cue_font(&cue.text)));
+        ui.set_active_is_rtl(state.settings.resolve_cue_rtl(&cue.text));
+        ui.set_active_cps_label(SharedString::from(format!(
+            "CPS {:.1}/{:.0} · {}/{}",
+            tel.cps,
+            state.ctrl.qc_profile.max_cps,
+            tel.max_cpl,
+            state.ctrl.qc_profile.max_cpl
+        )));
+        ui.set_active_line_stats(SharedString::from(line_stats));
+        ui.set_active_line_over(line_over);
+        ui.set_active_vu_percent(tel.vu_percent);
+        ui.set_active_severity(live_sev);
+    }
+    sync_video_overlay(ui, state);
+}
+
+/// Scrolls the Browse cue list cleanly to the currently selected cue row under the active filter.
+fn request_browse_scroll_to_active(ui: &AppWindow, state: &mut UiState) {
+    let sev_guard = state.cached_sev_map.borrow();
+    let mut visible_row = 0i32;
+    let mut found_row = -1i32;
+    for (idx, cue) in state.ctrl.subtitle.cues.iter().enumerate() {
+        let num = idx + 1;
+        let is_untranslated = cue.text.trim().is_empty();
+        let has_sev = sev_guard.contains_key(&num);
+        match state.browse_filter {
+            1 if !is_untranslated => continue,
+            2 if !has_sev => continue,
+            _ => {}
+        }
+        if cue.id == state.active_cue_id {
+            found_row = visible_row;
+            break;
+        }
+        visible_row += 1;
+    }
+    drop(sev_guard);
+    if found_row >= 0 {
+        state.browse_scroll_seq = state.browse_scroll_seq.wrapping_add(1);
+        ui.set_browse_scroll_row(found_row);
+        ui.set_browse_scroll_seq(state.browse_scroll_seq);
+    }
 }
 
 fn refresh_browser_ui(ui: &AppWindow, state: &UiState) {
@@ -983,6 +1230,7 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
             })
             .or_insert(iss.severity);
     }
+    *state.cached_sev_map.borrow_mut() = sev_map.clone();
 
     let aligned_refs = state
         .ref_sub
@@ -1289,7 +1537,7 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
 
     let span_ms = (14_000.0 / state.zoom.clamp(0.5, 8.0)) as i64;
     let start_ms = state.center_ms - (span_ms as f64 * 0.45) as i64;
-    let ratio = ((state.playhead_ms - start_ms) as f32 / span_ms as f32).clamp(0.0, 1.0);
+    let ratio = (state.playhead_ms - start_ms) as f32 / span_ms as f32;
     let last_cue_ms = state
         .ctrl
         .subtitle
@@ -1307,7 +1555,8 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
     ui.set_waveform_thumb_ratio(thumb_ratio);
     ui.set_playhead_tc(SharedString::from(fmt_tc_short(state.playhead_ms)));
     ui.set_ruler_ticks(ModelRc::new(VecModel::from(compute_ruler_ticks(state))));
-    ui.set_waveform_image(render_waveform_image(state, 960, 168));
+    ui.set_waveform_image(render_waveform_image(state, &sev_map, 720, 140));
+    sync_video_overlay(ui, state);
 }
 
 fn spawn_update_check(
@@ -1366,7 +1615,21 @@ fn spawn_update_check(
     });
 }
 
-type SharedWaveform = Arc<Mutex<Option<(WaveformMipmap, Vec<VadSegment>)>>>;
+type SharedWaveform = Arc<Mutex<Option<(u64, WaveformMipmap, Vec<VadSegment>, bool)>>>;
+
+fn spawn_waveform_job(path: PathBuf, sw: SharedWaveform, wf_gen: Arc<AtomicU64>) {
+    let my_gen = wf_gen.fetch_add(1, Ordering::SeqCst) + 1;
+    let cache_dir = waveform_cache_dir();
+    std::thread::spawn(move || {
+        if let Ok((wf, vad, from_cache)) =
+            extract_or_load_audio_waveform(&path, &cache_dir, &wf_gen, my_gen)
+            && wf_gen.load(Ordering::SeqCst) == my_gen
+            && let Ok(mut slot) = sw.lock()
+        {
+            *slot = Some((my_gen, wf, vad, from_cache));
+        }
+    });
+}
 
 /// Starts the Slint event loop shared across Windows, macOS, Linux, and Android.
 pub fn run_app() -> Result<(), slint::PlatformError> {
@@ -1375,6 +1638,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
     let playback = Rc::new(PlaybackEngine::new());
     let latest_release: Arc<Mutex<Option<ReleaseInfo>>> = Arc::new(Mutex::new(None));
     let shared_waveform: SharedWaveform = Arc::new(Mutex::new(None));
+    let waveform_gen: Arc<AtomicU64> = Arc::new(AtomicU64::new(0));
     let vt_running_flag: Arc<AtomicBool> = Arc::new(AtomicBool::new(false));
     let vt_cancel_handle: Arc<Mutex<Option<VideoJobCancelHandle>>> = Arc::new(Mutex::new(None));
 
@@ -1402,41 +1666,50 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
     ui.set_update_token(SharedString::from(state.borrow().settings.update_token.as_str()));
     sync_to_window(&ui, &state.borrow());
 
-    // Pull completed real FFmpeg waveform back onto UI thread & flush periodic crash-safe autosave
+    // Pull completed real FFmpeg waveform (or instant SWFM disk cache) & flush periodic autosave
     let wf_timer = slint::Timer::default();
     {
         let sw = Arc::clone(&shared_waveform);
+        let wg = Arc::clone(&waveform_gen);
         let st = Rc::clone(&state);
         let uw = ui.as_weak();
         wf_timer.start(
             slint::TimerMode::Repeated,
-            std::time::Duration::from_millis(600),
+            std::time::Duration::from_millis(500),
             move || {
                 let ready = sw.lock().ok().and_then(|mut g| g.take());
-                if let Some((wf, vad)) = ready {
+                if let Some((gen_id, wf, vad, from_cache)) = ready
+                    && gen_id == wg.load(Ordering::SeqCst)
+                {
                     let mut s = st.borrow_mut();
                     s.real_waveform = Some(wf);
                     s.real_vad = vad;
                     let is_fa = s.settings.ui_persian;
                     if let Some(u) = uw.upgrade() {
-                        u.set_import_status(SharedString::from("Audio waveform & VAD ready"));
-                        sync_to_window(&u, &s);
-                        show_toast(
-                            &u,
-                            if is_fa {
-                                "موج صدا و VAD آماده شد"
-                            } else {
-                                "Audio waveform & VAD ready"
-                            },
-                            TOAST_OK,
-                        );
+                        u.set_import_status(SharedString::from(if from_cache {
+                            "Audio waveform loaded from cache"
+                        } else {
+                            "Full audio waveform & VAD ready"
+                        }));
+                        sync_waveform_fast(&u, &s);
+                        if !from_cache {
+                            show_toast(
+                                &u,
+                                if is_fa {
+                                    "موج صدای کامل و VAD آماده شد"
+                                } else {
+                                    "Full audio waveform & VAD ready"
+                                },
+                                TOAST_OK,
+                            );
+                        }
                     }
                     return;
                 }
                 let mut s = st.borrow_mut();
                 if s.autosave_pending {
                     s.autosave_ticks = s.autosave_ticks.saturating_add(1);
-                    if s.autosave_ticks >= 5 {
+                    if s.autosave_ticks >= 6 {
                         s.autosave_ticks = 0;
                         s.save_active_project_snapshot(true);
                     }
@@ -1447,7 +1720,10 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         );
     }
 
-    // Smooth 50ms playback clock: updates playhead, streams live video frames, auto-syncs active subtitle cue
+    // Smooth 33ms (~30Hz) playback loop synced to PlaybackEngine's latched master clock:
+    // - Zero startup drift (clock starts when first video/audio packet arrives)
+    // - Zero 937-row list rebuilds during playback (updates video frame + overlay + needle in O(1))
+    // - Never wipes Translate tab `active-text` during silence gaps
     let play_timer = slint::Timer::default();
     {
         let st = Rc::clone(&state);
@@ -1455,26 +1731,24 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         let uw = ui.as_weak();
         play_timer.start(
             slint::TimerMode::Repeated,
-            std::time::Duration::from_millis(50),
+            std::time::Duration::from_millis(33),
             move || {
                 let mut s = st.borrow_mut();
                 if !s.is_playing {
                     return;
                 }
-                let Some(started) = s.play_started_at else {
-                    return;
-                };
-                let elapsed = (started.elapsed().as_millis() as f64 * s.playback_speed as f64) as i64;
+                let elapsed = pb.media_elapsed_ms(s.playback_speed);
                 let mut now_ms = (s.play_origin_ms + elapsed).max(0);
                 let mut stopped_at_end = false;
                 if let Some(stop_ms) = s.play_stop_at_ms
                     && now_ms >= stop_ms
                 {
                     now_ms = stop_ms;
-                    s.is_playing = false;
-                    s.play_started_at = None;
-                    s.play_stop_at_ms = None;
-                    pb.stop();
+                    stop_playback_session(&mut s, &pb);
+                    stopped_at_end = true;
+                } else if s.video_duration_ms > 0 && now_ms >= s.video_duration_ms {
+                    now_ms = s.video_duration_ms;
+                    stop_playback_session(&mut s, &pb);
                     stopped_at_end = true;
                 }
                 s.playhead_ms = now_ms;
@@ -1487,36 +1761,37 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                     u.set_has_video_frame(true);
                 }
 
-                // Auto-page waveform when playhead approaches right edge
+                // Auto-page waveform smoothly when playhead approaches right edge
                 let span_ms = (14_000.0 / s.zoom.clamp(0.5, 8.0)) as i64;
                 let start_ms = s.center_ms - (span_ms as f64 * 0.45) as i64;
                 let ratio = (s.playhead_ms - start_ms) as f32 / span_ms as f32;
-                let mut needs_full_sync = stopped_at_end;
+                let mut paged_waveform = false;
                 if !(0.0..=0.84).contains(&ratio) {
                     s.center_ms = s.playhead_ms + (span_ms as f64 * 0.25) as i64;
-                    needs_full_sync = true;
+                    paged_waveform = true;
                 }
 
-                // Auto-follow active cue at playhead for live subtitle overlay
-                if let Some(hit) = s.ctrl.subtitle.cues.iter().find(|c| {
-                    let cs = c.start.as_millis_rounded();
-                    let ce = c.end.as_millis_rounded();
-                    now_ms >= cs && now_ms <= ce
-                }) {
-                    if hit.id != s.active_cue_id {
-                        s.active_cue_id = hit.id;
-                        needs_full_sync = true;
-                    }
-                } else if !u.get_active_text().is_empty() && !stopped_at_end {
-                    // Between cues: clear live video overlay without losing active_cue_id
-                    u.set_active_text(SharedString::from(""));
+                // Track active cue ID in Browse/Timing (without wiping editor active-text!)
+                if s.mobile_tab != 1
+                    && let Some(hit) = s.ctrl.subtitle.cues.iter().find(|c| {
+                        let cs = c.start.as_millis_rounded();
+                        let ce = c.end.as_millis_rounded();
+                        now_ms >= cs && now_ms <= ce
+                    })
+                    && hit.id != s.active_cue_id
+                {
+                    s.active_cue_id = hit.id;
+                    paged_waveform = true;
                 }
 
-                if needs_full_sync {
+                if stopped_at_end {
                     sync_to_window(&u, &s);
+                } else if paged_waveform {
+                    sync_waveform_fast(&u, &s);
                 } else {
-                    u.set_playhead_ratio(ratio.clamp(0.0, 1.0));
+                    u.set_playhead_ratio(ratio);
                     u.set_playhead_tc(SharedString::from(fmt_tc_short(s.playhead_ms)));
+                    sync_video_overlay(&u, &s);
                 }
             },
         );
@@ -1571,6 +1846,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         let st = Rc::clone(&state);
         let pb = Rc::clone(&playback);
         let sw = Arc::clone(&shared_waveform);
+        let wg = Arc::clone(&waveform_gen);
         let uw = ui_weak.clone();
         ui.on_open_recent_project(move |idx| {
             let mut s = st.borrow_mut();
@@ -1597,10 +1873,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             // Persist current active session before switching projects
             s.save_active_project_snapshot(true);
             if s.is_playing {
-                s.is_playing = false;
-                s.play_started_at = None;
-                s.play_stop_at_ms = None;
-                pb.stop();
+                stop_playback_session(&mut s, &pb);
             }
 
             let autosave_path = (!rec.autosave_file.is_empty())
@@ -1757,16 +2030,9 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                         info.height,
                     );
                 }
-                let sw_bg = Arc::clone(&sw);
-                let path_bg = vp;
-                std::thread::spawn(move || {
-                    if let Ok(res) = extract_audio_waveform(&path_bg)
-                        && let Ok(mut slot) = sw_bg.lock()
-                    {
-                        *slot = Some(res);
-                    }
-                });
+                spawn_waveform_job(vp, Arc::clone(&sw), Arc::clone(&wg));
             } else {
+                wg.fetch_add(1, Ordering::SeqCst);
                 s.video_path = None;
                 if let Some(u) = uw.upgrade() {
                     u.set_has_video_frame(false);
@@ -1823,16 +2089,15 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
     {
         let st = Rc::clone(&state);
         let pb = Rc::clone(&playback);
+        let wg = Arc::clone(&waveform_gen);
         let uw = ui_weak.clone();
         ui.on_create_new_project(move || {
             let mut s = st.borrow_mut();
             s.save_active_project_snapshot(true);
             if s.is_playing {
-                s.is_playing = false;
-                s.play_started_at = None;
-                s.play_stop_at_ms = None;
-                pb.stop();
+                stop_playback_session(&mut s, &pb);
             }
+            wg.fetch_add(1, Ordering::SeqCst);
             s.ctrl.subtitle = Subtitle::new();
             s.ctrl.history.clear();
             let id = s
@@ -1881,10 +2146,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         ui.on_back_to_hub(move || {
             let mut s = st.borrow_mut();
             if s.is_playing {
-                s.is_playing = false;
-                s.play_started_at = None;
-                s.play_stop_at_ms = None;
-                pb.stop();
+                stop_playback_session(&mut s, &pb);
             }
             s.save_active_project_snapshot(true);
             if let Some(u) = uw.upgrade() {
@@ -1901,19 +2163,22 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         ui.on_toggle_play(move || {
             let mut s = st.borrow_mut();
             if s.is_playing {
-                s.is_playing = false;
-                s.play_started_at = None;
-                s.play_stop_at_ms = None;
-                pb.stop();
+                stop_playback_session(&mut s, &pb);
+                if let Some(u) = uw.upgrade() {
+                    sync_to_window(&u, &s);
+                }
             } else if let Some(vp) = s.video_path.clone() {
-                s.is_playing = true;
-                s.play_origin_ms = s.playhead_ms;
-                s.play_started_at = Some(Instant::now());
-                s.play_stop_at_ms = None;
-                pb.start(vp, s.playhead_ms, s.video_w, s.video_h, s.playback_speed);
-            }
-            if let Some(u) = uw.upgrade() {
-                sync_to_window(&u, &s);
+                let start_ms = if s.video_duration_ms > 0 && s.playhead_ms >= s.video_duration_ms - 100 {
+                    0
+                } else {
+                    s.playhead_ms
+                };
+                s.playhead_ms = start_ms;
+                start_playback_session(&mut s, &pb, vp, start_ms, None);
+                if let Some(u) = uw.upgrade() {
+                    u.set_is_playing(true);
+                    sync_waveform_fast(&u, &s);
+                }
             }
         });
     }
@@ -1927,16 +2192,14 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             s.center_ms = s.playhead_ms;
             if s.is_playing {
                 if let Some(vp) = s.video_path.clone() {
-                    s.play_origin_ms = s.playhead_ms;
-                    s.play_started_at = Some(Instant::now());
-                    s.play_stop_at_ms = None;
-                    pb.start(vp, s.playhead_ms, s.video_w, s.video_h, s.playback_speed);
+                    let ph = s.playhead_ms;
+                    start_playback_session(&mut s, &pb, vp, ph, None);
                 }
             } else if let Some(ref vp) = s.video_path {
                 spawn_video_frame_fetch(uw.clone(), vp.clone(), s.playhead_ms, s.video_w, s.video_h);
             }
             if let Some(u) = uw.upgrade() {
-                sync_to_window(&u, &s);
+                sync_waveform_fast(&u, &s);
             }
         });
     }
@@ -1956,13 +2219,10 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             let end_ms = c.end.as_millis_rounded().max(start_ms + 300);
             s.playhead_ms = start_ms;
             s.center_ms = start_ms;
-            s.is_playing = true;
-            s.play_origin_ms = start_ms;
-            s.play_started_at = Some(Instant::now());
-            s.play_stop_at_ms = Some(end_ms);
-            pb.start(vp, start_ms, s.video_w, s.video_h, s.playback_speed);
+            start_playback_session(&mut s, &pb, vp, start_ms, Some(end_ms));
             if let Some(u) = uw.upgrade() {
-                sync_to_window(&u, &s);
+                u.set_is_playing(true);
+                sync_waveform_fast(&u, &s);
             }
         });
     }
@@ -1984,12 +2244,14 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             if s.is_playing
                 && let Some(vp) = s.video_path.clone()
             {
-                s.play_origin_ms = s.playhead_ms;
-                s.play_started_at = Some(Instant::now());
-                pb.start(vp, s.playhead_ms, s.video_w, s.video_h, s.playback_speed);
+                let ph = s.playhead_ms;
+                let stop_at = s.play_stop_at_ms;
+                start_playback_session(&mut s, &pb, vp, ph, stop_at);
             }
             if let Some(u) = uw.upgrade() {
-                sync_to_window(&u, &s);
+                u.set_playback_speed_label(SharedString::from(
+                    format!("{:.2}x", s.playback_speed).replace(".00x", ".0x"),
+                ));
             }
         });
     }
@@ -2175,6 +2437,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             if let Some(u) = uw.upgrade() {
                 u.set_search_open(false);
                 sync_to_window(&u, &s);
+                request_browse_scroll_to_active(&u, &mut s);
             }
         });
     }
@@ -3047,6 +3310,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         let pb = Rc::clone(&playback);
         let uw = ui_weak.clone();
         let sw = Arc::clone(&shared_waveform);
+        let wg = Arc::clone(&waveform_gen);
         ui.on_browser_select_entry(move |full_path, is_dir| {
             let path = PathBuf::from(full_path.as_str());
             if is_dir {
@@ -3062,12 +3326,11 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 BrowsePurpose::Video => {
                     let mut s = st.borrow_mut();
                     if s.is_playing {
-                        s.is_playing = false;
-                        s.play_started_at = None;
-                        s.play_stop_at_ms = None;
-                        pb.stop();
+                        stop_playback_session(&mut s, &pb);
                     }
                     s.video_path = Some(path.clone());
+                    s.real_waveform = None;
+                    s.real_vad.clear();
                     s.save_active_project_snapshot(false);
                     let is_fa = s.settings.ui_persian;
                     if let Some(u) = uw.upgrade() {
@@ -3115,16 +3378,8 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                             info.height,
                         );
                     }
-                    // Background audio waveform + VAD extraction into `sub_media::WaveformMipmap`
-                    let sw_bg = Arc::clone(&sw);
-                    let path_bg = path;
-                    std::thread::spawn(move || {
-                        if let Ok(res) = extract_audio_waveform(&path_bg)
-                            && let Ok(mut slot) = sw_bg.lock()
-                        {
-                            *slot = Some(res);
-                        }
-                    });
+                    // Background full-length streaming audio waveform + VAD + SWFM disk cache
+                    spawn_waveform_job(path, Arc::clone(&sw), Arc::clone(&wg));
                 }
                 BrowsePurpose::ReferenceSub => {
                     let mut s = st.borrow_mut();
@@ -3684,14 +3939,22 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             }
         });
     }
-    wire!(on_text_edited, |s: &mut UiState, next: SharedString| {
-        if let Some(c) = s.ctrl.subtitle.cues.iter_mut().find(|c| c.id == s.active_cue_id)
-            && c.text != next.as_str()
-        {
-            c.text = next.to_string();
-            s.mark_dirty();
-        }
-    });
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_text_edited(move |next| {
+            let mut s = st.borrow_mut();
+            if let Some(c) = s.ctrl.subtitle.cues.iter_mut().find(|c| c.id == s.active_cue_id)
+                && c.text != next.as_str()
+            {
+                c.text = next.to_string();
+                s.mark_dirty();
+                if let Some(u) = uw.upgrade() {
+                    sync_active_text_fast(&u, &s);
+                }
+            }
+        });
+    }
     {
         let st = Rc::clone(&state);
         let pb = Rc::clone(&playback);
@@ -3703,16 +3966,14 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             s.playhead_ms = (start_ms + (ratio.clamp(0.0, 1.0) * span_ms as f32) as i64).max(0);
             if s.is_playing {
                 if let Some(vp) = s.video_path.clone() {
-                    s.play_origin_ms = s.playhead_ms;
-                    s.play_started_at = Some(Instant::now());
-                    s.play_stop_at_ms = None;
-                    pb.start(vp, s.playhead_ms, s.video_w, s.video_h, s.playback_speed);
+                    let ph = s.playhead_ms;
+                    start_playback_session(&mut s, &pb, vp, ph, None);
                 }
             } else if let Some(ref vp) = s.video_path {
                 spawn_video_frame_fetch(uw.clone(), vp.clone(), s.playhead_ms, s.video_w, s.video_h);
             }
             if let Some(u) = uw.upgrade() {
-                sync_to_window(&u, &s);
+                sync_waveform_fast(&u, &s);
             }
         });
     }
@@ -3749,30 +4010,48 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             };
 
             if let Some(mode) = edge_hit {
-                let label = if mode == WaveformDragMode::ResizeStart {
-                    "Drag cue start"
-                } else {
-                    "Drag cue end"
-                };
-                let ctrl = &mut s.ctrl;
-                ctrl.history.checkpoint(label, &ctrl.subtitle);
+                // Lazy undo checkpoint: committed on first actual timestamp move inside `on_waveform_move`
                 s.waveform_drag = mode;
+                s.waveform_drag_dirty = false;
+                if let Some(u) = uw.upgrade() {
+                    sync_waveform_fast(&u, &s);
+                }
             } else {
                 s.waveform_drag = WaveformDragMode::Scrub;
+                s.waveform_drag_dirty = false;
                 s.playhead_ms = click_ms;
+
+                // Smart tap-to-select: clicking inside an inactive cue block selects it cleanly
+                let tapped_other_id = s
+                    .ctrl
+                    .subtitle
+                    .cues
+                    .iter()
+                    .find(|c| {
+                        c.id != s.active_cue_id
+                            && click_ms >= c.start.as_millis_rounded()
+                            && click_ms <= c.end.as_millis_rounded()
+                    })
+                    .map(|c| c.id);
+
                 if s.is_playing {
                     if let Some(vp) = s.video_path.clone() {
-                        s.play_origin_ms = s.playhead_ms;
-                        s.play_started_at = Some(Instant::now());
-                        s.play_stop_at_ms = None;
-                        pb.start(vp, s.playhead_ms, s.video_w, s.video_h, s.playback_speed);
+                        let ph = s.playhead_ms;
+                        start_playback_session(&mut s, &pb, vp, ph, None);
                     }
                 } else if let Some(ref vp) = s.video_path {
                     spawn_video_frame_fetch(uw.clone(), vp.clone(), s.playhead_ms, s.video_w, s.video_h);
                 }
-            }
-            if let Some(u) = uw.upgrade() {
-                sync_to_window(&u, &s);
+
+                if let Some(u) = uw.upgrade() {
+                    if let Some(new_id) = tapped_other_id {
+                        s.active_cue_id = new_id;
+                        sync_to_window(&u, &s);
+                        request_browse_scroll_to_active(&u, &mut s);
+                    } else {
+                        sync_waveform_fast(&u, &s);
+                    }
+                }
             }
         });
     }
@@ -3787,18 +4066,38 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             let active_id = s.active_cue_id;
             match s.waveform_drag {
                 WaveformDragMode::ResizeStart => {
-                    if let Some(c) = s.ctrl.subtitle.cues.iter_mut().find(|c| c.id == active_id) {
-                        let ce = c.end.as_millis_rounded();
-                        let ns = drag_ms.clamp(0, (ce - 150).max(0));
-                        c.start = Timestamp::from_millis(ns);
+                    let Some(idx) = s.ctrl.subtitle.cues.iter().position(|c| c.id == active_id) else {
+                        return;
+                    };
+                    let ce = s.ctrl.subtitle.cues[idx].end.as_millis_rounded();
+                    let cur_s = s.ctrl.subtitle.cues[idx].start.as_millis_rounded();
+                    let snapped = snap_drag_edge_ms(&s, drag_ms, true, span_ms, idx);
+                    let ns = snapped.clamp(0, (ce - 150).max(0));
+                    if ns != cur_s {
+                        if !s.waveform_drag_dirty {
+                            let ctrl = &mut s.ctrl;
+                            ctrl.history.checkpoint("Drag cue start", &ctrl.subtitle);
+                            s.waveform_drag_dirty = true;
+                        }
+                        s.ctrl.subtitle.cues[idx].start = Timestamp::from_millis(ns);
                         s.playhead_ms = ns;
                     }
                 }
                 WaveformDragMode::ResizeEnd => {
-                    if let Some(c) = s.ctrl.subtitle.cues.iter_mut().find(|c| c.id == active_id) {
-                        let cs = c.start.as_millis_rounded();
-                        let ne = drag_ms.max(cs + 150);
-                        c.end = Timestamp::from_millis(ne);
+                    let Some(idx) = s.ctrl.subtitle.cues.iter().position(|c| c.id == active_id) else {
+                        return;
+                    };
+                    let cs = s.ctrl.subtitle.cues[idx].start.as_millis_rounded();
+                    let cur_e = s.ctrl.subtitle.cues[idx].end.as_millis_rounded();
+                    let snapped = snap_drag_edge_ms(&s, drag_ms, false, span_ms, idx);
+                    let ne = snapped.max(cs + 150);
+                    if ne != cur_e {
+                        if !s.waveform_drag_dirty {
+                            let ctrl = &mut s.ctrl;
+                            ctrl.history.checkpoint("Drag cue end", &ctrl.subtitle);
+                            s.waveform_drag_dirty = true;
+                        }
+                        s.ctrl.subtitle.cues[idx].end = Timestamp::from_millis(ne);
                         s.playhead_ms = ne;
                     }
                 }
@@ -3808,7 +4107,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 WaveformDragMode::None => return,
             }
             if let Some(u) = uw.upgrade() {
-                sync_to_window(&u, &s);
+                sync_waveform_fast(&u, &s);
             }
         });
     }
@@ -3818,9 +4117,15 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         ui.on_waveform_up(move || {
             let mut s = st.borrow_mut();
             let prev_drag = s.waveform_drag;
+            let was_dirty = s.waveform_drag_dirty;
             s.waveform_drag = WaveformDragMode::None;
-            if matches!(prev_drag, WaveformDragMode::ResizeStart | WaveformDragMode::ResizeEnd) {
+            s.waveform_drag_dirty = false;
+            if was_dirty {
+                s.ctrl.subtitle.sort_by_time();
                 s.mark_dirty();
+                if let Some(u) = uw.upgrade() {
+                    sync_to_window(&u, &s);
+                }
             }
             if prev_drag != WaveformDragMode::None && !s.is_playing
                 && let Some(ref vp) = s.video_path
@@ -3829,18 +4134,26 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             }
         });
     }
-    wire!(on_scroll_timeline, |s: &mut UiState, ratio: f32| {
-        let span_ms = (14_000.0 / s.zoom.clamp(0.5, 8.0)) as i64;
-        let last_cue_ms = s
-            .ctrl
-            .subtitle
-            .cues
-            .last()
-            .map(|c| c.end.as_millis_rounded())
-            .unwrap_or(0);
-        let total_dur_ms = s.video_duration_ms.max(last_cue_ms).max(span_ms).max(60_000);
-        s.center_ms = ((ratio.clamp(0.0, 1.0) as f64) * (total_dur_ms as f64)) as i64;
-    });
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_scroll_timeline(move |ratio| {
+            let mut s = st.borrow_mut();
+            let span_ms = (14_000.0 / s.zoom.clamp(0.5, 8.0)) as i64;
+            let last_cue_ms = s
+                .ctrl
+                .subtitle
+                .cues
+                .last()
+                .map(|c| c.end.as_millis_rounded())
+                .unwrap_or(0);
+            let total_dur_ms = s.video_duration_ms.max(last_cue_ms).max(span_ms).max(60_000);
+            s.center_ms = ((ratio.clamp(0.0, 1.0) as f64) * (total_dur_ms as f64)) as i64;
+            if let Some(u) = uw.upgrade() {
+                sync_waveform_fast(&u, &s);
+            }
+        });
+    }
     {
         let st = Rc::clone(&state);
         let uw = ui_weak.clone();
@@ -3856,6 +4169,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             }
             if let Some(u) = uw.upgrade() {
                 sync_to_window(&u, &s);
+                request_browse_scroll_to_active(&u, &mut s);
             }
         });
     }
@@ -3945,18 +4259,52 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
     wire0!(on_cycle_preset, |s: &mut UiState| {
         s.studio_preset = (s.studio_preset + 1) % 3;
     });
-    wire0!(on_toggle_snap_cut, |s: &mut UiState| {
-        s.snap_cut = !s.snap_cut;
-    });
-    wire0!(on_toggle_snap_vad, |s: &mut UiState| {
-        s.snap_vad = !s.snap_vad;
-    });
-    wire0!(on_zoom_in, |s: &mut UiState| {
-        s.zoom = (s.zoom + 0.5).min(8.0);
-    });
-    wire0!(on_zoom_out, |s: &mut UiState| {
-        s.zoom = (s.zoom - 0.5).max(0.5);
-    });
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_toggle_snap_cut(move || {
+            let mut s = st.borrow_mut();
+            s.snap_cut = !s.snap_cut;
+            if let Some(u) = uw.upgrade() {
+                u.set_snap_cut(s.snap_cut);
+                sync_waveform_fast(&u, &s);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_toggle_snap_vad(move || {
+            let mut s = st.borrow_mut();
+            s.snap_vad = !s.snap_vad;
+            if let Some(u) = uw.upgrade() {
+                u.set_snap_vad(s.snap_vad);
+                sync_waveform_fast(&u, &s);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_zoom_in(move || {
+            let mut s = st.borrow_mut();
+            s.zoom = (s.zoom + 0.5).min(8.0);
+            if let Some(u) = uw.upgrade() {
+                sync_waveform_fast(&u, &s);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_zoom_out(move || {
+            let mut s = st.borrow_mut();
+            s.zoom = (s.zoom - 0.5).max(0.5);
+            if let Some(u) = uw.upgrade() {
+                sync_waveform_fast(&u, &s);
+            }
+        });
+    }
     wire0!(on_insert_zwnj, |s: &mut UiState| {
         if let Some(c) = s.ctrl.subtitle.cues.iter_mut().find(|c| c.id == s.active_cue_id) {
             c.text.push('\u{200c}');
@@ -4163,39 +4511,51 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         }
         s.mark_dirty();
     });
-    wire0!(on_next_qc, |s: &mut UiState| {
-        let qc = s.ctrl.run_qc();
-        let real_issues: Vec<_> = qc
-            .issues
-            .iter()
-            .filter(|iss| iss.code != "qc.empty_cue")
-            .collect();
-        let pool: Vec<_> = if !real_issues.is_empty() {
-            real_issues
-        } else {
-            qc.issues.iter().collect()
-        };
-        if pool.is_empty() {
-            return;
-        }
-        let cur_idx = s
-            .ctrl
-            .subtitle
-            .cues
-            .iter()
-            .position(|c| c.id == s.active_cue_id)
-            .map(|i| i + 1)
-            .unwrap_or(0);
-        let picked = pool
-            .iter()
-            .find(|iss| iss.cue_number > cur_idx)
-            .unwrap_or(&pool[0]);
-        if let Some(cue) = s.ctrl.subtitle.cues.get(picked.cue_number.saturating_sub(1)) {
-            s.active_cue_id = cue.id;
-            s.playhead_ms = cue.start.as_millis_rounded();
-            s.center_ms = s.playhead_ms;
-        }
-    });
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_next_qc(move || {
+            let mut s = st.borrow_mut();
+            let qc = s.ctrl.run_qc();
+            let real_issues: Vec<_> = qc
+                .issues
+                .iter()
+                .filter(|iss| iss.code != "qc.empty_cue")
+                .collect();
+            let pool: Vec<_> = if !real_issues.is_empty() {
+                real_issues
+            } else {
+                qc.issues.iter().collect()
+            };
+            if pool.is_empty() {
+                return;
+            }
+            let cur_idx = s
+                .ctrl
+                .subtitle
+                .cues
+                .iter()
+                .position(|c| c.id == s.active_cue_id)
+                .map(|i| i + 1)
+                .unwrap_or(0);
+            let picked = pool
+                .iter()
+                .find(|iss| iss.cue_number > cur_idx)
+                .unwrap_or(&pool[0]);
+            if let Some(cue) = s.ctrl.subtitle.cues.get(picked.cue_number.saturating_sub(1)) {
+                s.active_cue_id = cue.id;
+                s.playhead_ms = cue.start.as_millis_rounded();
+                s.center_ms = s.playhead_ms;
+            }
+            if let Some(ref vp) = s.video_path {
+                spawn_video_frame_fetch(uw.clone(), vp.clone(), s.playhead_ms, s.video_w, s.video_h);
+            }
+            if let Some(u) = uw.upgrade() {
+                sync_to_window(&u, &s);
+                request_browse_scroll_to_active(&u, &mut s);
+            }
+        });
+    }
     {
         let st = Rc::clone(&state);
         let uw = ui_weak.clone();

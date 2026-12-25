@@ -122,6 +122,13 @@ pub fn autosave_dir() -> PathBuf {
     dir
 }
 
+/// Returns the writable binary `SWFM` waveform cache directory.
+pub fn waveform_cache_dir() -> PathBuf {
+    let dir = data_dir().join("waveforms");
+    let _ = fs::create_dir_all(&dir);
+    dir
+}
+
 /// Current Unix timestamp in seconds.
 pub fn now_epoch_secs() -> u64 {
     SystemTime::now()

@@ -5,7 +5,10 @@ use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use sub_media::{VadSegment, WaveformMipmap, detect_vad_segments};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::UNIX_EPOCH;
+use sub_media::{VadSegment, WaveformMipmap, WaveformStreamBuilder, detect_vad_segments};
 
 /// Embedded subtitle track discovered inside a video container (MKV / MP4 / etc.).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -284,19 +287,24 @@ pub fn extract_frame_rgba_raw(
         (w * 9 / 16 / 2) * 2
     };
     let secs = (timestamp_ms.max(0) as f64) / 1000.0;
-    let vf = format!("scale={w}:{h}");
+    let vf = format!("scale={w}:{h}:flags=fast_bilinear");
 
     let out = Command::new(ff)
         .args([
+            "-nostdin",
             "-hide_banner",
             "-loglevel",
             "error",
+            "-threads",
+            "2",
             "-ss",
             &format!("{secs:.3}"),
             "-i",
         ])
         .arg(video_path)
         .args([
+            "-an",
+            "-sn",
             "-frames:v",
             "1",
             "-vf",
@@ -323,12 +331,120 @@ pub fn extract_frame_rgba_raw(
     })
 }
 
+type FrameDeliverFn = Box<dyn FnOnce(RawRgbaFrame) + Send + 'static>;
+
+struct PendingFrameRequest {
+    seq: u64,
+    path: PathBuf,
+    ts_ms: i64,
+    src_w: u32,
+    src_h: u32,
+    on_frame: FrameDeliverFn,
+}
+
+/// Single-worker latest-wins coalescing still-frame decoder.
+///
+/// Prevents FFmpeg process storms during rapid nudging/scrubbing and drops stale
+/// or superseded frames so an older seek can never overwrite a newer timestamp
+/// or active continuous playback.
+pub struct FrameFetcher {
+    slot: Arc<(Mutex<Option<PendingFrameRequest>>, Condvar)>,
+    latest_seq: Arc<AtomicU64>,
+    playing_guard: Arc<AtomicBool>,
+}
+
+impl FrameFetcher {
+    /// Spawns the dedicated background still-frame worker thread.
+    pub fn new() -> Self {
+        let slot: Arc<(Mutex<Option<PendingFrameRequest>>, Condvar)> =
+            Arc::new((Mutex::new(None), Condvar::new()));
+        let latest_seq = Arc::new(AtomicU64::new(0));
+        let playing_guard = Arc::new(AtomicBool::new(false));
+
+        let slot_bg = Arc::clone(&slot);
+        let seq_bg = Arc::clone(&latest_seq);
+        let play_bg = Arc::clone(&playing_guard);
+        std::thread::spawn(move || {
+            let (lock, cvar) = &*slot_bg;
+            loop {
+                let req = {
+                    let Ok(mut guard) = lock.lock() else {
+                        return;
+                    };
+                    while guard.is_none() {
+                        match cvar.wait(guard) {
+                            Ok(g) => guard = g,
+                            Err(_) => return,
+                        }
+                    }
+                    guard.take()
+                };
+                let Some(req) = req else {
+                    continue;
+                };
+                // Skip immediately if already superseded or continuous playback started
+                if req.seq != seq_bg.load(Ordering::SeqCst) || play_bg.load(Ordering::SeqCst) {
+                    continue;
+                }
+                if let Ok(raw) =
+                    extract_frame_rgba_raw(&req.path, req.ts_ms, 640, req.src_w, req.src_h)
+                    && req.seq == seq_bg.load(Ordering::SeqCst)
+                    && !play_bg.load(Ordering::SeqCst)
+                {
+                    (req.on_frame)(raw);
+                }
+            }
+        });
+
+        Self {
+            slot,
+            latest_seq,
+            playing_guard,
+        }
+    }
+
+    /// Marks whether continuous playback is active (suppressing stale still-frame deliveries).
+    pub fn set_playing(&self, playing: bool) {
+        self.playing_guard.store(playing, Ordering::SeqCst);
+        if playing {
+            self.latest_seq.fetch_add(1, Ordering::SeqCst);
+            if let Ok(mut g) = self.slot.0.lock() {
+                *g = None;
+            }
+        }
+    }
+
+    /// Enqueues a frame decode for `ts_ms`, automatically coalescing any older pending request.
+    pub fn request(
+        &self,
+        path: PathBuf,
+        ts_ms: i64,
+        src_w: u32,
+        src_h: u32,
+        on_frame: impl FnOnce(RawRgbaFrame) + Send + 'static,
+    ) {
+        let seq = self.latest_seq.fetch_add(1, Ordering::SeqCst) + 1;
+        let (lock, cvar) = &*self.slot;
+        if let Ok(mut guard) = lock.lock() {
+            *guard = Some(PendingFrameRequest {
+                seq,
+                path,
+                ts_ms,
+                src_w,
+                src_h,
+                on_frame: Box::new(on_frame),
+            });
+            cvar.notify_one();
+        }
+    }
+}
+
 /// Converts a [`RawRgbaFrame`] into a Slint [`Image`] on the UI thread.
 pub fn raw_frame_to_image(frame: &RawRgbaFrame) -> Image {
     let mut buf = SharedPixelBuffer::<Rgba8Pixel>::new(frame.width, frame.height);
     let dst = buf.make_mut_slice();
-    for (i, px) in frame.pixels.as_chunks::<4>().0.iter().enumerate() {
-        dst[i] = Rgba8Pixel {
+    for (out, px) in dst.iter_mut().zip(frame.pixels.as_chunks::<4>().0) {
+        *out = Rgba8Pixel {
             r: px[0],
             g: px[1],
             b: px[2],
@@ -338,39 +454,95 @@ pub fn raw_frame_to_image(frame: &RawRgbaFrame) -> Image {
     Image::from_rgba8(buf)
 }
 
-/// Extracts mono 4kHz PCM from `video_path` into a real 5-level `WaveformMipmap` + VAD segments.
-/// Caps extraction to the first 30 minutes of audio so mobile RAM stays tiny and responsive.
-pub fn extract_audio_waveform(video_path: &Path) -> Result<(WaveformMipmap, Vec<VadSegment>), String> {
+fn waveform_cache_file_path(video_path: &Path, cache_dir: &Path) -> PathBuf {
+    let meta = std::fs::metadata(video_path).ok();
+    let size = meta.as_ref().map(|m| m.len()).unwrap_or(0);
+    let mtime = meta
+        .and_then(|m| m.modified().ok())
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let key = format!("{}|{}|{}", video_path.to_string_lossy(), size, mtime);
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in key.as_bytes() {
+        hash ^= u64::from(*b);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    cache_dir.join(format!("wf_{hash:016x}.swfm"))
+}
+
+/// Extracts (or loads from binary `SWFM` disk cache) full-length mono 4kHz PCM into a
+/// 5-level `WaveformMipmap` + VAD segments using O(1) streaming RAM (supports up to 4-hour movies).
+pub fn extract_or_load_audio_waveform(
+    video_path: &Path,
+    cache_dir: &Path,
+    cancel_gen: &AtomicU64,
+    my_gen: u64,
+) -> Result<(WaveformMipmap, Vec<VadSegment>, bool), String> {
+    let cache_path = waveform_cache_file_path(video_path, cache_dir);
+    if let Ok(bytes) = std::fs::read(&cache_path)
+        && let Some(mipmap) = WaveformMipmap::decode_swfm(&bytes)
+    {
+        if cancel_gen.load(Ordering::SeqCst) != my_gen {
+            return Err("cancelled".to_string());
+        }
+        let vad = detect_vad_segments(&mipmap, 200, 180);
+        return Ok((mipmap, vad, true));
+    }
+
     let ff = find_ffmpeg_path().ok_or_else(|| "FFmpeg not available".to_string())?;
     let mut child = Command::new(ff)
-        .args(["-hide_banner", "-loglevel", "error", "-i"])
+        .args(["-nostdin", "-hide_banner", "-loglevel", "error", "-i"])
         .arg(video_path)
         .args([
-            "-t", "1800", "-vn", "-ac", "1", "-ar", "4000", "-f", "s16le", "pipe:1",
+            "-t", "14400", "-vn", "-sn", "-dn", "-ac", "1", "-ar", "4000", "-f", "s16le", "pipe:1",
         ])
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
         .map_err(|e| format!("audio extract spawn failed: {e}"))?;
 
-    let mut raw = Vec::new();
+    let mut builder = WaveformStreamBuilder::new(4000, 20);
+    let mut buf = [0u8; 64 * 1024];
+    let mut cancelled = false;
     if let Some(mut stdout) = child.stdout.take() {
-        let _ = stdout.read_to_end(&mut raw);
+        loop {
+            if cancel_gen.load(Ordering::SeqCst) != my_gen {
+                cancelled = true;
+                let _ = child.kill();
+                break;
+            }
+            match stdout.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => builder.push_s16le_bytes(&buf[..n]),
+                Err(_) => break,
+            }
+        }
     }
     let _ = child.wait();
-    if raw.len() < 400 {
+    if cancelled || cancel_gen.load(Ordering::SeqCst) != my_gen {
+        return Err("cancelled".to_string());
+    }
+    if builder.total_samples() < 200 {
         return Err("no decodable audio stream".to_string());
     }
 
-    let samples: Vec<i16> = raw
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|b| i16::from_le_bytes(*b))
-        .collect();
-    let mipmap = WaveformMipmap::from_pcm_i16(&samples, 4000, 20);
+    let mipmap = builder.finish();
     let vad = detect_vad_segments(&mipmap, 200, 180);
-    Ok((mipmap, vad))
+
+    // Persist compact SWFM binary cache atomically so subsequent opens load in <5ms
+    let encoded = mipmap.encode_swfm();
+    let tmp = cache_path.with_extension("swfm.tmp");
+    if std::fs::write(&tmp, &encoded).is_ok() {
+        if std::fs::rename(&tmp, &cache_path).is_err() {
+            let _ = std::fs::write(&cache_path, &encoded);
+            let _ = std::fs::remove_file(&tmp);
+        }
+    } else {
+        let _ = std::fs::write(&cache_path, &encoded);
+    }
+
+    Ok((mipmap, vad, false))
 }
 
 /// Extracts an embedded subtitle stream (`-map 0:s:<sub_idx>`) as UTF-8 SRT text.

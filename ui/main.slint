@@ -57,7 +57,7 @@ export component AppWindow inherits Window {
     in property <int> sub-font-en-idx: 0;
 
     // Auto-update state
-    in property <string> current-version: "0.2.6";
+    in property <string> current-version: "0.2.7";
     in property <bool> auto-check-updates: true;
     in property <bool> update-available: false;
     in property <string> update-tag: "";
@@ -155,6 +155,13 @@ export component AppWindow inherits Window {
     in property <int> active-cue-id: 0;
     in-out property <string> active-text: "";
     in property <string> active-ref: "";
+    in property <string> overlay-text: "";
+    in property <string> overlay-font-family: "Vazirmatn";
+    in property <bool> overlay-italic: false;
+    in property <int> overlay-align-v: 0;
+    in property <int> overlay-overlap-count: 0;
+    in property <int> browse-scroll-row: -1;
+    in property <int> browse-scroll-seq: 0;
     in property <string> active-start-tc: "00:00:00,000";
     in property <string> active-end-tc: "00:00:00,000";
     in property <string> active-duration-label: "0.00s";
@@ -372,6 +379,13 @@ export component AppWindow inherits Window {
                 active-cue-id: root.active-cue-id;
                 active-text <=> root.active-text;
                 active-ref: root.active-ref;
+                overlay-text: root.overlay-text;
+                overlay-font-family: root.overlay-font-family;
+                overlay-italic: root.overlay-italic;
+                overlay-align-v: root.overlay-align-v;
+                overlay-overlap-count: root.overlay-overlap-count;
+                browse-scroll-row: root.browse-scroll-row;
+                browse-scroll-seq: root.browse-scroll-seq;
                 active-start-tc: root.active-start-tc;
                 active-end-tc: root.active-end-tc;
                 active-duration-label: root.active-duration-label;
