@@ -1,5 +1,5 @@
 //! Pure Rust HTTPS release checker, APK downloader, settings persistence,
-//! and native Android `PackageInstaller` launcher via `jni` (zero Kotlin/Java).
+//! and native Android `PackageInstaller` launcher via `jni`.
 
 use std::fs::{self, File};
 use std::io::{Read, Write};
@@ -82,7 +82,7 @@ const ACTION_INSTALL_STATUS: &str = "dev.subs.editor.ACTION_INSTALL_STATUS";
 
 /// Intercepts `PackageInstaller` `PendingIntent.getActivity` callbacks on a trampoline
 /// `NativeActivity` BEFORE Slint initializes, launching Android's native system install
-/// confirmation dialog (`Intent.EXTRA_INTENT`) in 100% Pure Rust (zero Kotlin/Java).
+/// confirmation dialog (`Intent.EXTRA_INTENT`) directly via Rust JNI.
 #[cfg(target_os = "android")]
 pub fn handle_install_callback_intent(app: &slint::android::AndroidApp) -> bool {
     use jni::objects::{JObject, JString, JValue};
@@ -507,8 +507,7 @@ pub fn download_asset_blocking(
 
 /// Launches the native Android `PackageInstaller` session directly from Rust via JNI.
 ///
-/// Zero Kotlin/Java helpers, zero `FileProvider`. Routes `STATUS_PENDING_USER_ACTION`
-/// through an explicit `PendingIntent.getActivity` trampoline on `NativeActivity` intercepted
+/// Routes `STATUS_PENDING_USER_ACTION` directly through an explicit `PendingIntent.getActivity` trampoline on `NativeActivity` intercepted
 /// in `handle_install_callback_intent` before Slint starts, popping up the real Android 10–15
 /// system update confirmation dialog.
 #[cfg(target_os = "android")]

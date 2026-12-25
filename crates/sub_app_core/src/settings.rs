@@ -238,7 +238,7 @@ impl Default for AppSettings {
             auto_inherit_ref_style: true,
             auto_check_updates: true,
             update_url:
-                "https://api.github.com/repos/ImNickFery/subs-editor-app/releases/latest"
+                "https://api.github.com/repos/ImNickFery/SubsEditor/releases/latest"
                     .to_string(),
             update_token: String::new(),
         }
@@ -335,7 +335,16 @@ impl AppSettings {
                 "sub_dir_mode" => s.sub_dir_mode = TextDirection::parse(v),
                 "auto_inherit_ref_style" => s.auto_inherit_ref_style = v == "true" || v == "1",
                 "auto_check_updates" => s.auto_check_updates = v == "true" || v == "1",
-                "update_url" if !v.is_empty() => s.update_url = v.to_string(),
+                "update_url" if !v.is_empty() => {
+                    s.update_url = if v
+                        == "https://api.github.com/repos/ImNickFery/subs-editor-app/releases/latest"
+                    {
+                        "https://api.github.com/repos/ImNickFery/SubsEditor/releases/latest"
+                            .to_string()
+                    } else {
+                        v.to_string()
+                    };
+                }
                 "update_token" => s.update_token = v.to_string(),
                 _ => {}
             }
@@ -387,5 +396,15 @@ mod tests {
             update_token: String::new(),
         };
         assert_eq!(AppSettings::decode(&orig.encode()), orig);
+    }
+
+    #[test]
+    fn legacy_repo_update_url_migrates_to_subs_editor() {
+        let legacy = "update_url=https://api.github.com/repos/ImNickFery/subs-editor-app/releases/latest\n";
+        let decoded = AppSettings::decode(legacy);
+        assert_eq!(
+            decoded.update_url,
+            "https://api.github.com/repos/ImNickFery/SubsEditor/releases/latest"
+        );
     }
 }

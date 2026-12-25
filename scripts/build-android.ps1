@@ -1,4 +1,4 @@
-# Build Pure Rust Android APK using Slint 1.19 + `cargo-apk2` (Zero Kotlin / Zero Java / Zero Gradle)
+# Build Android APK using Rust 1.100.1, Slint 1.19.1 & `cargo-apk2`
 # Prerequisites:
 #   1. Android SDK + NDK installed (ANDROID_HOME & ANDROID_NDK_ROOT & ANDROID_NDK set)
 #   2. rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android

@@ -3,15 +3,15 @@
   <h1>🎬 Subs Editor</h1>
   <p>
     <strong>A 100% Pure Rust Cross-Platform Subtitle Studio for Android &amp; Desktop</strong><br />
-    Zero Kotlin · Zero Java · Zero Gradle · Powered by Rust <code>1.100.1</code>, Slint <code>1.19</code> &amp; Bundled FFmpeg <code>9.1</code>
+    Powered by Rust <code>1.100.1</code> (Edition 2024) · Slint <code>1.19.1</code> · FFmpeg <code>9.1</code> · <code>subcore</code>
   </p>
   <p>
-    <strong>🌐 English</strong> &nbsp;·&nbsp; <a href="README.fa.md">فارسی (Persian)</a> &nbsp;·&nbsp; <a href="https://github.com/ImNickFery/subs-editor-app/releases/latest">⬇️ Latest Release (V0.1.0-t5)</a>
+    <strong>🌐 English</strong> &nbsp;·&nbsp; <a href="README.fa.md">فارسی (Persian)</a> &nbsp;·&nbsp; <a href="https://github.com/ImNickFery/SubsEditor/releases/latest">⬇️ Latest Release (V0.1.0-t5)</a>
   </p>
   <p>
-    <a href="https://github.com/ImNickFery/subs-editor-app/releases/latest"><img src="https://img.shields.io/badge/Version-V0.1.0--t5-10b981?style=flat&labelColor=1e293b" alt="Version V0.1.0-t5" /></a>
+    <a href="https://github.com/ImNickFery/SubsEditor/releases/latest"><img src="https://img.shields.io/badge/Version-V0.1.0--t5-10b981?style=flat&labelColor=1e293b" alt="Version V0.1.0-t5" /></a>
     <img src="https://img.shields.io/badge/Rust-1.100.1-f97316?style=flat&labelColor=1e293b&logo=rust&logoColor=white" alt="Rust 1.100.1" />
-    <img src="https://img.shields.io/badge/UI-Slint%201.19-3b82f6?style=flat&labelColor=1e293b" alt="Slint 1.19" />
+    <img src="https://img.shields.io/badge/UI-Slint%201.19.1-3b82f6?style=flat&labelColor=1e293b" alt="Slint 1.19.1" />
     <img src="https://img.shields.io/badge/FFmpeg-9.1-22c55e?style=flat&labelColor=1e293b&logo=ffmpeg&logoColor=white" alt="FFmpeg 9.1" />
     <img src="https://img.shields.io/badge/Android-All%20ABIs%20%2B%20Universal-3ddc84?style=flat&labelColor=1e293b&logo=android&logoColor=white" alt="Android All ABIs + Universal" />
     <img src="https://img.shields.io/badge/Signing-Hybrid%20PQC-8b5cf6?style=flat&labelColor=1e293b" alt="Hybrid PQC Signing" />
@@ -25,13 +25,13 @@
 
 **Subs Editor** is a fast, distraction-free, Android-first subtitle translation, styling, and timing workstation inspired by **Subtitle Edit** — engineered from scratch in **100% Pure Rust**.
 
-From continuous video & audio playback, HiDPI Subtitle Edit–style emerald waveforms, rich HTML/ASS subtitle styling, and Unicode/Regex search & replace to Persian/Arabic BiDi typography, lossless FFmpeg remux/softsub muxing, and Android 15 native `PackageInstaller` auto-updates, every single layer runs natively with **zero Kotlin, zero Java, and zero Gradle**.
+From continuous video & audio playback, HiDPI Subtitle Edit–style emerald waveforms, rich HTML/ASS subtitle styling, and Unicode/Regex search & replace to Persian/Arabic BiDi typography, lossless FFmpeg remux/softsub muxing, and Android 15 native `PackageInstaller` auto-updates, every single layer is engineered natively with **Rust `1.100.1`**, **Slint `1.19.1`**, and **FFmpeg `9.1`**.
 
 ---
 
 ## 📱 Download & Install (Android)
 
-Grab the latest signed APK from [**GitHub Releases**](https://github.com/ImNickFery/subs-editor-app/releases/latest):
+Grab the latest signed APK from [**GitHub Releases**](https://github.com/ImNickFery/SubsEditor/releases/latest):
 
 | APK File | CPU Architecture | Best For |
 |---|---|---|
@@ -49,9 +49,9 @@ Grab the latest signed APK from [**GitHub Releases**](https://github.com/ImNickF
 
 | Area | Highlights |
 |---|---|
-| 🏠 **Modern Welcome Hub** | Twin hero cards (**Open Subtitle** &amp; **New Subtitle**), dedicated **Video Tools** card, live **Recent Files** with instant non-blocking background hydration, floating bottom navigation (`Settings · Home · Quick Guide`), and instant EN/FA switching. |
+| 🏠 **Modern Welcome Hub &amp; Studio Guide** | Twin hero cards (**Open Subtitle** &amp; **New Subtitle**), dedicated **Video Tools** card, live **Recent Files** with instant non-blocking background hydration, full built-in **2-level Studio Guide** (8 chapters, 23 step-by-step lessons), drawer **About** sheet, hierarchical **Android Back** navigation with double-back exit toast, and instant EN/FA switching. |
 | 🎨 **Rich HTML &amp; ASS Styling Studio** | Tag-shielded translation editor (clean Persian text with lossless preservation of `<font color>`, `<i>`, `<b>`, `<u>`, `{\an1..9}`, `\pos`, and `\fad`/`\blur`/`\clip` ASS FX), live 9-grid video overlay supporting simultaneous top/bottom cues, `Auto-Inherit Ref Style`, **ASS `[V4+ Styles]` Studio** with live 16:9 cinema-monitor previews, Smart Bulk Styling recipes (`Lyrics ♪`, `Signs [...]`, `Repair Broken Tags`, `Sync from Ref`), and cross-format export (`SRT ↔ ASS ↔ VTT` + TV-safe `Strip Styles`). |
-| 📈 **HiDPI Subtitle Edit–Style Waveform** | Dynamic 1:1 square-pixel HiDPI rendering (zero vertical stretching on tall 20:9 phones), auto-gained emerald Peak + RMS audio envelope, crisp millisecond red playhead pill (`00:45.621`), **full-height normal cue blocks with local 2-lane splitting only for actual overlapping cues**, direct drag resizing of active Start/End edges, bottom Speech **VAD** strip, and inline **`- 1.0x +`** zoom (`0.5x–8.0x`). |
+| 📈 **HiDPI Centered-Playhead Waveform** | Dynamic 1:1 square-pixel HiDPI rendering (zero vertical stretching on tall 20:9 phones), **fixed center coral playhead (`00:45.621`) with smooth 1:1 touch waveform panning**, auto-gained emerald Peak + RMS audio envelope, **full-height normal cue blocks with local 2-lane splitting only for actual overlapping cues**, whole-cue body dragging (`MoveCue`) &amp; edge resizing with magnetic snapping, bottom Speech **VAD** strip, and inline **`- 1.0x +`** zoom (`0.5x–8.0x`). |
 | 🎞️ **FFmpeg Video Tools (Remux · Multi-Softsub · Combined)** | Built-in single-pass lossless studio: **Remux** containers (`MKV ↔ MP4 ↔ MOV ↔ TS`, `-c copy`, `+faststart`), **Attach Multiple Softsubs** simultaneously (disk files or live project subtitle, auto language detection &amp; Windows-1256 → UTF-8 conversion, ISO 639-2 language, custom title &amp; `★ Default` flag), or run **Combined** (container swap + multi-softsub in one fast pass). |
 | 🌍 **Simultaneous Bilingual Workflow** | View **Original (English)** and **Translation (Persian)** lines together in both **Browse** and **Translate** tabs. Picking any MKV embedded track or file as **Ref** auto-seeds aligned translation lines with exact timestamps. |
 | ✍️ **Focused Translation Studio** | Live `100×56` mini-video preview card, full multi-line Reference card with 1-tap **Copy** &amp; **Inherit Style ✓**, elevated editor card with vertical **Prev/Next (`^ / v`)** stepper, live Netflix **CPS / CPL VU meter**, surrounding dialogue context cards, and formatting bar (`ZWNJ`, `- `, `I`, `B`, `U`, `♪`, `Balance`, `Split`, `Auto/RTL/LTR`, `</>` Raw Markup). |
@@ -59,27 +59,27 @@ Grab the latest signed APK from [**GitHub Releases**](https://github.com/ImNickF
 | ⏱️ **Precision Timing, Shift &amp; FPS Sync** | Active Cue Strip right above the waveform in **Timing**, direct millisecond `Start` / `End` nudges (`±100ms`, `±500ms`) + Playhead `In / Out` snap, plus a full **Sync &amp; Shift** sheet (`All / From Active / Active Only`, custom `ms`, exact rational FPS conversion `23.976 ↔ 24 ↔ 25 ↔ 29.97`, `Fix Overlaps`, `Merge Next`, `Delete Cue` — all Undoable). |
 | 🔍 **Search, Replace &amp; Unicode Regex** | Linear-time Unicode **Regex** (`$1, $2` capture groups), `Case`, `Whole Word`, and `</> Safe` (tag-ignoring) modes, live **Before → After Diff Preview**, 1-tap jump to hit, atomic Undoable **Replace All**, and 4 built-in presets (**Clean SDH**, **Strip Tags**, **Persian ZWNJ `می ← می‌`**, **Extra Spaces**). |
 | 🔤 **Independent BiDi &amp; Per-Language Fonts** | Run the UI in English (LTR) while translating Persian/Arabic (RTL) — or vice versa. Ships with 6 bundled Persian fonts (**Vazirmatn** default, **IRANSansX**, **Yekan Bakh**, **SF Arabic**, **Ravi**, **Far.Khodkar**) and separate pickers for UI &amp; Subtitles. |
-| 🔄 **Pure Rust In-App Auto-Updater &amp; PQC Signing** | Non-blocking startup update check via GitHub Releases / `update.json`, verified APK cache, and native Android 10–15 `PackageInstaller` dialog launch in 100% Pure Rust. Signed with **Android v3.2 Hybrid Post-Quantum (`K0 RSA-4096` + `Classical RSA-4096` + `FIPS 204 ML-DSA`)**. |
+| 🔄 **Pure Rust In-App Auto-Updater &amp; PQC Signing** | Non-blocking startup update check via `ureq 3.6` + `rustls`/`ring` over GitHub Releases / `update.json`, verified APK cache, and native Android 10–15 `PackageInstaller` dialog launch via `jni 0.22` in 100% Pure Rust. Signed with **Android v3.2 Hybrid Post-Quantum (`K0 RSA-4096` + `Classical RSA-4096` + `FIPS 204 ML-DSA`)**. |
 
 ---
 
 ## 🏗️ Workspace Architecture
 
 ```text
-subs-editor-app/
+SubsEditor/
 ├── crates/
 │   ├── sub_media/          # #![forbid(unsafe_code)] · SWFM 5-level Peak+RMS mipmap, VAD, shot cuts
 │   ├── sub_app_core/       # #![forbid(unsafe_code)] · 2D WindowSizeClass, QC/CPS telemetry,
 │   │                       #   HTML/ASS styling & bulk engine, Regex & Diff search, Shift/FPS, BiDi, updater
-│   └── sub_app_ui/         # Shared Android (cdylib) + Desktop Slint 1.19 host
-│                           #   media_engine (FFmpeg 9.1), playback_engine (Video + JNI AudioTrack),
-│                           #   video_tools (Remux / Multi-Softsub / Combined), file_io, updater_client
+│   └── sub_app_ui/         # Shared Android (cdylib) + Desktop Slint 1.19.1 host
+│                           #   media_engine (FFmpeg 9.1), playback_engine (Video + jni 0.22 AudioTrack),
+│                           #   video_tools (Remux / Multi-Softsub / Combined), guide_data, file_io, updater_client (ureq 3.6)
 ├── ui/
-│   ├── main.slint          # Root Window with Android 15 safe-area-insets & font imports
+│   ├── main.slint          # Root Window with Android 15 safe-area-insets, hierarchical Back handler & font imports
 │   ├── tokens.slint        # Monochrome Graphite Dark tokens & shared models
 │   ├── fonts/              # Bundled Persian TTFs (Vazirmatn, IRANSansX, Yekan Bakh, SF Arabic, Ravi, Far.Khodkar)
 │   ├── components/         # Pure vector Path icons, CPS VU meter, WaveformTimeline, VideoSubtitleOverlay, CueStyleBar
-│   └── screens/            # ProjectHub, Editor, StylesSheet, ImportSheet, ExportSheet,
+│   └── screens/            # ProjectHub, Editor, GuideView, AboutSheet, StylesSheet, ImportSheet, ExportSheet,
 │                           #   VideoToolsSheet, FileBrowserSheet, SyncSheet, SearchSheet, SettingsSheet
 ├── vendor/subs-editor-core/# Vendored subcore & subbitmap (30+ formats, UTF-8/16/Win-1256, QC)
 ├── scripts/                # Local Pure Rust Android build helper

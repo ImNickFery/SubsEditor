@@ -732,7 +732,7 @@ jobs:
             "version": "${VER}",
             "version_code": ${CODE},
             "name": "Subs Editor ${TAG}",
-            "notes": "100% Pure Rust + Slint 1.19 subtitle studio with all 4 Android ABIs + Universal APK, bundled FFmpeg 9.1, Rich HTML/ASS styling, HiDPI waveform, and Android 15 in-app auto-updater.",
+            "notes": "100% Pure Rust + Slint 1.19.1 subtitle studio with all 4 Android ABIs + Universal APK, bundled FFmpeg 9.1, Rich HTML/ASS styling, HiDPI centered-playhead waveform, built-in Studio Guide, and Android 15 in-app auto-updater.",
             "apk_universal_url": "${BASE}/SubsEditor-${TAG}-android-universal.apk",
             "apk_arm64_url": "${BASE}/SubsEditor-${TAG}-android-arm64-v8a.apk",
             "apk_armv7_url": "${BASE}/SubsEditor-${TAG}-android-armeabi-v7a.apk",
@@ -761,6 +761,6 @@ jobs:
             | **`SubsEditor-${{ steps.meta.outputs.tag }}-android-x86_64.apk`** | 64-bit x86 (`x86_64`) | Android emulators (MuMuPlayer, WSA) & x86_64 Chromebooks |
             | **`SubsEditor-${{ steps.meta.outputs.tag }}-android-x86.apk`** | 32-bit x86 (`x86`) | 32-bit Android emulators & Intel tablets |
 
-            - Built in **100% Pure Rust `1.100.1` + Slint `1.19`** (zero Kotlin, zero Java, zero Gradle)
+            - Built with **Rust `1.100.1`** (Edition 2024) + **Slint `1.19.1`** (`jni 0.22.5` · `ureq 3.6.0` · `subcore`)
             - Bundled ultra-lightweight **FFmpeg `9.1`** + **6 Persian fonts** (`Vazirmatn` default)
             - Signed with **Android v3.2 Hybrid Post-Quantum (`RSA-4096` + `FIPS 204 ML-DSA`)** for seamless in-app updates

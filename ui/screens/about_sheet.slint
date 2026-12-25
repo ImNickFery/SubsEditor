@@ -322,8 +322,8 @@ export component AboutSheet inherits Rectangle {
 
                             Text {
                                 text: root.is-persian
-                                    ? "برنامه Subs Editor با هدف ساخت یک محیط کاری سریع، دقیق و بدون حواس‌پرتی برای مترجمان و زمان‌بندان زیرنویس فارسی و انگلیسی طراحی شده است. کل پروژه از هسته پردازش زیرنویس تا رابط کاربری اندروید و دسکتاپ به‌طور کامل با زبان Rust (بدون Kotlin، Java یا Gradle) توسعه یافته و به‌صورت آفلاین روی دستگاه اجرا می‌شود."
-                                    : "Subs Editor is designed as a fast, distraction-free studio for subtitle translators and timers across Android and desktop. From the subtitle parsing and QC engine to the native interface, the entire application is written 100% in Rust (zero Kotlin, Java, or Gradle) and runs completely offline on your device.";
+                                    ? "برنامه Subs Editor با هدف ساخت یک محیط کاری سریع، دقیق و بدون حواس‌پرتی برای مترجمان و زمان‌بندان زیرنویس فارسی و انگلیسی طراحی شده است. کل پروژه از هسته پردازش زیرنویس تا رابط کاربری اندروید و دسکتاپ با Rust، Slint و FFmpeg توسعه یافته و به‌صورت آفلاین روی دستگاه اجرا می‌شود."
+                                    : "Subs Editor is designed as a fast, distraction-free studio for subtitle translators and timers across Android and desktop. From the subtitle parsing and QC engine to the native interface, the entire application is built with Rust, Slint, and FFmpeg and runs completely offline on your device.";
                                 font-family: root.ui-font-family;
                                 font-size: 12px;
                                 color: Tokens.text-secondary;
@@ -422,7 +422,7 @@ export component AboutSheet inherits Rectangle {
                                 SpecRow {
                                     is-persian: root.is-persian; ui-font-family: root.ui-font-family;
                                     label: root.is-persian ? "موتور رابط کاربری" : "UI engine";
-                                    value: "Slint 1.19 (100% Native)";
+                                    value: "Slint 1.19.1 (100% Native)";
                                 }
                                 SpecRow {
                                     is-persian: root.is-persian; ui-font-family: root.ui-font-family;
@@ -452,7 +452,7 @@ export component AboutSheet inherits Rectangle {
                                 SpecRow {
                                     is-persian: root.is-persian; ui-font-family: root.ui-font-family;
                                     label: root.is-persian ? "مخزن کد منبع" : "Source repository";
-                                    value: "github.com/ImNickFery/subs-editor-app";
+                                    value: "github.com/ImNickFery/SubsEditor";
                                     show-divider: false;
                                 }
                             }

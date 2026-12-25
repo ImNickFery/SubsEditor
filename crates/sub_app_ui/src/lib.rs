@@ -1,7 +1,7 @@
 //! Pure Rust cross-platform UI host powered by **Slint 1.19.1** + `sub_app_core` + `sub_media`.
 //!
 //! Runs identically on **Android** (`android_main` via `backend-android-activity-06`),
-//! **Windows**, **macOS**, and **Linux** — zero Kotlin, zero Java, zero Gradle.
+//! **Windows**, **macOS**, and **Linux** using Rust 1.100.1, Slint 1.19.1, and FFmpeg 9.1.
 
 mod file_io;
 mod guide_data;
