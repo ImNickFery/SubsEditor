@@ -136,32 +136,37 @@ export component VideoSubtitleOverlay inherits Rectangle {
         }
     }
 
-    // Simultaneous active cues indicator pill
-    if root.overlap-count >= 2: Rectangle {
+    // Simultaneous active cues indicator pill (snug top-left width; never crosses centered \an8 signs)
+    if root.overlap-count >= 2: HorizontalLayout {
         x: 8px;
         y: 8px;
         height: 20px;
-        border-radius: Tokens.radius-xs;
-        background: #141415cc;
-        border-width: 1px;
-        border-color: Tokens.qc-warn;
-        HorizontalLayout {
-            padding-left: 6px;
-            padding-right: 6px;
-            spacing: 4px;
-            Rectangle {
-                width: 5px;
-                height: 5px;
-                y: 7px;
-                border-radius: 3px;
-                background: Tokens.qc-warn;
-            }
-            Text {
-                text: root.overlap-count + (root.is-persian ? " خط هم‌زمان" : " active");
-                font-family: root.ui-font-family;
-                font-size: 9.5px;
-                color: Tokens.qc-warn;
-                vertical-alignment: center;
+        alignment: start;
+        Rectangle {
+            horizontal-stretch: 0;
+            height: 20px;
+            border-radius: Tokens.radius-xs;
+            background: #141415dd;
+            border-width: 1px;
+            border-color: Tokens.qc-warn;
+            HorizontalLayout {
+                padding-left: 6px;
+                padding-right: 6px;
+                spacing: 4px;
+                Rectangle {
+                    width: 5px;
+                    height: 5px;
+                    y: 7px;
+                    border-radius: 3px;
+                    background: Tokens.qc-warn;
+                }
+                Text {
+                    text: root.overlap-count + (root.is-persian ? " خط هم‌زمان" : " active");
+                    font-family: root.ui-font-family;
+                    font-size: 9.5px;
+                    color: Tokens.qc-warn;
+                    vertical-alignment: center;
+                }
             }
         }
     }

@@ -87,6 +87,7 @@ export component CueStyleBar inherits VerticalLayout {
 
         // 1. Color Chip
         Rectangle {
+            horizontal-stretch: 0;
             height: 28px;
             border-radius: Tokens.radius-xs;
             background: root.open-tray == 1 ? Tokens.bg-active : Tokens.bg-base;
@@ -119,6 +120,7 @@ export component CueStyleBar inherits VerticalLayout {
 
         // 2. Position (\an1..9) Chip
         Rectangle {
+            horizontal-stretch: 0;
             height: 28px;
             border-radius: Tokens.radius-xs;
             background: root.active-align != 2 ? #22352c : (root.open-tray == 2 ? Tokens.bg-active : Tokens.bg-base);
@@ -140,6 +142,7 @@ export component CueStyleBar inherits VerticalLayout {
 
         // 2b. Quick ASS Styles & Bulk Styling Studio trigger
         Rectangle {
+            horizontal-stretch: 0;
             height: 28px;
             border-radius: Tokens.radius-xs;
             background: Tokens.bg-base;
@@ -162,6 +165,7 @@ export component CueStyleBar inherits VerticalLayout {
 
         // 3. Optional ASS Style Name badge
         if root.ass-style-name != "": Rectangle {
+            horizontal-stretch: 0;
             height: 28px;
             border-radius: Tokens.radius-xs;
             background: #1a2130;
@@ -182,6 +186,7 @@ export component CueStyleBar inherits VerticalLayout {
 
         // 4. Optional Locked ASS FX badge (\fad, \blur, \pos, \move, \clip preserved safely)
         if root.has-ass-fx: Rectangle {
+            horizontal-stretch: 0;
             height: 28px;
             border-radius: Tokens.radius-xs;
             background: #2c2315;
@@ -202,6 +207,7 @@ export component CueStyleBar inherits VerticalLayout {
 
         // 5. Optional One-Tap Broken Tag Repair chip (e.g. unclosed `<i>`)
         if root.has-broken-tags: Rectangle {
+            horizontal-stretch: 0;
             height: 28px;
             border-radius: Tokens.radius-xs;
             background: Tokens.qc-err-bg;
@@ -226,6 +232,7 @@ export component CueStyleBar inherits VerticalLayout {
 
         // 6. </> Raw Markup Toggle (auto-highlighted for Multi-Span cues or manual Raw Mode)
         Rectangle {
+            horizontal-stretch: 0;
             height: 28px;
             border-radius: Tokens.radius-xs;
             background: root.raw-mode ? #22352c : (root.is-multi-span ? #2c2315 : Tokens.bg-base);

@@ -1961,6 +1961,7 @@ fn spawn_update_check(
 }
 
 type SharedWaveform = Arc<Mutex<Option<(u64, WaveformMipmap, Vec<VadSegment>, bool)>>>;
+type SharedRecentHydration = Arc<Mutex<Option<(String, Option<VideoProbe>, Option<Subtitle>)>>>;
 
 fn spawn_waveform_job(path: PathBuf, sw: SharedWaveform, wf_gen: Arc<AtomicU64>) {
     let my_gen = wf_gen.fetch_add(1, Ordering::SeqCst) + 1;
@@ -1983,6 +1984,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
     let playback = Rc::new(PlaybackEngine::new());
     let latest_release: Arc<Mutex<Option<ReleaseInfo>>> = Arc::new(Mutex::new(None));
     let shared_waveform: SharedWaveform = Arc::new(Mutex::new(None));
+    let shared_recent_hydration: SharedRecentHydration = Arc::new(Mutex::new(None));
     let waveform_gen: Arc<AtomicU64> = Arc::new(AtomicU64::new(0));
     let vt_running_flag: Arc<AtomicBool> = Arc::new(AtomicBool::new(false));
     let vt_cancel_handle: Arc<Mutex<Option<VideoJobCancelHandle>>> = Arc::new(Mutex::new(None));
@@ -2015,6 +2017,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
     let wf_timer = slint::Timer::default();
     {
         let sw = Arc::clone(&shared_waveform);
+        let sh = Arc::clone(&shared_recent_hydration);
         let wg = Arc::clone(&waveform_gen);
         let st = Rc::clone(&state);
         let uw = ui.as_weak();
@@ -2022,6 +2025,43 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             slint::TimerMode::Repeated,
             std::time::Duration::from_millis(500),
             move || {
+                if let Some((proj_id, probe_opt, ref_opt)) = sh.lock().ok().and_then(|mut g| g.take()) {
+                    let mut s = st.borrow_mut();
+                    if s.active_project_id == proj_id {
+                        let mut changed = false;
+                        if let Some(info) = probe_opt {
+                            s.video_w = info.width;
+                            s.video_h = info.height;
+                            s.video_duration_ms = info.duration_ms;
+                            s.embedded_track_labels.clear();
+                            let tracks: Vec<SubTrackData> = info
+                                .sub_tracks
+                                .into_iter()
+                                .map(|t| {
+                                    let lbl = format!("#{} · {} ({})", t.sub_index + 1, t.language, t.codec);
+                                    s.embedded_track_labels.push(lbl.clone());
+                                    SubTrackData {
+                                        sub_index: t.sub_index as i32,
+                                        label: lbl.into(),
+                                    }
+                                })
+                                .collect();
+                            if let Some(u) = uw.upgrade() {
+                                u.set_embedded_tracks(ModelRc::new(VecModel::from(tracks)));
+                            }
+                            changed = true;
+                        }
+                        if let Some(rsub) = ref_opt {
+                            s.ref_sub = Some(rsub);
+                            let n = s.ctrl.subtitle.cues.len();
+                            s.file_meta = format!("{} · UTF-8 · {n} cues (Bilingual)", s.project_format);
+                            changed = true;
+                        }
+                        if changed && let Some(u) = uw.upgrade() {
+                            sync_to_window(&u, &s);
+                        }
+                    }
+                }
                 let ready = sw.lock().ok().and_then(|mut g| g.take());
                 if let Some((gen_id, wf, vad, from_cache)) = ready
                     && gen_id == wg.load(Ordering::SeqCst)
@@ -2191,6 +2231,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         let st = Rc::clone(&state);
         let pb = Rc::clone(&playback);
         let sw = Arc::clone(&shared_waveform);
+        let sh = Arc::clone(&shared_recent_hydration);
         let wg = Arc::clone(&waveform_gen);
         let uw = ui_weak.clone();
         ui.on_open_recent_project(move |idx| {
@@ -2263,18 +2304,23 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 loaded_main = Some((rep.subtitle, "SRT".to_string()));
             }
 
-            // 2. Resolve optional reference subtitle (disk or embedded track)
+            // 2. Resolve fast disk reference subtitle synchronously; defer heavy MKV track demux to background!
             let mut loaded_ref: Option<Subtitle> = None;
+            let mut deferred_embedded_ref: Option<usize> = None;
             if let Some(ref rp) = disk_ref_pb
                 && let Ok(rep) = import_subtitle_file(rp)
             {
                 loaded_ref = Some(rep.subtitle);
-            } else if rec.embedded_ref_track >= 0
-                && let Some(ref vp) = video_pb
-                && let Ok(bytes) = extract_embedded_subtitle(vp, rec.embedded_ref_track as usize)
-                && let Ok(rep) = import_subtitle_bytes(&bytes)
-            {
-                loaded_ref = Some(rep.subtitle);
+            } else if rec.embedded_ref_track >= 0 && video_pb.is_some() {
+                if loaded_main.is_some() {
+                    // Defer full-MKV embedded reference demux off the UI thread (zero cold-boot ANR!)
+                    deferred_embedded_ref = Some(rec.embedded_ref_track as usize);
+                } else if let Some(ref vp) = video_pb
+                    && let Ok(bytes) = extract_embedded_subtitle(vp, rec.embedded_ref_track as usize)
+                    && let Ok(rep) = import_subtitle_bytes(&bytes)
+                {
+                    loaded_ref = Some(rep.subtitle);
+                }
             }
 
             // If only embedded/disk reference exists and main was never saved, seed blank bilingual cues
@@ -2342,40 +2388,28 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 format!("{fmt_tag} · UTF-8 · {n} cues")
             };
 
-            // 4. Reattach video + probe + waveform if video still exists on disk
+            // 4. Reattach video + non-blocking background probe/ref-demux + cached waveform (zero UI-thread stall!)
             s.real_waveform = None;
             s.real_vad.clear();
             s.embedded_track_labels.clear();
             if let Some(vp) = video_pb {
                 s.video_path = Some(vp.clone());
-                if let Ok(info) = probe_video(&vp) {
-                    s.video_w = info.width;
-                    s.video_h = info.height;
-                    s.video_duration_ms = info.duration_ms;
-                    let tracks: Vec<SubTrackData> = info
-                        .sub_tracks
-                        .into_iter()
-                        .map(|t| {
-                            let lbl = format!("#{} · {} ({})", t.sub_index + 1, t.language, t.codec);
-                            s.embedded_track_labels.push(lbl.clone());
-                            SubTrackData {
-                                sub_index: t.sub_index as i32,
-                                label: lbl.into(),
-                            }
-                        })
-                        .collect();
-                    if let Some(u) = uw.upgrade() {
-                        u.set_embedded_tracks(ModelRc::new(VecModel::from(tracks)));
+                spawn_video_frame_fetch(uw.clone(), vp.clone(), s.playhead_ms, s.video_w, s.video_h);
+                spawn_waveform_job(vp.clone(), Arc::clone(&sw), Arc::clone(&wg));
+                let sh_bg = Arc::clone(&sh);
+                let proj_id_bg = s.active_project_id.clone();
+                std::thread::spawn(move || {
+                    let probe_opt = probe_video(&vp).ok();
+                    let ref_opt = deferred_embedded_ref.and_then(|tr_idx| {
+                        extract_embedded_subtitle(&vp, tr_idx)
+                            .ok()
+                            .and_then(|bytes| import_subtitle_bytes(&bytes).ok())
+                            .map(|rep| rep.subtitle)
+                    });
+                    if let Ok(mut slot) = sh_bg.lock() {
+                        *slot = Some((proj_id_bg, probe_opt, ref_opt));
                     }
-                    spawn_video_frame_fetch(
-                        uw.clone(),
-                        vp.clone(),
-                        s.playhead_ms,
-                        info.width,
-                        info.height,
-                    );
-                }
-                spawn_waveform_job(vp, Arc::clone(&sw), Arc::clone(&wg));
+                });
             } else {
                 wg.fetch_add(1, Ordering::SeqCst);
                 s.video_path = None;
