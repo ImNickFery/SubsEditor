@@ -89,7 +89,7 @@ export component EditorScreen inherits Rectangle {
     in property <bool> has-video-frame: false;
     in property <bool> is-playing: false;
     in property <string> playback-speed-label: "1.0x";
-    in property <string> playhead-tc: "00:00.0";
+    in property <string> playhead-tc: "00:00.000";
     in property <float> playhead-ratio: 0.45;
     in property <float> waveform-scroll-ratio: 0.0;
     in property <float> waveform-thumb-ratio: 0.12;
@@ -150,6 +150,7 @@ export component EditorScreen inherits Rectangle {
     callback waveform-down(float);
     callback waveform-move(float);
     callback waveform-up();
+    callback waveform-resized(int, int);
 
     background: Tokens.bg-base;
 
@@ -798,6 +799,7 @@ export component EditorScreen inherits Rectangle {
                         waveform-down(r) => { root.waveform-down(r); }
                         waveform-move(r) => { root.waveform-move(r); }
                         waveform-up => { root.waveform-up(); }
+                        waveform-resized(w, h) => { root.waveform-resized(w, h); }
                     }
                 }
 
@@ -1028,6 +1030,7 @@ export component EditorScreen inherits Rectangle {
                     waveform-down(r) => { root.waveform-down(r); }
                     waveform-move(r) => { root.waveform-move(r); }
                     waveform-up => { root.waveform-up(); }
+                    waveform-resized(w, h) => { root.waveform-resized(w, h); }
                 }
                 Rectangle { height: 1px; background: Tokens.border-hairline; }
 
@@ -1889,23 +1892,23 @@ export component EditorScreen inherits Rectangle {
                 }
             }
 
-            // Tab 2: Timing (Zero-dead-space collapsible video preview + Full Waveform + Start/End Adjuster)
+            // Tab 2: Timing (Zero-dead-space collapsible video preview + Active Cue Strip + HiDPI Waveform + Start/End Adjuster)
             if root.mobile-tab == 2: VerticalLayout {
                 vertical-stretch: 1;
                 if root.has-video-frame: Rectangle {
-                    height: root.video-collapsed ? 0px : 180px;
+                    height: root.video-collapsed ? 0px : 200px;
                     background: #070708;
                     clip: true;
                     animate height { duration: 200ms; easing: ease-out; }
                     Image {
                         width: parent.width;
-                        height: 180px;
+                        height: 200px;
                         source: root.video-frame-image;
                         image-fit: contain;
                     }
                     if !root.video-collapsed: VideoSubtitleOverlay {
                         width: parent.width;
-                        height: 180px;
+                        height: 200px;
                         top-cues: root.overlay-top-cues;
                         mid-cues: root.overlay-mid-cues;
                         bot-cues: root.overlay-bot-cues;
@@ -2005,6 +2008,89 @@ export component EditorScreen inherits Rectangle {
                         }
                     }
                 }
+                // Compact Active Cue Preview Strip (visually linked by amber accent to active waveform block; tap to edit)
+                if root.active-cue-id > 0: Rectangle {
+                    height: 44px;
+                    background: Tokens.bg-card;
+                    Rectangle { y: 0px; width: parent.width; height: 1px; background: Tokens.border-hairline; }
+                    HorizontalLayout {
+                        padding: 0px;
+                        spacing: 0px;
+
+                        // Right/left 3px accent bar matching active cue severity or selection amber
+                        if !root.is-persian: Rectangle {
+                            width: 3px;
+                            background: root.active-severity >= 3 ? Tokens.qc-err :
+                                        root.active-severity == 2 ? Tokens.qc-warn : #fbbf24;
+                        }
+
+                        if root.is-persian: Rectangle {
+                            width: 34px;
+                            height: parent.height;
+                            EditIcon {
+                                width: 15px; height: 15px;
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                icon-color: Tokens.text-muted;
+                            }
+                        }
+
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            padding-left: 10px;
+                            padding-right: 10px;
+                            alignment: center;
+                            spacing: 2px;
+                            HorizontalLayout {
+                                spacing: 6px;
+                                Text {
+                                    text: "#" + root.active-cue-index-label + " · " + root.active-duration-label;
+                                    font-size: 10px;
+                                    font-weight: 600;
+                                    color: #fbbf24;
+                                    vertical-alignment: center;
+                                }
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: root.active-cps-label;
+                                    font-size: 10px;
+                                    color: root.active-severity >= 3 ? Tokens.qc-err-text :
+                                           root.active-severity == 2 ? Tokens.qc-warn : Tokens.text-muted;
+                                    horizontal-alignment: right;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            Text {
+                                text: root.active-text != "" ? root.active-text : (root.active-ref != "" ? root.active-ref : "—");
+                                font-family: root.active-text != "" ? root.active-font-family : root.ui-font-family;
+                                font-italic: root.active-text != "" && root.active-is-italic;
+                                font-weight: (root.active-text != "" && root.active-is-bold) ? 700 : 400;
+                                font-size: 12px;
+                                color: root.active-text != "" ? (root.active-has-color ? root.active-color : Tokens.text-primary) : Tokens.text-muted;
+                                overflow: elide;
+                                horizontal-alignment: root.active-text != "" ? (root.active-is-rtl ? right : left) : (root.is-persian ? right : left);
+                            }
+                        }
+
+                        if !root.is-persian: Rectangle {
+                            width: 34px;
+                            height: parent.height;
+                            EditIcon {
+                                width: 15px; height: 15px;
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                icon-color: Tokens.text-muted;
+                            }
+                        }
+
+                        if root.is-persian: Rectangle {
+                            width: 3px;
+                            background: root.active-severity >= 3 ? Tokens.qc-err :
+                                        root.active-severity == 2 ? Tokens.qc-warn : #fbbf24;
+                        }
+                    }
+                    TouchArea { clicked => { root.select-mobile-tab(1); } }
+                }
                 WaveformTimeline {
                     vertical-stretch: 1;
                     waveform-image: root.waveform-image;
@@ -2026,6 +2112,7 @@ export component EditorScreen inherits Rectangle {
                     waveform-down(r) => { root.waveform-down(r); }
                     waveform-move(r) => { root.waveform-move(r); }
                     waveform-up => { root.waveform-up(); }
+                    waveform-resized(w, h) => { root.waveform-resized(w, h); }
                 }
                 // Active Cue Start / End Time Adjuster (direct millisecond precision + Playhead snap)
                 Rectangle {

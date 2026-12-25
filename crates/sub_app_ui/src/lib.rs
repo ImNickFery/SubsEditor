@@ -138,6 +138,9 @@ struct UiState {
     playback_speed: f32,
     waveform_drag: WaveformDragMode,
     waveform_drag_dirty: bool,
+    wf_canvas_w: u32,
+    wf_canvas_h: u32,
+    wf_pixel_scale: f32,
     cached_sev_map: RefCell<BTreeMap<usize, QcSeverity>>,
     browse_scroll_seq: i32,
     // Tag-shielded rich styling editor state
@@ -217,6 +220,9 @@ impl UiState {
             playback_speed: 1.0,
             waveform_drag: WaveformDragMode::None,
             waveform_drag_dirty: false,
+            wf_canvas_w: 800,
+            wf_canvas_h: 160,
+            wf_pixel_scale: 2.0,
             cached_sev_map: RefCell::new(BTreeMap::new()),
             browse_scroll_seq: 0,
             raw_markup_mode: false,
@@ -560,10 +566,15 @@ fn fmt_tc(ms: i64) -> String {
 
 fn fmt_tc_short(ms: i64) -> String {
     let abs = ms.unsigned_abs();
+    let h = abs / 3_600_000;
     let m = (abs % 3_600_000) / 60_000;
     let s = (abs % 60_000) / 1000;
-    let t = (abs % 1000) / 100;
-    format!("{m:02}:{s:02}.{t}")
+    let rem_ms = abs % 1000;
+    if h > 0 {
+        format!("{h}:{m:02}:{s:02}.{rem_ms:03}")
+    } else {
+        format!("{m:02}:{s:02}.{rem_ms:03}")
+    }
 }
 
 fn fmt_ruler_label(ms: i64) -> String {
@@ -664,6 +675,16 @@ fn render_waveform_image(
     let ms_to_x =
         |ms: i64| -> i32 { (((ms - start_ms) as f64 / span_ms as f64) * width as f64) as i32 };
 
+    // Resolution-independent pixel scale (1:1 square pixels across any canvas aspect ratio)
+    let scale = state.wf_pixel_scale.clamp(1.0, 2.5);
+    let d1 = scale.round().max(1.0) as i32;
+    let d2 = (2.0 * scale).round().max(2.0) as i32;
+    let vad_h = (4.0 * scale).round().clamp(4.0, 10.0) as i32;
+    let wave_top = (3.0 * scale).round().max(3.0) as i32;
+    let wave_bot = (height as i32 - vad_h - d1 - 1).max(wave_top + 20);
+    let wave_h = wave_bot - wave_top;
+    let mid_y = wave_top + wave_h / 2;
+
     // 1. Subtle 1s / 2s / 5s vertical grid lines aligned with the native vector time ruler above
     let major = if span_ms > 18_000 {
         5_000
@@ -678,21 +699,16 @@ fn render_waveform_image(
         let tx = ms_to_x(tick);
         let is_major = tick % major == 0;
         if is_major || minor >= 500 {
-            // Whisper-quiet grid so cue start/end boundaries always stand out unmistakably
+            // Whisper-quiet 1px hairline grid so cue start/end boundaries always stand out unmistakably
             let (gr, gg, gb) = if is_major { (20, 26, 33) } else { (14, 18, 24) };
-            for y in 0..(height as i32 - 5) {
+            for y in 0..wave_bot {
                 set_px(pixels, tx, y, gr, gg, gb);
             }
         }
         tick += minor;
     }
 
-    // 2. Subtitle Edit-style full-height auto-gained emerald Peak + RMS waveform
-    let wave_top = 4i32;
-    let wave_bot = (height as i32 - 8).max(wave_top + 20);
-    let wave_h = wave_bot - wave_top;
-    let mid_y = wave_top + wave_h / 2;
-
+    // 2. Subtitle Edit-style full-height HiDPI auto-gained emerald Peak + RMS waveform
     // Subtle horizontal zero-crossing baseline
     for x in 0..width as i32 {
         set_px(pixels, x, mid_y, 26, 46, 38);
@@ -703,33 +719,70 @@ fn render_waveform_image(
         let e_us = end_ms.max(1) as u64 * 1000;
         let (bin_us, bins) = wf.slice_for_viewport(s_us, e_us, width as usize);
         if bin_us > 0 && !bins.is_empty() {
-            // Auto-gain normalization so quiet movie dialogue fills ~78% of waveform height
-            let max_peak = bins
-                .iter()
-                .map(|b| b.peak)
-                .max()
-                .unwrap_or(0)
-                .max(42) as f64;
-            let gain = (255.0 / max_peak).min(5.0);
+            // 97th-percentile O(N) histogram auto-gain: dialogue stays crisp & legible even if one spike hits 255
+            let mut hist = [0u32; 256];
+            for b in bins {
+                hist[b.peak as usize] += 1;
+            }
+            let target = ((bins.len() as f64) * 0.97) as u32;
+            let mut acc = 0u32;
+            let mut ref_peak = 42u8;
+            for (val, &cnt) in hist.iter().enumerate() {
+                acc += cnt;
+                if acc >= target {
+                    ref_peak = (val as u8).max(36);
+                    break;
+                }
+            }
+            let gain = (245.0 / ref_peak as f64).min(6.0);
             let base_idx = s_us / bin_us;
-            let half_h = (wave_h as f64) * 0.46;
+            let half_h = (wave_h as f64) * 0.44;
+            let us_per_px = (span_ms as f64 * 1000.0) / (width.max(1) as f64);
 
             for x in 0..width as i32 {
-                let ms = start_ms + ((x as f64 / width as f64) * span_ms as f64) as i64;
-                if ms < 0 {
+                let t0_us = (start_ms as f64) * 1000.0 + (x as f64) * us_per_px;
+                let t1_us = t0_us + us_per_px;
+                if t1_us <= 0.0 {
                     continue;
                 }
-                let abs_idx = (ms as u64 * 1000) / bin_us;
-                let Some(rel_idx) = abs_idx.checked_sub(base_idx) else {
+                let f0 = (t0_us.max(0.0) / bin_us as f64) - (base_idx as f64);
+                let f1 = (t1_us.max(0.0) / bin_us as f64) - (base_idx as f64);
+                if f1 < 0.0 {
                     continue;
+                }
+                let (peak_val, rms_val) = if f1 - f0 >= 1.0 {
+                    // Zoomed out / 1x: max-pool peak and average rms across all bins covered by this pixel
+                    let i0 = (f0.max(0.0).floor() as usize).min(bins.len() - 1);
+                    let i1 = (f1.max(0.0).floor() as usize).min(bins.len() - 1).max(i0);
+                    let mut p_max = 0u8;
+                    let mut r_sum = 0u32;
+                    let count = (i1 - i0 + 1) as u32;
+                    for b in &bins[i0..=i1] {
+                        if b.peak > p_max {
+                            p_max = b.peak;
+                        }
+                        r_sum += b.rms as u32;
+                    }
+                    (p_max as f64, (r_sum as f64) / (count as f64))
+                } else {
+                    // Zoomed in: smooth linear interpolation between adjacent bins (zero chunky columns)
+                    let pos = f0.max(0.0);
+                    let i0 = pos.floor() as usize;
+                    if i0 >= bins.len() {
+                        continue;
+                    }
+                    let frac = pos - (i0 as f64);
+                    let b0 = bins[i0];
+                    let b1 = bins.get(i0 + 1).copied().unwrap_or(b0);
+                    let p = (b0.peak as f64) * (1.0 - frac) + (b1.peak as f64) * frac;
+                    let r = (b0.rms as f64) * (1.0 - frac) + (b1.rms as f64) * frac;
+                    (p, r)
                 };
-                let Some(b) = bins.get(rel_idx as usize) else {
-                    continue;
-                };
-                let norm_peak = ((b.peak as f64 * gain) / 255.0).clamp(0.0, 1.0);
-                let norm_rms = ((b.rms as f64 * gain) / 255.0).clamp(0.0, norm_peak);
-                let ph = (norm_peak * half_h) as i32;
-                let rh = (norm_rms * half_h) as i32;
+
+                let norm_peak = ((peak_val * gain) / 255.0).clamp(0.0, 1.0);
+                let norm_rms = ((rms_val * gain) / 255.0).clamp(0.0, norm_peak);
+                let ph = (norm_peak * half_h).round() as i32;
+                let rh = (norm_rms * half_h).round() as i32;
 
                 if ph > 0 {
                     // Outer Peak envelope (deep Subtitle Edit emerald)
@@ -795,20 +848,22 @@ fn render_waveform_image(
         }
         let is_sel = blk.id == state.active_cue_id;
         let (y1, y2) = if !any_overlap {
-            (wave_top + 2, wave_bot - 2)
+            (wave_top + d1, wave_bot - d1)
         } else if blk.lane == 0 {
-            (wave_top + 2, mid_y - 2)
+            (wave_top + d1, mid_y - d1)
         } else {
-            (mid_y + 2, wave_bot - 2)
+            (mid_y + d1, wave_bot - d1)
         };
 
-        // Crisp 1px dark outer gutter slit separates touching/tightly-spaced consecutive cues cleanly
-        let (gx1, gx2) = if x2 - x1 >= 8 {
+        // Crisp 1dp dark outer gutter slit separates touching/tightly-spaced consecutive cues cleanly
+        let (gx1, gx2) = if x2 - x1 >= 6 * d1 {
             for y in y1..=y2 {
-                set_px(pixels, x1, y, 7, 9, 12);
-                set_px(pixels, x2, y, 7, 9, 12);
+                for dx in 0..d1 {
+                    set_px(pixels, x1 + dx, y, 7, 9, 12);
+                    set_px(pixels, x2 - dx, y, 7, 9, 12);
+                }
             }
-            (x1 + 1, x2 - 1)
+            (x1 + d1, x2 - d1)
         } else {
             (x1, x2)
         };
@@ -816,15 +871,15 @@ fn render_waveform_image(
         // Subtle alternating parity shade (cobalt vs indigo) makes adjacent cue boundaries pop effortlessly
         let is_odd = (blk.num & 1) == 1;
         let (fr, fg, fb, fa) = if is_sel {
-            (251, 191, 36, 60) // Warm luminous amber overlay for active cue
+            (251, 191, 36, 56) // Warm luminous amber overlay for active cue
         } else if blk.sev == Some(QcSeverity::Error) {
-            (229, 72, 77, 50)
+            (229, 72, 77, 48)
         } else if blk.sev == Some(QcSeverity::Warning) {
-            (217, 164, 65, 44)
+            (217, 164, 65, 42)
         } else if is_odd {
-            (108, 102, 238, 46) // Subtle deep indigo-slate for odd cues
+            (108, 102, 238, 42) // Subtle deep indigo-slate for odd cues
         } else {
-            (48, 126, 236, 46) // Classic Subtitle Edit cool cobalt for even cues
+            (48, 126, 236, 42) // Classic Subtitle Edit cool cobalt for even cues
         };
 
         // Distinct Start (brighter) vs End (slightly softer) vertical boundary colors
@@ -846,59 +901,62 @@ fn render_waveform_image(
             }
         }
 
-        // Crisp vertical Start & End boundary bars + tiny corner bracket notches (no full horizontal lines)
-        let notch = if is_sel { 6 } else { 5 };
+        // Crisp HiDPI vertical Start & End boundary bars + 1dp corner bracket notches (no full horizontal lines)
+        let notch_w = ((if is_sel { 7.0 } else { 5.0 }) * scale).round() as i32;
+        let grip_half = ((12.0 * scale).round() as i32).min(((y2 - y1) / 4).max(4));
         let b_mid = (y1 + y2) / 2;
+        let sel_bar = d2; // 2dp active handle
+        let idle_bar = d1; // 1dp inactive edge
         for y in y1..=y2 {
             if is_sel {
-                set_px(pixels, gx1, y, sr, sg, sb);
-                set_px(pixels, gx2, y, er, eg, eb);
-                if gx1 + 1 < gx2 {
-                    set_px(pixels, gx1 + 1, y, sr, sg, sb);
-                }
-                if gx1 + 2 < gx2 {
-                    set_px(pixels, gx1 + 2, y, sr, sg, sb);
-                }
-                if gx2 - 1 > gx1 {
-                    set_px(pixels, gx2 - 1, y, er, eg, eb);
-                }
-                if gx2 - 2 > gx1 {
-                    set_px(pixels, gx2 - 2, y, er, eg, eb);
+                for dx in 0..sel_bar {
+                    if gx1 + dx < gx2 {
+                        set_px(pixels, gx1 + dx, y, sr, sg, sb);
+                    }
+                    if gx2 - dx > gx1 {
+                        set_px(pixels, gx2 - dx, y, er, eg, eb);
+                    }
                 }
                 // Tactile centered bright-gold grip tabs on active Start & End handles
-                if (y - b_mid).abs() <= 9 && gx2 - gx1 >= 14 {
-                    set_px(pixels, gx1 + 1, y, 254, 240, 138);
-                    set_px(pixels, gx1 + 2, y, 254, 240, 138);
-                    set_px(pixels, gx1 + 3, y, 254, 240, 138);
-                    set_px(pixels, gx2 - 1, y, 254, 240, 138);
-                    set_px(pixels, gx2 - 2, y, 254, 240, 138);
-                    set_px(pixels, gx2 - 3, y, 254, 240, 138);
+                if (y - b_mid).abs() <= grip_half && gx2 - gx1 >= 10 * d1 {
+                    for dx in 1..=(sel_bar + d1 / 2) {
+                        if gx1 + dx < gx2 {
+                            set_px(pixels, gx1 + dx, y, 254, 240, 138);
+                        }
+                        if gx2 - dx > gx1 {
+                            set_px(pixels, gx2 - dx, y, 254, 240, 138);
+                        }
+                    }
                 }
             } else {
-                blend_px(pixels, gx1, y, sr, sg, sb, 220);
-                if gx1 + 1 < gx2 {
-                    blend_px(pixels, gx1 + 1, y, sr, sg, sb, 170);
-                }
-                blend_px(pixels, gx2, y, er, eg, eb, 195);
-                if gx2 - 1 > gx1 {
-                    blend_px(pixels, gx2 - 1, y, er, eg, eb, 135);
+                for dx in 0..idle_bar {
+                    let al = if dx == 0 { 225 } else { 170 };
+                    let ar = if dx == 0 { 195 } else { 140 };
+                    if gx1 + dx < gx2 {
+                        blend_px(pixels, gx1 + dx, y, sr, sg, sb, al);
+                    }
+                    if gx2 - dx > gx1 {
+                        blend_px(pixels, gx2 - dx, y, er, eg, eb, ar);
+                    }
                 }
             }
         }
 
-        // Tiny inward corner bracket ticks (┌ └ and ┐ ┘) define exact block corners without horizontal lines
-        if gx2 - gx1 >= 12 {
-            let l_end = (gx1 + notch).min(gx2 - 1);
-            let r_start = (gx2 - notch).max(gx1 + 1);
+        // Crisp 1dp inward corner bracket ticks (┌ └ and ┐ ┘) define exact block corners without horizontal lines
+        if gx2 - gx1 >= 8 * d1 {
+            let l_end = (gx1 + notch_w).min(gx2 - 1);
+            let r_start = (gx2 - notch_w).max(gx1 + 1);
             let a_l = if is_sel { 255 } else { 205 };
             let a_r = if is_sel { 255 } else { 180 };
-            for x in gx1..=l_end {
-                blend_px(pixels, x, y1, sr, sg, sb, a_l);
-                blend_px(pixels, x, y2, sr, sg, sb, a_l);
-            }
-            for x in r_start..=gx2 {
-                blend_px(pixels, x, y1, er, eg, eb, a_r);
-                blend_px(pixels, x, y2, er, eg, eb, a_r);
+            for dy in 0..d1 {
+                for x in gx1..=l_end {
+                    blend_px(pixels, x, y1 + dy, sr, sg, sb, a_l);
+                    blend_px(pixels, x, y2 - dy, sr, sg, sb, a_l);
+                }
+                for x in r_start..=gx2 {
+                    blend_px(pixels, x, y1 + dy, er, eg, eb, a_r);
+                    blend_px(pixels, x, y2 - dy, er, eg, eb, a_r);
+                }
             }
         }
 
@@ -916,20 +974,24 @@ fn render_waveform_image(
         }
     }
 
-    // Crisp horizontal lane separator when overlapping cues split into 2 vertical tracks
+    // Crisp 1dp horizontal lane separator when overlapping cues split into 2 vertical tracks
     if any_overlap {
-        for x in 0..width as i32 {
-            set_px(pixels, x, mid_y, 7, 9, 12);
+        for dy in 0..d1 {
+            let ly = mid_y - d1 / 2 + dy;
+            for x in 0..width as i32 {
+                set_px(pixels, x, ly, 7, 9, 12);
+            }
         }
     }
 
     // 4. Shot-change vertical golden dashed lines
     if state.snap_cut {
+        let dash = (4.0 * scale).round().max(3.0) as i32;
         for &sc in &state.shot_changes_ms {
             if sc >= start_ms && sc <= end_ms {
                 let sx = ms_to_x(sc);
                 for y in 0..wave_bot {
-                    if (y / 4) % 2 == 0 {
+                    if (y / dash) % 2 == 0 {
                         set_px(pixels, sx, y, 217, 164, 65);
                     }
                 }
@@ -937,9 +999,9 @@ fn render_waveform_image(
         }
     }
 
-    // 5. Sleek 4px Speech VAD indicator bar at the very bottom edge
+    // 5. Sleek 4dp Speech VAD indicator bar at the very bottom edge
     if state.snap_vad && !state.real_vad.is_empty() {
-        let vad_y1 = (height as i32 - 5).max(wave_bot);
+        let vad_y1 = (height as i32 - vad_h - 1).max(wave_bot);
         let vad_y2 = (height as i32 - 1).max(vad_y1 + 1);
         for seg in &state.real_vad {
             let sm = seg.start.as_millis_rounded();
@@ -1306,7 +1368,8 @@ fn sync_waveform_fast(ui: &AppWindow, state: &UiState) {
     ui.set_playhead_tc(SharedString::from(fmt_tc_short(state.playhead_ms)));
     ui.set_ruler_ticks(ModelRc::new(VecModel::from(compute_ruler_ticks(state))));
     let sev_guard = state.cached_sev_map.borrow();
-    let (wf_img, wf_labels) = render_waveform_image(state, &sev_guard, 720, 140);
+    let (wf_img, wf_labels) =
+        render_waveform_image(state, &sev_guard, state.wf_canvas_w, state.wf_canvas_h);
     ui.set_waveform_image(wf_img);
     ui.set_block_labels(ModelRc::new(VecModel::from(wf_labels)));
     sync_video_overlay(ui, state);
@@ -1898,7 +1961,8 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
     ui.set_waveform_thumb_ratio(thumb_ratio);
     ui.set_playhead_tc(SharedString::from(fmt_tc_short(state.playhead_ms)));
     ui.set_ruler_ticks(ModelRc::new(VecModel::from(compute_ruler_ticks(state))));
-    let (wf_img, wf_labels) = render_waveform_image(state, &sev_map, 720, 140);
+    let (wf_img, wf_labels) =
+        render_waveform_image(state, &sev_map, state.wf_canvas_w, state.wf_canvas_h);
     ui.set_waveform_image(wf_img);
     ui.set_block_labels(ModelRc::new(VecModel::from(wf_labels)));
     sync_video_overlay(ui, state);
@@ -4542,6 +4606,37 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 && let Some(ref vp) = s.video_path
             {
                 spawn_video_frame_fetch(uw.clone(), vp.clone(), s.playhead_ms, s.video_w, s.video_h);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_waveform_resized(move |w_dp, h_dp| {
+            if w_dp < 80 || h_dp < 32 {
+                return;
+            }
+            let wf = w_dp as f32;
+            let hf = h_dp as f32;
+            // Exact uniform HiDPI scale (1:1 square pixels, capped at ~520k px & 1440w for instant 60 FPS redraw)
+            let area = (wf * hf).max(1.0);
+            let scale = 2.0_f32
+                .min((520_000.0 / area).sqrt())
+                .min(1440.0 / wf)
+                .clamp(1.0, 2.0);
+            let pw = ((wf * scale).round() as u32).max(160);
+            let ph = ((hf * scale).round() as u32).max(64);
+            let mut s = st.borrow_mut();
+            let dw = (pw as i32 - s.wf_canvas_w as i32).abs();
+            let dh = (ph as i32 - s.wf_canvas_h as i32).abs();
+            if dw < 4 && dh < 4 {
+                return;
+            }
+            s.wf_canvas_w = pw;
+            s.wf_canvas_h = ph;
+            s.wf_pixel_scale = pw as f32 / wf;
+            if let Some(u) = uw.upgrade() {
+                sync_waveform_fast(&u, &s);
             }
         });
     }

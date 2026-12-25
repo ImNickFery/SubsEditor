@@ -59,7 +59,7 @@ export component AppWindow inherits Window {
     in property <int> sub-font-en-idx: 0;
 
     // Auto-update state
-    in property <string> current-version: "0.3.1";
+    in property <string> current-version: "0.3.2";
     in property <bool> auto-check-updates: true;
     in property <bool> update-available: false;
     in property <string> update-tag: "";
@@ -210,7 +210,7 @@ export component AppWindow inherits Window {
     in property <bool> has-video-frame: false;
     in property <bool> is-playing: false;
     in property <string> playback-speed-label: "1.0x";
-    in property <string> playhead-tc: "00:00.0";
+    in property <string> playhead-tc: "00:00.000";
     in property <float> playhead-ratio: 0.45;
     in property <float> waveform-scroll-ratio: 0.0;
     in property <float> waveform-thumb-ratio: 0.12;
@@ -351,6 +351,7 @@ export component AppWindow inherits Window {
     callback waveform-down(float);
     callback waveform-move(float);
     callback waveform-up();
+    callback waveform-resized(int, int);
 
     Rectangle {
         width: 100%;
@@ -524,6 +525,7 @@ export component AppWindow inherits Window {
                 waveform-down(r) => { root.waveform-down(r); }
                 waveform-move(r) => { root.waveform-move(r); }
                 waveform-up => { root.waveform-up(); }
+                waveform-resized(w, h) => { root.waveform-resized(w, h); }
             }
 
             if root.import-open: ImportSheet {

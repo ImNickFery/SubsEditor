@@ -6,7 +6,7 @@ export component WaveformTimeline inherits Rectangle {
     in property <image> waveform-image;
     in property <[RulerTickData]> ruler-ticks;
     in property <[WaveformBlockLabel]> block-labels;
-    in property <string> playhead-tc: "00:00.0";
+    in property <string> playhead-tc: "00:00.000";
     in property <float> playhead-ratio: 0.45; // 0..1 across visible window
     in property <string> zoom-label: "1.0x";
     in property <bool> snap-cut: true;
@@ -25,6 +25,11 @@ export component WaveformTimeline inherits Rectangle {
     callback waveform-down(float);
     callback waveform-move(float);
     callback waveform-up();
+    callback waveform-resized(int, int);
+
+    init => {
+        root.waveform-resized(wf-canvas.img-w, wf-canvas.img-h);
+    }
 
     background: #0b0e12;
     border-width: root.compact ? 0px : 1px;
@@ -123,10 +128,14 @@ export component WaveformTimeline inherits Rectangle {
         if !root.compact: Rectangle { height: 1px; background: Tokens.border-hairline; }
 
         // Subtitle Edit-inspired Native Vector Time Ruler + Waveform Canvas
-        Rectangle {
+        wf-canvas := Rectangle {
             vertical-stretch: 1;
             clip: true;
             background: #0b0e12;
+            property <int> img-w: Math.round(self.width / 1px);
+            property <int> img-h: Math.round(Math.max(1px, self.height - 20px) / 1px);
+            changed img-w => { root.waveform-resized(self.img-w, self.img-h); }
+            changed img-h => { root.waveform-resized(self.img-w, self.img-h); }
 
             // Fixed-height crisp vector MM:SS Time Ruler (never stretches with waveform height)
             Rectangle {
@@ -221,21 +230,24 @@ export component WaveformTimeline inherits Rectangle {
                 background: #f43f5e;
             }
 
-            // Playhead cap pill on the native ruler bar (visible only when playhead is inside viewport)
+            // Playhead cap pill on the native ruler bar (auto-sized for 00:45.621 & 1:02:14.350)
             if root.playhead-ratio >= 0.0 && root.playhead-ratio <= 1.0: Rectangle {
-                x: Math.clamp(parent.width * root.playhead-ratio - 28px, 4px, parent.width - 60px);
+                x: Math.clamp(parent.width * root.playhead-ratio - self.width / 2, 4px, Math.max(4px, parent.width - self.width - 4px));
                 y: 2px;
-                width: 56px;
                 height: 16px;
                 border-radius: 3px;
                 background: #f43f5e;
-                Text {
-                    text: root.playhead-tc;
-                    color: #ffffff;
-                    font-size: 9px;
-                    font-weight: 600;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
+                HorizontalLayout {
+                    padding-left: 6px;
+                    padding-right: 6px;
+                    Text {
+                        text: root.playhead-tc;
+                        color: #ffffff;
+                        font-size: 9px;
+                        font-weight: 600;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
                 }
             }
 

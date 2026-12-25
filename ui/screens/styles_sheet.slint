@@ -1,34 +1,257 @@
 import { Tokens, AssStyleItemData } from "../tokens.slint";
 import { CloseIcon, EditIcon } from "../components/icons.slint";
 
-component BulkSwatch inherits Rectangle {
+component SwatchButton inherits Rectangle {
     in property <color> swatch-color;
     in property <string> hex-value;
     in property <bool> active: false;
-    callback picked(string);
+    callback picked(string, color);
 
-    width: 26px;
-    height: 26px;
-    border-radius: Tokens.radius-xs;
+    width: 28px;
+    height: 28px;
+    border-radius: Tokens.radius-sm;
     background: root.active ? Tokens.bg-active : Tokens.bg-card;
     border-width: root.active ? 1.5px : 1px;
     border-color: root.active ? Tokens.text-primary : Tokens.border-hairline;
 
     Rectangle {
-        x: 5px; y: 5px;
-        width: 16px; height: 16px;
+        x: 6px;
+        y: 6px;
+        width: 16px;
+        height: 16px;
         border-radius: 8px;
         background: root.swatch-color;
         border-width: 1px;
         border-color: #00000044;
     }
 
-    TouchArea { clicked => { root.picked(root.hex-value); } }
+    TouchArea { clicked => { root.picked(root.hex-value, root.swatch-color); } }
 }
 
-// Phase 2 Studio Sheet:
-// Tab 0 -> ASS [V4+ Styles] Manager (presets, inline creator/editor, apply to active cue)
-// Tab 1 -> Smart Bulk Styling Rules (Lyrics ♪, Signs [...], Notes (...), Italic, Repair All Tags, Sync from Reference)
+// Quiet monochrome studio chip with one honest 8px color dot (no neon borders or rainbow chrome)
+component PresetChip inherits Rectangle {
+    in property <string> label;
+    in property <color> dot-color;
+    in property <bool> is-persian: true;
+    callback triggered();
+
+    horizontal-stretch: 1;
+    height: 36px;
+    border-radius: Tokens.radius-sm;
+    background: ta.pressed ? Tokens.bg-active : Tokens.bg-base;
+    border-width: 1px;
+    border-color: Tokens.border-hairline;
+    animate background { duration: 100ms; easing: ease-out; }
+
+    HorizontalLayout {
+        alignment: center;
+        spacing: 6px;
+        padding-left: 8px;
+        padding-right: 8px;
+
+        if !root.is-persian: Rectangle {
+            width: 8px;
+            height: 8px;
+            y: 14px;
+            border-radius: 4px;
+            background: root.dot-color;
+        }
+        Text {
+            text: root.label;
+            font-size: 11px;
+            font-weight: 500;
+            color: Tokens.text-primary;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        if root.is-persian: Rectangle {
+            width: 8px;
+            height: 8px;
+            y: 14px;
+            border-radius: 4px;
+            background: root.dot-color;
+        }
+    }
+
+    ta := TouchArea { clicked => { root.triggered(); } }
+}
+
+// Real miniature 16:9 cinema monitor preview showing actual subtitle color, weight & \an1..9 position
+component MiniStagePreview inherits Rectangle {
+    in property <color> primary-color: #ededed;
+    in property <bool> bold: false;
+    in property <bool> italic: false;
+    in property <bool> opaque-box: false;
+    in property <int> alignment: 2;
+    in property <bool> is-persian: true;
+    in property <string> ui-font-family: "";
+
+    width: 64px;
+    height: 44px;
+    border-radius: Tokens.radius-sm;
+    background: #0a0b0d;
+    border-width: 1px;
+    border-color: Tokens.border-hairline;
+    clip: true;
+
+    // Subtle 16:9 safe-area frame guide
+    Rectangle {
+        x: 4px;
+        y: 4px;
+        width: parent.width - 8px;
+        height: parent.height - 8px;
+        border-radius: 2px;
+        border-width: 1px;
+        border-color: #ffffff09;
+    }
+
+    VerticalLayout {
+        padding: 6px;
+        alignment: root.alignment >= 7 ? start : (root.alignment >= 4 ? center : end);
+
+        HorizontalLayout {
+            alignment: (root.alignment == 1 || root.alignment == 4 || root.alignment == 7) ? start :
+                       ((root.alignment == 3 || root.alignment == 6 || root.alignment == 9) ? end : center);
+
+            Rectangle {
+                horizontal-stretch: 0;
+                border-radius: 2px;
+                background: root.opaque-box ? #000000cc : transparent;
+                HorizontalLayout {
+                    padding-left: root.opaque-box ? 4px : 0px;
+                    padding-right: root.opaque-box ? 4px : 0px;
+                    padding-top: root.opaque-box ? 1px : 0px;
+                    padding-bottom: root.opaque-box ? 1px : 0px;
+                    Text {
+                        text: root.is-persian ? "نمونه" : "Sub";
+                        font-family: root.is-persian ? root.ui-font-family : "";
+                        font-size: 9.5px;
+                        font-weight: root.bold ? 700 : 500;
+                        font-italic: root.italic;
+                        color: root.primary-color;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Quiet monochrome list row for Bulk Styling one-tap actions (full RTL mirroring)
+component BulkRecipeRow inherits Rectangle {
+    in property <bool> is-persian: true;
+    in property <string> ui-font-family: "";
+    in property <string> title;
+    in property <string> subtitle;
+    in property <color> dot-color: #ededed;
+    in property <bool> show-count: true;
+    in property <int> count: 0;
+    in property <color> count-color: Tokens.text-secondary;
+    in property <bool> show-divider: true;
+    callback triggered();
+
+    height: 52px;
+    background: ta.pressed ? Tokens.bg-raised : transparent;
+    animate background { duration: 100ms; easing: ease-out; }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 12px;
+
+        // RTL: count pill sits on the LEFT; LTR: dot sits on the LEFT
+        if root.is-persian && root.show-count: Rectangle {
+            horizontal-stretch: 0;
+            height: 22px;
+            y: 15px;
+            border-radius: Tokens.radius-xs;
+            background: Tokens.bg-raised;
+            HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+                Text {
+                    text: root.count + "";
+                    font-size: 11px;
+                    font-weight: 500;
+                    color: root.count-color;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
+        if !root.is-persian: Rectangle {
+            width: 8px;
+            height: 8px;
+            y: 22px;
+            border-radius: 4px;
+            background: root.dot-color;
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: root.title;
+                font-family: root.ui-font-family;
+                font-size: 12px;
+                font-weight: 500;
+                color: Tokens.text-primary;
+                overflow: elide;
+                horizontal-alignment: root.is-persian ? right : left;
+            }
+            Text {
+                text: root.subtitle;
+                font-family: root.ui-font-family;
+                font-size: 10px;
+                color: Tokens.text-muted;
+                overflow: elide;
+                horizontal-alignment: root.is-persian ? right : left;
+            }
+        }
+
+        if root.is-persian: Rectangle {
+            width: 8px;
+            height: 8px;
+            y: 22px;
+            border-radius: 4px;
+            background: root.dot-color;
+        }
+
+        if !root.is-persian && root.show-count: Rectangle {
+            horizontal-stretch: 0;
+            height: 22px;
+            y: 15px;
+            border-radius: Tokens.radius-xs;
+            background: Tokens.bg-raised;
+            HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+                Text {
+                    text: root.count + "";
+                    font-size: 11px;
+                    font-weight: 500;
+                    color: root.count-color;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+
+    if root.show-divider: Rectangle {
+        x: 12px;
+        y: parent.height - 1px;
+        width: parent.width - 24px;
+        height: 1px;
+        background: Tokens.border-hairline;
+    }
+
+    ta := TouchArea { clicked => { root.triggered(); } }
+}
+
+// Studio-grade ASS [V4+ Styles] & Bulk Styling Sheet
+// Pure monochrome graphite chrome, full RTL mirroring, 4px spacing grid,
+// nested radii (12 -> 8 -> 6 -> 4), and live 16:9 cinema-monitor subtitle previews.
 export component StylesSheet inherits Rectangle {
     in property <bool> is-persian: true;
     in property <string> ui-font-family: "";
@@ -42,12 +265,12 @@ export component StylesSheet inherits Rectangle {
     in property <bool> has-ref-sub: false;
 
     callback close();
-    callback create-preset-style(string); // "sign", "lyrics", "thought"
+    callback create-preset-style(string);
     callback save-ass-style(string, string, int, string, string, bool, bool, bool, bool, int);
     callback apply-ass-style-active(string);
     callback delete-ass-style(string);
-    callback run-quick-recipe(string); // "lyrics_yellow", "signs_cyan", "repair_tags", "sync_ref", "clear_all"
-    callback run-custom-bulk(int, string, int, int, int); // pattern, color_cmd ("keep"|"reset"|"#HEX"), align (0=keep|1..9), italic_mode (-1=keep,0=off,1=on), bold_mode (-1=keep,0=off,1=on)
+    callback run-quick-recipe(string);
+    callback run-custom-bulk(int, string, int, int, int);
 
     private property <int> active-tab: 0; // 0=ASS Styles, 1=Bulk Styling
     private property <bool> editor-open: false;
@@ -55,6 +278,7 @@ export component StylesSheet inherits Rectangle {
     private property <string> ed-font: "Vazirmatn";
     private property <int> ed-size: 46;
     private property <string> ed-primary-hex: "#FFE066";
+    private property <color> ed-preview-color: #FFE066;
     private property <string> ed-outline-hex: "#000000";
     private property <bool> ed-bold: false;
     private property <bool> ed-italic: false;
@@ -63,11 +287,11 @@ export component StylesSheet inherits Rectangle {
     private property <int> ed-align: 2;
 
     // Custom bulk builder state
-    private property <int> bulk-pattern: 0; // 0=Lyrics, 1=Signs, 2=Notes, 3=Italic, 4=All
-    private property <string> bulk-color-cmd: "#FFE066"; // "keep", "reset", or "#HEX"
-    private property <int> bulk-align: 8; // 0=keep, 1..9
-    private property <int> bulk-italic-mode: -1; // -1=keep, 0=off, 1=on
-    private property <int> bulk-bold-mode: -1;   // -1=keep, 0=off, 1=on
+    private property <int> bulk-pattern: 0;
+    private property <string> bulk-color-cmd: "#FFE066";
+    private property <int> bulk-align: 8;
+    private property <int> bulk-italic-mode: -1;
+    private property <int> bulk-bold-mode: -1;
 
     private property <int> selected-match-count:
         root.bulk-pattern == 0 ? root.lyrics-count :
@@ -75,12 +299,12 @@ export component StylesSheet inherits Rectangle {
         root.bulk-pattern == 2 ? root.notes-count :
         root.bulk-pattern == 3 ? root.italic-count : root.all-cues-count;
 
-    background: #000000b5;
+    background: #000000b8;
     TouchArea { clicked => { root.close(); } }
 
     Rectangle {
-        width: Math.min(parent.width - 20px, 560px);
-        height: Math.min(parent.height - 32px, 680px);
+        width: Math.min(parent.width - 24px, 540px);
+        height: Math.min(parent.height - 48px, 648px);
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         border-radius: Tokens.radius-lg;
@@ -92,177 +316,369 @@ export component StylesSheet inherits Rectangle {
         TouchArea {}
 
         VerticalLayout {
-            // Header
+            // 1. RTL-Mirrored Studio Header (52px)
             Rectangle {
-                height: 48px;
+                height: 52px;
                 background: Tokens.bg-deep;
                 HorizontalLayout {
-                    padding-left: 14px;
-                    padding-right: 4px;
+                    padding-left: root.is-persian ? 4px : 16px;
+                    padding-right: root.is-persian ? 16px : 4px;
+                    spacing: 8px;
+
+                    if root.is-persian: Rectangle {
+                        width: 44px;
+                        height: 44px;
+                        y: 4px;
+                        border-radius: Tokens.radius-sm;
+                        background: close-rtl-ta.pressed ? Tokens.bg-active : transparent;
+                        CloseIcon {
+                            width: 16px;
+                            height: 16px;
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            icon-color: Tokens.text-secondary;
+                        }
+                        close-rtl-ta := TouchArea { clicked => { root.close(); } }
+                    }
+
                     Text {
-                        text: root.is-persian ? "استایل‌های ASS و استایل‌دهی دسته‌ای" : "ASS Styles & Bulk Styling";
+                        text: root.is-persian ? "استایل‌ها و فرمت‌دهی" : "Styles & Formatting";
                         font-family: root.ui-font-family;
                         font-size: 14px;
-                        font-weight: 600;
+                        font-weight: 500;
                         color: Tokens.text-primary;
                         vertical-alignment: center;
                         horizontal-stretch: 1;
                         horizontal-alignment: root.is-persian ? right : left;
                     }
-                    Rectangle {
-                        width: 44px; height: 44px;
-                        CloseIcon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.text-secondary; }
-                        TouchArea { clicked => { root.close(); } }
+
+                    if !root.is-persian: Rectangle {
+                        width: 44px;
+                        height: 44px;
+                        y: 4px;
+                        border-radius: Tokens.radius-sm;
+                        background: close-ltr-ta.pressed ? Tokens.bg-active : transparent;
+                        CloseIcon {
+                            width: 16px;
+                            height: 16px;
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            icon-color: Tokens.text-secondary;
+                        }
+                        close-ltr-ta := TouchArea { clicked => { root.close(); } }
                     }
                 }
             }
 
             Rectangle { height: 1px; background: Tokens.border-hairline; }
 
-            // 2-Tab Bar
+            // 2. Unified Studio Underline Tab Bar (40px — matches Browse filter strip, RTL-mirrored)
             Rectangle {
-                height: 38px;
+                height: 40px;
                 background: Tokens.bg-deep;
                 HorizontalLayout {
-                    padding: 5px;
-                    spacing: 6px;
-                    Rectangle {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    spacing: 8px;
+
+                    // Left tab slot: in Persian = Tab 1 (Bulk), in English = Tab 0 (ASS Styles)
+                    tab-left := Rectangle {
                         horizontal-stretch: 1;
-                        border-radius: Tokens.radius-sm;
-                        background: root.active-tab == 0 ? Tokens.bg-active : transparent;
-                        border-width: root.active-tab == 0 ? 1px : 0px;
-                        border-color: Tokens.border-strong;
-                        Text {
-                            text: (root.is-persian ? "استایل‌های ASS (" : "ASS Styles (") + root.ass-styles.length + ")";
-                            font-family: root.ui-font-family;
-                            font-size: 11.5px;
-                            font-weight: root.active-tab == 0 ? 600 : 400;
-                            color: root.active-tab == 0 ? Tokens.text-primary : Tokens.text-muted;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
+                        property <bool> is-this-active: root.is-persian ? (root.active-tab == 1) : (root.active-tab == 0);
+                        HorizontalLayout {
+                            alignment: center;
+                            spacing: 6px;
+                            Text {
+                                text: root.is-persian ? "اعمال دسته‌ای" : "ASS Styles";
+                                font-family: root.ui-font-family;
+                                font-size: 12px;
+                                font-weight: tab-left.is-this-active ? 500 : 400;
+                                color: tab-left.is-this-active ? Tokens.text-primary : Tokens.text-muted;
+                                vertical-alignment: center;
+                            }
+                            if !root.is-persian: Rectangle {
+                                horizontal-stretch: 0;
+                                height: 18px;
+                                y: 11px;
+                                border-radius: Tokens.radius-xs;
+                                background: tab-left.is-this-active ? Tokens.bg-raised : transparent;
+                                HorizontalLayout {
+                                    padding-left: 5px;
+                                    padding-right: 5px;
+                                    Text {
+                                        text: root.ass-styles.length + "";
+                                        font-size: 10px;
+                                        color: tab-left.is-this-active ? Tokens.text-secondary : Tokens.text-muted;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
                         }
-                        TouchArea { clicked => { root.active-tab = 0; } }
+                        if tab-left.is-this-active: Rectangle {
+                            x: 12px;
+                            y: parent.height - 2px;
+                            width: parent.width - 24px;
+                            height: 2px;
+                            border-radius: 1px;
+                            background: Tokens.qc-ok;
+                        }
+                        TouchArea { clicked => { root.active-tab = root.is-persian ? 1 : 0; } }
                     }
-                    Rectangle {
+
+                    // Right tab slot: in Persian = Tab 0 (ASS Styles), in English = Tab 1 (Bulk)
+                    tab-right := Rectangle {
                         horizontal-stretch: 1;
-                        border-radius: Tokens.radius-sm;
-                        background: root.active-tab == 1 ? Tokens.bg-active : transparent;
-                        border-width: root.active-tab == 1 ? 1px : 0px;
-                        border-color: Tokens.border-strong;
-                        Text {
-                            text: root.is-persian ? "استایل‌دهی دسته‌ای هوشمند" : "Smart Bulk Styling";
-                            font-family: root.ui-font-family;
-                            font-size: 11.5px;
-                            font-weight: root.active-tab == 1 ? 600 : 400;
-                            color: root.active-tab == 1 ? Tokens.qc-ok : Tokens.text-muted;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
+                        property <bool> is-this-active: root.is-persian ? (root.active-tab == 0) : (root.active-tab == 1);
+                        HorizontalLayout {
+                            alignment: center;
+                            spacing: 6px;
+                            if root.is-persian: Rectangle {
+                                horizontal-stretch: 0;
+                                height: 18px;
+                                y: 11px;
+                                border-radius: Tokens.radius-xs;
+                                background: tab-right.is-this-active ? Tokens.bg-raised : transparent;
+                                HorizontalLayout {
+                                    padding-left: 5px;
+                                    padding-right: 5px;
+                                    Text {
+                                        text: root.ass-styles.length + "";
+                                        font-size: 10px;
+                                        color: tab-right.is-this-active ? Tokens.text-secondary : Tokens.text-muted;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+                            Text {
+                                text: root.is-persian ? "استایل‌های سند" : "Bulk Styling";
+                                font-family: root.ui-font-family;
+                                font-size: 12px;
+                                font-weight: tab-right.is-this-active ? 500 : 400;
+                                color: tab-right.is-this-active ? Tokens.text-primary : Tokens.text-muted;
+                                vertical-alignment: center;
+                            }
                         }
-                        TouchArea { clicked => { root.active-tab = 1; } }
+                        if tab-right.is-this-active: Rectangle {
+                            x: 12px;
+                            y: parent.height - 2px;
+                            width: parent.width - 24px;
+                            height: 2px;
+                            border-radius: 1px;
+                            background: Tokens.qc-ok;
+                        }
+                        TouchArea { clicked => { root.active-tab = root.is-persian ? 0 : 1; } }
                     }
                 }
             }
 
             Rectangle { height: 1px; background: Tokens.border-hairline; }
 
-            // TAB 0: ASS [V4+ Styles] Manager
+            // =====================================================================
+            // TAB 0: ASS [V4+ Styles] Studio
+            // =====================================================================
             if root.active-tab == 0: Flickable {
                 vertical-stretch: 1;
                 content-width: self.width;
 
                 VerticalLayout {
                     alignment: start;
-                    padding: 12px;
-                    spacing: 10px;
+                    padding: 16px;
+                    spacing: 20px;
 
-                    // Quick Broadcast Preset Creators
-                    Text {
-                        text: root.is-persian ? "افزودن سریع استایل آماده" : "Quick Broadcast Presets";
-                        font-family: root.ui-font-family;
-                        font-size: 11px;
-                        color: Tokens.text-muted;
-                        horizontal-alignment: root.is-persian ? right : left;
-                    }
-                    HorizontalLayout {
-                        spacing: 6px;
-                        Rectangle {
-                            horizontal-stretch: 1; height: 32px; border-radius: Tokens.radius-sm;
-                            background: #13222b; border-width: 1px; border-color: #67e8f955;
-                            Text { text: "+ Sign ↑8"; font-size: 10.5px; font-weight: 600; color: #67e8f9; horizontal-alignment: center; vertical-alignment: center; }
-                            TouchArea { clicked => { root.create-preset-style("sign"); } }
-                        }
-                        Rectangle {
-                            horizontal-stretch: 1; height: 32px; border-radius: Tokens.radius-sm;
-                            background: #272211; border-width: 1px; border-color: #ffe06655;
-                            Text { text: "+ Lyrics ♪"; font-size: 10.5px; font-weight: 600; font-italic: true; color: #ffe066; horizontal-alignment: center; vertical-alignment: center; }
-                            TouchArea { clicked => { root.create-preset-style("lyrics"); } }
-                        }
-                        Rectangle {
-                            horizontal-stretch: 1; height: 32px; border-radius: Tokens.radius-sm;
-                            background: #22192d; border-width: 1px; border-color: #d8b4fe55;
-                            Text { text: "+ Thought"; font-size: 10.5px; font-weight: 600; font-italic: true; color: #d8b4fe; horizontal-alignment: center; vertical-alignment: center; }
-                            TouchArea { clicked => { root.create-preset-style("thought"); } }
-                        }
-                        Rectangle {
-                            width: 68px; height: 32px; border-radius: Tokens.radius-sm;
-                            background: Tokens.bg-raised; border-width: 1px; border-color: Tokens.border-strong;
-                            Text { text: root.is-persian ? "+ جدید" : "+ New"; font-family: root.ui-font-family; font-size: 10.5px; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; }
-                            TouchArea {
-                                clicked => {
-                                    root.ed-name = "Custom";
-                                    root.ed-font = "Vazirmatn";
-                                    root.ed-size = 46;
-                                    root.ed-primary-hex = "#FFE066";
-                                    root.ed-outline-hex = "#000000";
-                                    root.ed-bold = false;
-                                    root.ed-italic = false;
-                                    root.ed-underline = false;
-                                    root.ed-opaque-box = false;
-                                    root.ed-align = 2;
-                                    root.editor-open = true;
+                    // Section 1: Quick Preset Creators (quiet monochrome + honest 8px swatch dots)
+                    VerticalLayout {
+                        spacing: 8px;
+
+                        HorizontalLayout {
+                            spacing: 8px;
+                            if root.is-persian: Rectangle {
+                                horizontal-stretch: 0;
+                                height: 24px;
+                                border-radius: Tokens.radius-xs;
+                                background: new-rtl-ta.pressed ? Tokens.bg-active : Tokens.bg-raised;
+                                border-width: 1px;
+                                border-color: Tokens.border-strong;
+                                HorizontalLayout {
+                                    padding-left: 10px;
+                                    padding-right: 10px;
+                                    Text {
+                                        text: "+ استایل جدید";
+                                        font-family: root.ui-font-family;
+                                        font-size: 10.5px;
+                                        font-weight: 500;
+                                        color: Tokens.text-primary;
+                                        vertical-alignment: center;
+                                    }
                                 }
+                                new-rtl-ta := TouchArea {
+                                    clicked => {
+                                        root.ed-name = "Custom";
+                                        root.ed-font = "Vazirmatn";
+                                        root.ed-size = 46;
+                                        root.ed-primary-hex = "#FFE066";
+                                        root.ed-preview-color = #FFE066;
+                                        root.ed-outline-hex = "#000000";
+                                        root.ed-bold = false;
+                                        root.ed-italic = false;
+                                        root.ed-underline = false;
+                                        root.ed-opaque-box = false;
+                                        root.ed-align = 2;
+                                        root.editor-open = true;
+                                    }
+                                }
+                            }
+                            Text {
+                                text: root.is-persian ? "افزودن پیش‌فرض آماده" : "Quick presets";
+                                font-family: root.ui-font-family;
+                                font-size: 11.5px;
+                                font-weight: 500;
+                                color: Tokens.text-secondary;
+                                horizontal-stretch: 1;
+                                vertical-alignment: center;
+                                horizontal-alignment: root.is-persian ? right : left;
+                            }
+                            if !root.is-persian: Rectangle {
+                                horizontal-stretch: 0;
+                                height: 24px;
+                                border-radius: Tokens.radius-xs;
+                                background: new-ltr-ta.pressed ? Tokens.bg-active : Tokens.bg-raised;
+                                border-width: 1px;
+                                border-color: Tokens.border-strong;
+                                HorizontalLayout {
+                                    padding-left: 10px;
+                                    padding-right: 10px;
+                                    Text {
+                                        text: "+ New style";
+                                        font-size: 10.5px;
+                                        font-weight: 500;
+                                        color: Tokens.text-primary;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                                new-ltr-ta := TouchArea {
+                                    clicked => {
+                                        root.ed-name = "Custom";
+                                        root.ed-font = "Vazirmatn";
+                                        root.ed-size = 46;
+                                        root.ed-primary-hex = "#FFE066";
+                                        root.ed-preview-color = #FFE066;
+                                        root.ed-outline-hex = "#000000";
+                                        root.ed-bold = false;
+                                        root.ed-italic = false;
+                                        root.ed-underline = false;
+                                        root.ed-opaque-box = false;
+                                        root.ed-align = 2;
+                                        root.editor-open = true;
+                                    }
+                                }
+                            }
+                        }
+
+                        HorizontalLayout {
+                            spacing: 8px;
+                            PresetChip {
+                                label: "Thought";
+                                dot-color: #D8B4FE;
+                                is-persian: root.is-persian;
+                                triggered => { root.create-preset-style("thought"); }
+                            }
+                            PresetChip {
+                                label: "Lyrics";
+                                dot-color: #FFE066;
+                                is-persian: root.is-persian;
+                                triggered => { root.create-preset-style("lyrics"); }
+                            }
+                            PresetChip {
+                                label: "Sign";
+                                dot-color: #67E8F9;
+                                is-persian: root.is-persian;
+                                triggered => { root.create-preset-style("sign"); }
                             }
                         }
                     }
 
-                    // Inline Style Editor Form
+                    // Inline ASS Style Editor with Live 16:9 Cinema Monitor Preview
                     if root.editor-open: Rectangle {
                         border-radius: Tokens.radius-md;
                         background: Tokens.bg-base;
                         border-width: 1px;
-                        border-color: Tokens.qc-ok;
+                        border-color: Tokens.border-strong;
 
                         VerticalLayout {
-                            padding: 10px;
-                            spacing: 8px;
+                            padding: 12px;
+                            spacing: 12px;
 
-                            HorizontalLayout {
-                                spacing: 6px;
-                                Text {
-                                    text: root.is-persian ? "ویرایشگر استایل ASS" : "ASS Style Editor";
-                                    font-family: root.ui-font-family;
-                                    font-size: 12px;
-                                    font-weight: 600;
-                                    color: Tokens.qc-ok;
-                                    horizontal-stretch: 1;
-                                    vertical-alignment: center;
-                                    horizontal-alignment: root.is-persian ? right : left;
+                            // Live 16:9 Cinema Monitor Preview Moment
+                            Rectangle {
+                                height: 76px;
+                                border-radius: Tokens.radius-sm;
+                                background: #090a0c;
+                                border-width: 1px;
+                                border-color: Tokens.border-hairline;
+                                clip: true;
+
+                                // Subtle 10% broadcast safe-margin guide
+                                Rectangle {
+                                    x: 10px;
+                                    y: 8px;
+                                    width: parent.width - 20px;
+                                    height: parent.height - 16px;
+                                    border-radius: 3px;
+                                    border-width: 1px;
+                                    border-color: #ffffff0a;
+                                }
+
+                                VerticalLayout {
+                                    padding: 12px;
+                                    alignment: root.ed-align >= 7 ? start : (root.ed-align >= 4 ? center : end);
+
+                                    HorizontalLayout {
+                                        alignment: (root.ed-align == 1 || root.ed-align == 4 || root.ed-align == 7) ? start :
+                                                   ((root.ed-align == 3 || root.ed-align == 6 || root.ed-align == 9) ? end : center);
+                                        Rectangle {
+                                            horizontal-stretch: 0;
+                                            border-radius: Tokens.radius-xs;
+                                            background: root.ed-opaque-box ? #000000d8 : #00000080;
+                                            VerticalLayout {
+                                                padding-left: 10px;
+                                                padding-right: 10px;
+                                                padding-top: 3px;
+                                                padding-bottom: 3px;
+                                                spacing: 0px;
+                                                Text {
+                                                    text: root.is-persian ? "این یک نمونه پیش‌نمایش زیرنویس است" : "Live subtitle style preview";
+                                                    font-family: root.ed-font == "Arial" ? "" : root.ed-font;
+                                                    font-size: 13px;
+                                                    font-weight: root.ed-bold ? 700 : 400;
+                                                    font-italic: root.ed-italic;
+                                                    color: root.ed-preview-color;
+                                                    horizontal-alignment: center;
+                                                }
+                                                if root.ed-underline: Rectangle {
+                                                    height: 1px;
+                                                    background: root.ed-preview-color;
+                                                    opacity: 0.85;
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
 
                             // Name + Font Size stepper
                             HorizontalLayout {
-                                spacing: 6px;
-                                height: 34px;
+                                spacing: 8px;
+                                height: 36px;
                                 Rectangle {
                                     horizontal-stretch: 1;
-                                    border-radius: Tokens.radius-xs;
+                                    border-radius: Tokens.radius-sm;
                                     background: Tokens.bg-card;
                                     border-width: 1px;
                                     border-color: Tokens.border-strong;
                                     TextInput {
-                                        x: 8px; y: 0;
-                                        width: parent.width - 16px;
+                                        x: 10px;
+                                        y: 0;
+                                        width: parent.width - 20px;
                                         height: parent.height;
                                         text <=> root.ed-name;
                                         font-size: 12px;
@@ -272,95 +688,110 @@ export component StylesSheet inherits Rectangle {
                                     }
                                 }
                                 Rectangle {
-                                    width: 30px; border-radius: Tokens.radius-xs; background: Tokens.bg-raised;
-                                    Text { text: "-4"; font-size: 10px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
+                                    width: 32px; border-radius: Tokens.radius-sm; background: Tokens.bg-raised;
+                                    Text { text: "-"; font-size: 13px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
                                     TouchArea { clicked => { root.ed-size = Math.max(24, root.ed-size - 4); } }
                                 }
                                 Rectangle {
-                                    width: 44px; border-radius: Tokens.radius-xs; background: Tokens.bg-card;
-                                    Text { text: root.ed-size + "pt"; font-size: 10.5px; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; }
+                                    width: 48px; border-radius: Tokens.radius-sm; background: Tokens.bg-card;
+                                    border-width: 1px; border-color: Tokens.border-hairline;
+                                    Text { text: root.ed-size + "pt"; font-size: 11px; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; }
                                 }
                                 Rectangle {
-                                    width: 30px; border-radius: Tokens.radius-xs; background: Tokens.bg-raised;
-                                    Text { text: "+4"; font-size: 10px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
+                                    width: 32px; border-radius: Tokens.radius-sm; background: Tokens.bg-raised;
+                                    Text { text: "+"; font-size: 13px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
                                     TouchArea { clicked => { root.ed-size = Math.min(96, root.ed-size + 4); } }
                                 }
                             }
 
                             // Font Family pills
                             HorizontalLayout {
-                                spacing: 4px;
+                                spacing: 6px;
                                 for fnm in ["Vazirmatn", "IRANSansX", "Yekan Bakh", "Arial"]: Rectangle {
-                                    horizontal-stretch: 1; height: 26px; border-radius: Tokens.radius-xs;
-                                    background: root.ed-font == fnm ? #22352c : Tokens.bg-card;
+                                    horizontal-stretch: 1;
+                                    height: 28px;
+                                    border-radius: Tokens.radius-xs;
+                                    background: root.ed-font == fnm ? Tokens.bg-active : Tokens.bg-card;
                                     border-width: 1px;
-                                    border-color: root.ed-font == fnm ? #34d39966 : Tokens.border-hairline;
-                                    Text { text: fnm; font-size: 9.5px; color: root.ed-font == fnm ? #6ee7b7 : Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
+                                    border-color: root.ed-font == fnm ? Tokens.focus-ring : Tokens.border-hairline;
+                                    Text {
+                                        text: fnm;
+                                        font-size: 10px;
+                                        color: root.ed-font == fnm ? Tokens.text-primary : Tokens.text-secondary;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                    }
                                     TouchArea { clicked => { root.ed-font = fnm; } }
                                 }
                             }
 
                             // Primary Color Swatches
                             HorizontalLayout {
-                                spacing: 5px;
-                                Text { text: root.is-persian ? "رنگ:" : "Color:"; font-family: root.ui-font-family; font-size: 10px; color: Tokens.text-muted; vertical-alignment: center; }
-                                BulkSwatch { swatch-color: #FFFFFF; hex-value: "#FFFFFF"; active: root.ed-primary-hex == "#FFFFFF"; picked(h) => { root.ed-primary-hex = h; } }
-                                BulkSwatch { swatch-color: #FFE066; hex-value: "#FFE066"; active: root.ed-primary-hex == "#FFE066"; picked(h) => { root.ed-primary-hex = h; } }
-                                BulkSwatch { swatch-color: #67E8F9; hex-value: "#67E8F9"; active: root.ed-primary-hex == "#67E8F9"; picked(h) => { root.ed-primary-hex = h; } }
-                                BulkSwatch { swatch-color: #86EFAC; hex-value: "#86EFAC"; active: root.ed-primary-hex == "#86EFAC"; picked(h) => { root.ed-primary-hex = h; } }
-                                BulkSwatch { swatch-color: #FDA4AF; hex-value: "#FDA4AF"; active: root.ed-primary-hex == "#FDA4AF"; picked(h) => { root.ed-primary-hex = h; } }
-                                BulkSwatch { swatch-color: #D8B4FE; hex-value: "#D8B4FE"; active: root.ed-primary-hex == "#D8B4FE"; picked(h) => { root.ed-primary-hex = h; } }
-                                BulkSwatch { swatch-color: #FDBA74; hex-value: "#FDBA74"; active: root.ed-primary-hex == "#FDBA74"; picked(h) => { root.ed-primary-hex = h; } }
+                                spacing: 6px;
+                                alignment: space-between;
+                                SwatchButton { swatch-color: #FFFFFF; hex-value: "#FFFFFF"; active: root.ed-primary-hex == "#FFFFFF"; picked(h, c) => { root.ed-primary-hex = h; root.ed-preview-color = c; } }
+                                SwatchButton { swatch-color: #FFE066; hex-value: "#FFE066"; active: root.ed-primary-hex == "#FFE066"; picked(h, c) => { root.ed-primary-hex = h; root.ed-preview-color = c; } }
+                                SwatchButton { swatch-color: #67E8F9; hex-value: "#67E8F9"; active: root.ed-primary-hex == "#67E8F9"; picked(h, c) => { root.ed-primary-hex = h; root.ed-preview-color = c; } }
+                                SwatchButton { swatch-color: #86EFAC; hex-value: "#86EFAC"; active: root.ed-primary-hex == "#86EFAC"; picked(h, c) => { root.ed-primary-hex = h; root.ed-preview-color = c; } }
+                                SwatchButton { swatch-color: #FDA4AF; hex-value: "#FDA4AF"; active: root.ed-primary-hex == "#FDA4AF"; picked(h, c) => { root.ed-primary-hex = h; root.ed-preview-color = c; } }
+                                SwatchButton { swatch-color: #D8B4FE; hex-value: "#D8B4FE"; active: root.ed-primary-hex == "#D8B4FE"; picked(h, c) => { root.ed-primary-hex = h; root.ed-preview-color = c; } }
+                                SwatchButton { swatch-color: #FDBA74; hex-value: "#FDBA74"; active: root.ed-primary-hex == "#FDBA74"; picked(h, c) => { root.ed-primary-hex = h; root.ed-preview-color = c; } }
                             }
 
-                            // Flags + Alignment Quick Pills
+                            // Style flags + alignment quick pills
                             HorizontalLayout {
-                                spacing: 4px;
-                                height: 28px;
+                                spacing: 6px;
+                                height: 32px;
                                 Rectangle {
                                     width: 34px; border-radius: Tokens.radius-xs;
-                                    background: root.ed-bold ? #22352c : Tokens.bg-card;
-                                    border-width: 1px; border-color: root.ed-bold ? #34d39966 : Tokens.border-hairline;
-                                    Text { text: "B"; font-size: 11px; font-weight: 700; color: root.ed-bold ? #6ee7b7 : Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
+                                    background: root.ed-bold ? Tokens.bg-active : Tokens.bg-card;
+                                    border-width: 1px; border-color: root.ed-bold ? Tokens.focus-ring : Tokens.border-hairline;
+                                    Text { text: "B"; font-size: 11px; font-weight: 700; color: root.ed-bold ? Tokens.text-primary : Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
                                     TouchArea { clicked => { root.ed-bold = !root.ed-bold; } }
                                 }
                                 Rectangle {
                                     width: 34px; border-radius: Tokens.radius-xs;
-                                    background: root.ed-italic ? #22352c : Tokens.bg-card;
-                                    border-width: 1px; border-color: root.ed-italic ? #34d39966 : Tokens.border-hairline;
-                                    Text { text: "I"; font-size: 11px; font-italic: true; color: root.ed-italic ? #6ee7b7 : Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
+                                    background: root.ed-italic ? Tokens.bg-active : Tokens.bg-card;
+                                    border-width: 1px; border-color: root.ed-italic ? Tokens.focus-ring : Tokens.border-hairline;
+                                    Text { text: "I"; font-size: 11px; font-italic: true; color: root.ed-italic ? Tokens.text-primary : Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
                                     TouchArea { clicked => { root.ed-italic = !root.ed-italic; } }
                                 }
                                 Rectangle {
                                     width: 34px; border-radius: Tokens.radius-xs;
-                                    background: root.ed-underline ? #22352c : Tokens.bg-card;
-                                    border-width: 1px; border-color: root.ed-underline ? #34d39966 : Tokens.border-hairline;
-                                    Text { text: "U"; font-size: 11px; color: root.ed-underline ? #6ee7b7 : Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
+                                    background: root.ed-underline ? Tokens.bg-active : Tokens.bg-card;
+                                    border-width: 1px; border-color: root.ed-underline ? Tokens.focus-ring : Tokens.border-hairline;
+                                    Text { text: "U"; font-size: 11px; color: root.ed-underline ? Tokens.text-primary : Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
                                     TouchArea { clicked => { root.ed-underline = !root.ed-underline; } }
                                 }
                                 Rectangle {
                                     horizontal-stretch: 1; border-radius: Tokens.radius-xs;
-                                    background: root.ed-opaque-box ? #22352c : Tokens.bg-card;
-                                    border-width: 1px; border-color: root.ed-opaque-box ? #34d39966 : Tokens.border-hairline;
-                                    Text { text: root.is-persian ? "کادر تیره" : "Box"; font-family: root.ui-font-family; font-size: 10px; color: root.ed-opaque-box ? #6ee7b7 : Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
+                                    background: root.ed-opaque-box ? Tokens.bg-active : Tokens.bg-card;
+                                    border-width: 1px; border-color: root.ed-opaque-box ? Tokens.focus-ring : Tokens.border-hairline;
+                                    Text { text: root.is-persian ? "کادر تیره" : "Box"; font-family: root.ui-font-family; font-size: 10.5px; color: root.ed-opaque-box ? Tokens.text-primary : Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
                                     TouchArea { clicked => { root.ed-opaque-box = !root.ed-opaque-box; } }
                                 }
                                 for al in [2, 8, 7, 9]: Rectangle {
                                     width: 34px; border-radius: Tokens.radius-xs;
-                                    background: root.ed-align == al ? #22352c : Tokens.bg-card;
-                                    border-width: 1px; border-color: root.ed-align == al ? #34d39966 : Tokens.border-hairline;
-                                    Text { text: al == 2 ? "↓2" : (al == 8 ? "↑8" : (al == 7 ? "↖7" : "↗9")); font-size: 10px; color: root.ed-align == al ? #6ee7b7 : Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
+                                    background: root.ed-align == al ? Tokens.bg-active : Tokens.bg-card;
+                                    border-width: 1px; border-color: root.ed-align == al ? Tokens.qc-ok : Tokens.border-hairline;
+                                    Text { text: al == 2 ? "↓2" : (al == 8 ? "↑8" : (al == 7 ? "↖7" : "↗9")); font-size: 10px; color: root.ed-align == al ? Tokens.qc-ok : Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
                                     TouchArea { clicked => { root.ed-align = al; } }
                                 }
                             }
 
-                            // Save / Cancel
+                            // Primary Save + Quiet Cancel (RTL-mirrored pair)
                             HorizontalLayout {
-                                spacing: 6px;
-                                height: 34px;
+                                spacing: 8px;
+                                height: 36px;
+                                if root.is-persian: Rectangle {
+                                    width: 80px; border-radius: Tokens.radius-sm; background: Tokens.bg-raised;
+                                    Text { text: "انصراف"; font-family: root.ui-font-family; font-size: 11.5px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
+                                    TouchArea { clicked => { root.editor-open = false; } }
+                                }
                                 Rectangle {
                                     horizontal-stretch: 1; border-radius: Tokens.radius-sm; background: Tokens.text-primary;
-                                    Text { text: root.is-persian ? "ذخیره استایل" : "Save Style"; font-family: root.ui-font-family; font-size: 11.5px; font-weight: 600; color: Tokens.text-on-primary; horizontal-alignment: center; vertical-alignment: center; }
+                                    Text { text: root.is-persian ? "ذخیره استایل" : "Save style"; font-family: root.ui-font-family; font-size: 12px; font-weight: 500; color: Tokens.text-on-primary; horizontal-alignment: center; vertical-alignment: center; }
                                     TouchArea {
                                         clicked => {
                                             root.save-ass-style(
@@ -379,403 +810,648 @@ export component StylesSheet inherits Rectangle {
                                         }
                                     }
                                 }
-                                Rectangle {
-                                    width: 78px; border-radius: Tokens.radius-sm; background: Tokens.bg-raised;
-                                    Text { text: root.is-persian ? "انصراف" : "Cancel"; font-family: root.ui-font-family; font-size: 11px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
+                                if !root.is-persian: Rectangle {
+                                    width: 80px; border-radius: Tokens.radius-sm; background: Tokens.bg-raised;
+                                    Text { text: "Cancel"; font-size: 11.5px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
                                     TouchArea { clicked => { root.editor-open = false; } }
                                 }
                             }
                         }
                     }
 
-                    // Existing Styles List
-                    Text {
-                        text: root.is-persian ? "استایل‌های سند ([V4+ Styles])" : "Document Styles ([V4+ Styles])";
-                        font-family: root.ui-font-family;
-                        font-size: 11px;
-                        color: Tokens.text-muted;
-                        horizontal-alignment: root.is-persian ? right : left;
-                    }
-
-                    for st in root.ass-styles: Rectangle {
-                        height: 62px;
-                        border-radius: Tokens.radius-md;
-                        background: st.is-active ? #192420 : Tokens.bg-base;
-                        border-width: 1px;
-                        border-color: st.is-active ? #34d39977 : Tokens.border-hairline;
+                    // Section 2: Document Styles List (clean BiDi separation + RTL-mirrored studio cards)
+                    VerticalLayout {
+                        spacing: 8px;
 
                         HorizontalLayout {
-                            padding: 8px;
                             spacing: 8px;
+                            if root.is-persian: Text {
+                                text: "V4+ Styles";
+                                font-size: 10.5px;
+                                color: Tokens.text-muted;
+                                vertical-alignment: center;
+                            }
+                            Text {
+                                text: root.is-persian ? "استایل‌های سند" : "Document styles";
+                                font-family: root.ui-font-family;
+                                font-size: 11.5px;
+                                font-weight: 500;
+                                color: Tokens.text-secondary;
+                                horizontal-stretch: 1;
+                                vertical-alignment: center;
+                                horizontal-alignment: root.is-persian ? right : left;
+                            }
+                            if !root.is-persian: Text {
+                                text: "V4+ Styles";
+                                font-size: 10.5px;
+                                color: Tokens.text-muted;
+                                vertical-alignment: center;
+                            }
+                        }
 
-                            // Live mini typography swatch
-                            Rectangle {
-                                width: 42px; height: 42px; y: 2px;
-                                border-radius: Tokens.radius-sm;
-                                background: #070708;
-                                border-width: 1.5px;
-                                border-color: st.primary-color;
-                                Text {
-                                    text: "Aa";
-                                    font-size: 14px;
-                                    font-weight: st.bold ? 700 : 500;
-                                    font-italic: st.italic;
-                                    color: st.primary-color;
-                                    horizontal-alignment: center;
-                                    vertical-alignment: center;
-                                }
+                        for st in root.ass-styles: Rectangle {
+                            height: 68px;
+                            border-radius: Tokens.radius-md;
+                            background: st.is-active ? Tokens.bg-raised : Tokens.bg-base;
+                            border-width: 1px;
+                            border-color: st.is-active ? Tokens.border-strong : Tokens.border-hairline;
+                            clip: true;
+
+                            // Signature 3px emerald active bar (RIGHT edge in Persian RTL, LEFT edge in English LTR)
+                            if st.is-active: Rectangle {
+                                x: root.is-persian ? parent.width - 3px : 0px;
+                                y: 0px;
+                                width: 3px;
+                                height: parent.height;
+                                background: Tokens.qc-ok;
                             }
 
-                            VerticalLayout {
-                                horizontal-stretch: 1;
-                                alignment: center;
-                                spacing: 3px;
-                                HorizontalLayout {
+                            HorizontalLayout {
+                                padding-left: 12px;
+                                padding-right: 12px;
+                                padding-top: 12px;
+                                padding-bottom: 12px;
+                                spacing: 10px;
+
+                                // RTL: Action buttons on far LEFT | Metadata in middle | Mini 16:9 Stage Preview on far RIGHT
+                                if root.is-persian: HorizontalLayout {
+                                    horizontal-stretch: 0;
                                     spacing: 6px;
                                     alignment: start;
-                                    Text { text: st.name; font-size: 13px; font-weight: 600; color: Tokens.text-primary; vertical-alignment: center; }
+
+                                    if !st.is-default: Rectangle {
+                                        width: 32px;
+                                        height: 32px;
+                                        y: 6px;
+                                        border-radius: Tokens.radius-sm;
+                                        background: del-rtl.pressed ? Tokens.qc-err-bg : Tokens.bg-card;
+                                        border-width: 1px;
+                                        border-color: Tokens.border-hairline;
+                                        CloseIcon {
+                                            width: 13px;
+                                            height: 13px;
+                                            x: (parent.width - self.width) / 2;
+                                            y: (parent.height - self.height) / 2;
+                                            icon-color: Tokens.qc-err-text;
+                                        }
+                                        del-rtl := TouchArea { clicked => { root.delete-ass-style(st.name); } }
+                                    }
+
                                     Rectangle {
-                                        horizontal-stretch: 0;
-                                        height: 16px; border-radius: 3px; background: Tokens.bg-raised;
-                                        HorizontalLayout {
-                                            padding-left: 5px; padding-right: 5px;
-                                            Text { text: st.align-label; font-size: 9px; color: Tokens.text-secondary; vertical-alignment: center; }
+                                        width: 32px;
+                                        height: 32px;
+                                        y: 6px;
+                                        border-radius: Tokens.radius-sm;
+                                        background: ed-rtl.pressed ? Tokens.bg-active : Tokens.bg-card;
+                                        border-width: 1px;
+                                        border-color: Tokens.border-hairline;
+                                        EditIcon {
+                                            width: 14px;
+                                            height: 14px;
+                                            x: (parent.width - self.width) / 2;
+                                            y: (parent.height - self.height) / 2;
+                                            icon-color: Tokens.text-secondary;
+                                        }
+                                        ed-rtl := TouchArea {
+                                            clicked => {
+                                                root.ed-name = st.name;
+                                                root.ed-font = st.font-name;
+                                                root.ed-size = st.font-size;
+                                                root.ed-primary-hex = st.primary-hex;
+                                                root.ed-preview-color = st.primary-color;
+                                                root.ed-outline-hex = st.outline-hex;
+                                                root.ed-bold = st.bold;
+                                                root.ed-italic = st.italic;
+                                                root.ed-underline = st.underline;
+                                                root.ed-opaque-box = st.opaque-box;
+                                                root.ed-align = st.alignment;
+                                                root.editor-open = true;
+                                            }
                                         }
                                     }
+
+                                    Rectangle {
+                                        horizontal-stretch: 0;
+                                        height: 32px;
+                                        y: 6px;
+                                        border-radius: Tokens.radius-sm;
+                                        background: st.is-active ? transparent : (app-rtl.pressed ? Tokens.bg-active : Tokens.bg-raised);
+                                        border-width: st.is-active ? 0px : 1px;
+                                        border-color: Tokens.border-hairline;
+                                        HorizontalLayout {
+                                            padding-left: 10px;
+                                            padding-right: 10px;
+                                            spacing: 5px;
+                                            if st.is-active: Rectangle {
+                                                width: 6px;
+                                                height: 6px;
+                                                y: 13px;
+                                                border-radius: 3px;
+                                                background: Tokens.qc-ok;
+                                            }
+                                            Text {
+                                                text: st.is-active ? "فعال" : "اعمال";
+                                                font-family: root.ui-font-family;
+                                                font-size: 11px;
+                                                font-weight: 500;
+                                                color: st.is-active ? Tokens.qc-ok : Tokens.text-primary;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                        app-rtl := TouchArea { clicked => { root.apply-ass-style-active(st.name); } }
+                                    }
+                                }
+
+                                // LTR: Mini 16:9 Stage Preview sits on far LEFT
+                                if !root.is-persian: MiniStagePreview {
+                                    primary-color: st.primary-color;
+                                    bold: st.bold;
+                                    italic: st.italic;
+                                    opaque-box: st.opaque-box;
+                                    alignment: st.alignment;
+                                    is-persian: false;
+                                    ui-font-family: root.ui-font-family;
+                                }
+
+                                // Center Metadata Column
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    alignment: center;
+                                    spacing: 4px;
+
+                                    HorizontalLayout {
+                                        spacing: 6px;
+                                        alignment: root.is-persian ? end : start;
+
+                                        if root.is-persian: Text {
+                                            text: st.usage-count + " خط";
+                                            font-family: root.ui-font-family;
+                                            font-size: 10px;
+                                            color: Tokens.text-muted;
+                                            vertical-alignment: center;
+                                        }
+                                        if root.is-persian: Rectangle {
+                                            horizontal-stretch: 0;
+                                            height: 18px;
+                                            border-radius: Tokens.radius-xs;
+                                            background: Tokens.bg-card;
+                                            border-width: 1px;
+                                            border-color: Tokens.border-hairline;
+                                            HorizontalLayout {
+                                                padding-left: 5px;
+                                                padding-right: 5px;
+                                                Text {
+                                                    text: st.align-label;
+                                                    font-size: 9px;
+                                                    color: Tokens.text-secondary;
+                                                    vertical-alignment: center;
+                                                }
+                                            }
+                                        }
+
+                                        Text {
+                                            text: st.name;
+                                            font-size: 13px;
+                                            font-weight: 500;
+                                            color: Tokens.text-primary;
+                                            vertical-alignment: center;
+                                        }
+
+                                        if !root.is-persian: Rectangle {
+                                            horizontal-stretch: 0;
+                                            height: 18px;
+                                            border-radius: Tokens.radius-xs;
+                                            background: Tokens.bg-card;
+                                            border-width: 1px;
+                                            border-color: Tokens.border-hairline;
+                                            HorizontalLayout {
+                                                padding-left: 5px;
+                                                padding-right: 5px;
+                                                Text {
+                                                    text: st.align-label;
+                                                    font-size: 9px;
+                                                    color: Tokens.text-secondary;
+                                                    vertical-alignment: center;
+                                                }
+                                            }
+                                        }
+                                        if !root.is-persian: Text {
+                                            text: st.usage-count + " cues";
+                                            font-size: 10px;
+                                            color: Tokens.text-muted;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+
                                     Text {
-                                        text: st.usage-count + (root.is-persian ? " خط" : " cues");
-                                        font-family: root.ui-font-family;
+                                        text: st.font-name + " · " + st.font-size + "pt · " + st.primary-hex;
                                         font-size: 10px;
                                         color: Tokens.text-muted;
-                                        vertical-alignment: center;
+                                        overflow: elide;
+                                        horizontal-alignment: root.is-persian ? right : left;
                                     }
                                 }
-                                Text {
-                                    text: st.font-name + " · " + st.font-size + "pt · " + st.primary-hex;
-                                    font-size: 10px;
-                                    color: Tokens.text-secondary;
-                                    overflow: elide;
-                                }
-                            }
 
-                            // Apply to active cue
-                            Rectangle {
-                                height: 30px; y: 8px;
-                                border-radius: Tokens.radius-xs;
-                                background: st.is-active ? #22352c : Tokens.bg-raised;
-                                border-width: 1px;
-                                border-color: st.is-active ? #34d39977 : Tokens.border-hairline;
-                                HorizontalLayout {
-                                    padding-left: 8px; padding-right: 8px;
-                                    Text {
-                                        text: st.is-active ? (root.is-persian ? "فعال ✓" : "Active ✓") : (root.is-persian ? "اعمال" : "Apply");
-                                        font-family: root.ui-font-family;
-                                        font-size: 10.5px;
-                                        font-weight: 600;
-                                        color: st.is-active ? #6ee7b7 : Tokens.text-primary;
-                                        vertical-alignment: center;
+                                // RTL: Mini 16:9 Stage Preview sits on far RIGHT
+                                if root.is-persian: MiniStagePreview {
+                                    primary-color: st.primary-color;
+                                    bold: st.bold;
+                                    italic: st.italic;
+                                    opaque-box: st.opaque-box;
+                                    alignment: st.alignment;
+                                    is-persian: true;
+                                    ui-font-family: root.ui-font-family;
+                                }
+
+                                // LTR: Action buttons sit on far RIGHT
+                                if !root.is-persian: HorizontalLayout {
+                                    horizontal-stretch: 0;
+                                    spacing: 6px;
+                                    alignment: end;
+
+                                    Rectangle {
+                                        horizontal-stretch: 0;
+                                        height: 32px;
+                                        y: 6px;
+                                        border-radius: Tokens.radius-sm;
+                                        background: st.is-active ? transparent : (app-ltr.pressed ? Tokens.bg-active : Tokens.bg-raised);
+                                        border-width: st.is-active ? 0px : 1px;
+                                        border-color: Tokens.border-hairline;
+                                        HorizontalLayout {
+                                            padding-left: 10px;
+                                            padding-right: 10px;
+                                            spacing: 5px;
+                                            if st.is-active: Rectangle {
+                                                width: 6px;
+                                                height: 6px;
+                                                y: 13px;
+                                                border-radius: 3px;
+                                                background: Tokens.qc-ok;
+                                            }
+                                            Text {
+                                                text: st.is-active ? "Active" : "Apply";
+                                                font-size: 11px;
+                                                font-weight: 500;
+                                                color: st.is-active ? Tokens.qc-ok : Tokens.text-primary;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                        app-ltr := TouchArea { clicked => { root.apply-ass-style-active(st.name); } }
+                                    }
+
+                                    Rectangle {
+                                        width: 32px;
+                                        height: 32px;
+                                        y: 6px;
+                                        border-radius: Tokens.radius-sm;
+                                        background: ed-ltr.pressed ? Tokens.bg-active : Tokens.bg-card;
+                                        border-width: 1px;
+                                        border-color: Tokens.border-hairline;
+                                        EditIcon {
+                                            width: 14px;
+                                            height: 14px;
+                                            x: (parent.width - self.width) / 2;
+                                            y: (parent.height - self.height) / 2;
+                                            icon-color: Tokens.text-secondary;
+                                        }
+                                        ed-ltr := TouchArea {
+                                            clicked => {
+                                                root.ed-name = st.name;
+                                                root.ed-font = st.font-name;
+                                                root.ed-size = st.font-size;
+                                                root.ed-primary-hex = st.primary-hex;
+                                                root.ed-preview-color = st.primary-color;
+                                                root.ed-outline-hex = st.outline-hex;
+                                                root.ed-bold = st.bold;
+                                                root.ed-italic = st.italic;
+                                                root.ed-underline = st.underline;
+                                                root.ed-opaque-box = st.opaque-box;
+                                                root.ed-align = st.alignment;
+                                                root.editor-open = true;
+                                            }
+                                        }
+                                    }
+
+                                    if !st.is-default: Rectangle {
+                                        width: 32px;
+                                        height: 32px;
+                                        y: 6px;
+                                        border-radius: Tokens.radius-sm;
+                                        background: del-ltr.pressed ? Tokens.qc-err-bg : Tokens.bg-card;
+                                        border-width: 1px;
+                                        border-color: Tokens.border-hairline;
+                                        CloseIcon {
+                                            width: 13px;
+                                            height: 13px;
+                                            x: (parent.width - self.width) / 2;
+                                            y: (parent.height - self.height) / 2;
+                                            icon-color: Tokens.qc-err-text;
+                                        }
+                                        del-ltr := TouchArea { clicked => { root.delete-ass-style(st.name); } }
                                     }
                                 }
-                                TouchArea { clicked => { root.apply-ass-style-active(st.name); } }
-                            }
-
-                            // Edit style (vector SVG EditIcon — crisp on all fonts)
-                            Rectangle {
-                                width: 30px; height: 30px; y: 8px;
-                                border-radius: Tokens.radius-xs;
-                                background: Tokens.bg-raised;
-                                EditIcon {
-                                    width: 14px; height: 14px;
-                                    x: (parent.width - self.width) / 2;
-                                    y: (parent.height - self.height) / 2;
-                                    icon-color: Tokens.text-secondary;
-                                }
-                                TouchArea {
-                                    clicked => {
-                                        root.ed-name = st.name;
-                                        root.ed-font = st.font-name;
-                                        root.ed-size = st.font-size;
-                                        root.ed-primary-hex = st.primary-hex;
-                                        root.ed-outline-hex = st.outline-hex;
-                                        root.ed-bold = st.bold;
-                                        root.ed-italic = st.italic;
-                                        root.ed-underline = st.underline;
-                                        root.ed-opaque-box = st.opaque-box;
-                                        root.ed-align = st.alignment;
-                                        root.editor-open = true;
-                                    }
-                                }
-                            }
-
-                            if !st.is-default: Rectangle {
-                                width: 28px; height: 30px; y: 8px;
-                                border-radius: Tokens.radius-xs;
-                                background: Tokens.qc-err-bg;
-                                CloseIcon {
-                                    width: 13px; height: 13px;
-                                    x: (parent.width - self.width) / 2;
-                                    y: (parent.height - self.height) / 2;
-                                    icon-color: Tokens.qc-err-text;
-                                }
-                                TouchArea { clicked => { root.delete-ass-style(st.name); } }
                             }
                         }
                     }
                 }
             }
 
-            // TAB 1: Smart Bulk Styling Rules
+            // =====================================================================
+            // TAB 1: Smart Bulk Styling Rules (unified monochrome graphite list + builder)
+            // =====================================================================
             if root.active-tab == 1: Flickable {
                 vertical-stretch: 1;
                 content-width: self.width;
 
                 VerticalLayout {
                     alignment: start;
-                    padding: 12px;
-                    spacing: 10px;
+                    padding: 16px;
+                    spacing: 20px;
 
-                    Text {
-                        text: root.is-persian ? "عملیات سریع تک‌کلیکی (با Undo تک‌مرحله‌ای)" : "One-Tap Studio Recipes (Atomic Undo)";
-                        font-family: root.ui-font-family;
-                        font-size: 11px;
-                        color: Tokens.text-muted;
-                        horizontal-alignment: root.is-persian ? right : left;
-                    }
+                    // Section 1: Unified Monochrome One-Tap Recipes Card
+                    VerticalLayout {
+                        spacing: 8px;
 
-                    // Recipe 1: Lyrics -> Yellow + Italic + Top \an8
-                    Rectangle {
-                        height: 46px; border-radius: Tokens.radius-md;
-                        background: #231f12; border-width: 1px; border-color: #ffe06644;
-                        HorizontalLayout {
-                            padding-left: 10px; padding-right: 10px; spacing: 8px;
-                            Rectangle { width: 8px; height: 8px; y: 19px; border-radius: 4px; background: #ffe066; }
-                            Text {
-                                text: root.is-persian
-                                    ? "♪ همه شعرها ← زرد + ایتالیک + بالا (\\an8)"
-                                    : "♪ All Lyrics → Yellow + Italic + Top (\\an8)";
-                                font-family: root.ui-font-family;
-                                font-size: 11.5px;
-                                color: #fde68a;
-                                horizontal-stretch: 1;
-                                vertical-alignment: center;
-                                overflow: elide;
-                                horizontal-alignment: root.is-persian ? right : left;
-                            }
-                            Text { text: root.lyrics-count + ""; font-size: 11px; font-weight: 600; color: #ffe066; vertical-alignment: center; }
+                        Text {
+                            text: root.is-persian ? "عملیات سریع تک‌مرحله‌ای" : "Quick actions";
+                            font-family: root.ui-font-family;
+                            font-size: 11.5px;
+                            font-weight: 500;
+                            color: Tokens.text-secondary;
+                            horizontal-alignment: root.is-persian ? right : left;
                         }
-                        TouchArea { clicked => { root.run-quick-recipe("lyrics_yellow"); } }
-                    }
 
-                    // Recipe 2: Signs [...] -> Cyan + Top \an8
-                    Rectangle {
-                        height: 46px; border-radius: Tokens.radius-md;
-                        background: #122129; border-width: 1px; border-color: #67e8f944;
-                        HorizontalLayout {
-                            padding-left: 10px; padding-right: 10px; spacing: 8px;
-                            Rectangle { width: 8px; height: 8px; y: 19px; border-radius: 4px; background: #67e8f9; }
-                            Text {
-                                text: root.is-persian
-                                    ? "[همه تابلوها] ← فیروزه‌ای + بالا (\\an8)"
-                                    : "[All Signs] → Cyan + Top (\\an8)";
-                                font-family: root.ui-font-family;
-                                font-size: 11.5px;
-                                color: #a5f3fc;
-                                horizontal-stretch: 1;
-                                vertical-alignment: center;
-                                overflow: elide;
-                                horizontal-alignment: root.is-persian ? right : left;
-                            }
-                            Text { text: root.signs-count + ""; font-size: 11px; font-weight: 600; color: #67e8f9; vertical-alignment: center; }
-                        }
-                        TouchArea { clicked => { root.run-quick-recipe("signs_cyan"); } }
-                    }
-
-                    // Recipe 3: Repair all broken tags across whole file
-                    Rectangle {
-                        height: 44px; border-radius: Tokens.radius-md;
-                        background: root.broken-tags-count > 0 ? Tokens.qc-err-bg : Tokens.bg-base;
-                        border-width: 1px;
-                        border-color: root.broken-tags-count > 0 ? Tokens.qc-err : Tokens.border-hairline;
-                        HorizontalLayout {
-                            padding-left: 10px; padding-right: 10px; spacing: 8px;
-                            Text {
-                                text: root.is-persian
-                                    ? "تعمیر خودکار همه تگ‌های شکسته فایل (<i> بازمانده)"
-                                    : "Repair all unbalanced/broken HTML tags";
-                                font-family: root.ui-font-family;
-                                font-size: 11.5px;
-                                color: root.broken-tags-count > 0 ? Tokens.qc-err-text : Tokens.text-secondary;
-                                horizontal-stretch: 1;
-                                vertical-alignment: center;
-                                overflow: elide;
-                                horizontal-alignment: root.is-persian ? right : left;
-                            }
-                            Text { text: root.broken-tags-count + ""; font-size: 11px; font-weight: 600; color: root.broken-tags-count > 0 ? Tokens.qc-err-text : Tokens.qc-ok; vertical-alignment: center; }
-                        }
-                        TouchArea { clicked => { root.run-quick-recipe("repair_tags"); } }
-                    }
-
-                    // Recipe 4: Sync styles from aligned bilingual reference
-                    if root.has-ref-sub: Rectangle {
-                        height: 44px; border-radius: Tokens.radius-md;
-                        background: #172130; border-width: 1px; border-color: #60a5fa55;
-                        HorizontalLayout {
-                            padding-left: 10px; padding-right: 10px; spacing: 8px;
-                            Text {
-                                text: root.is-persian
-                                    ? "انتقال خودکار رنگ، ایتالیک و موقعیت از زیرنویس مرجع انگلیسی"
-                                    : "Sync colors, italics & alignment from English reference";
-                                font-family: root.ui-font-family;
-                                font-size: 11.5px;
-                                color: #93c5fd;
-                                horizontal-stretch: 1;
-                                vertical-alignment: center;
-                                overflow: elide;
-                                horizontal-alignment: root.is-persian ? right : left;
-                            }
-                        }
-                        TouchArea { clicked => { root.run-quick-recipe("sync_ref"); } }
-                    }
-
-                    Rectangle { height: 1px; background: Tokens.border-hairline; }
-
-                    // Custom Bulk Rule Builder
-                    Text {
-                        text: root.is-persian ? "استایل‌دهی دسته‌ای سفارشی" : "Custom Bulk Rule Builder";
-                        font-family: root.ui-font-family;
-                        font-size: 11px;
-                        color: Tokens.text-muted;
-                        horizontal-alignment: root.is-persian ? right : left;
-                    }
-
-                    // Pattern pills
-                    HorizontalLayout {
-                        spacing: 4px;
-                        for pat[i] in [
-                            root.is-persian ? "♪ شعر" : "♪ Lyrics",
-                            root.is-persian ? "[تابلو]" : "[Signs]",
-                            root.is-persian ? "(توضیح)" : "(Notes)",
-                            root.is-persian ? "ایتالیک" : "Italic",
-                            root.is-persian ? "همه" : "All",
-                        ]: Rectangle {
-                            horizontal-stretch: 1; height: 30px; border-radius: Tokens.radius-xs;
-                            background: root.bulk-pattern == i ? #22352c : Tokens.bg-base;
+                        Rectangle {
+                            border-radius: Tokens.radius-md;
+                            background: Tokens.bg-base;
                             border-width: 1px;
-                            border-color: root.bulk-pattern == i ? #34d39977 : Tokens.border-hairline;
-                            Text { text: pat; font-family: root.ui-font-family; font-size: 10px; font-weight: root.bulk-pattern == i ? 600 : 400; color: root.bulk-pattern == i ? #6ee7b7 : Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
-                            TouchArea { clicked => { root.bulk-pattern = i; } }
-                        }
-                    }
+                            border-color: Tokens.border-hairline;
+                            clip: true;
 
-                    // Color row for custom bulk
-                    HorizontalLayout {
-                        spacing: 4px;
-                        Rectangle {
-                            height: 26px; border-radius: Tokens.radius-xs;
-                            background: root.bulk-color-cmd == "keep" ? Tokens.bg-active : Tokens.bg-base;
-                            border-width: 1px; border-color: root.bulk-color-cmd == "keep" ? Tokens.text-primary : Tokens.border-hairline;
-                            HorizontalLayout {
-                                padding-left: 6px; padding-right: 6px;
-                                Text { text: root.is-persian ? "بدون تغییر" : "Keep"; font-family: root.ui-font-family; font-size: 9.5px; color: Tokens.text-secondary; vertical-alignment: center; }
-                            }
-                            TouchArea { clicked => { root.bulk-color-cmd = "keep"; } }
-                        }
-                        BulkSwatch { swatch-color: #FFE066; hex-value: "#FFE066"; active: root.bulk-color-cmd == "#FFE066"; picked(h) => { root.bulk-color-cmd = h; } }
-                        BulkSwatch { swatch-color: #67E8F9; hex-value: "#67E8F9"; active: root.bulk-color-cmd == "#67E8F9"; picked(h) => { root.bulk-color-cmd = h; } }
-                        BulkSwatch { swatch-color: #86EFAC; hex-value: "#86EFAC"; active: root.bulk-color-cmd == "#86EFAC"; picked(h) => { root.bulk-color-cmd = h; } }
-                        BulkSwatch { swatch-color: #FDA4AF; hex-value: "#FDA4AF"; active: root.bulk-color-cmd == "#FDA4AF"; picked(h) => { root.bulk-color-cmd = h; } }
-                        BulkSwatch { swatch-color: #D8B4FE; hex-value: "#D8B4FE"; active: root.bulk-color-cmd == "#D8B4FE"; picked(h) => { root.bulk-color-cmd = h; } }
-                        Rectangle {
-                            height: 26px; border-radius: Tokens.radius-xs;
-                            background: root.bulk-color-cmd == "reset" ? Tokens.qc-err-bg : Tokens.bg-base;
-                            border-width: 1px; border-color: root.bulk-color-cmd == "reset" ? Tokens.qc-err : Tokens.border-hairline;
-                            HorizontalLayout {
-                                padding-left: 6px; padding-right: 6px;
-                                Text { text: root.is-persian ? "حذف رنگ" : "Reset"; font-family: root.ui-font-family; font-size: 9.5px; color: Tokens.qc-err-text; vertical-alignment: center; }
-                            }
-                            TouchArea { clicked => { root.bulk-color-cmd = "reset"; } }
-                        }
-                    }
-
-                    // Position & Flags row
-                    HorizontalLayout {
-                        spacing: 4px;
-                        height: 28px;
-                        for al in [0, 2, 8, 7, 9]: Rectangle {
-                            horizontal-stretch: 1; border-radius: Tokens.radius-xs;
-                            background: root.bulk-align == al ? #22352c : Tokens.bg-base;
-                            border-width: 1px; border-color: root.bulk-align == al ? #34d39977 : Tokens.border-hairline;
-                            Text {
-                                text: al == 0 ? (root.is-persian ? "موقعیت: ثابت" : "Pos: Keep") : (al == 2 ? "↓2" : (al == 8 ? "↑8" : (al == 7 ? "↖7" : "↗9")));
-                                font-family: al == 0 ? root.ui-font-family : "";
-                                font-size: 9.5px;
-                                color: root.bulk-align == al ? #6ee7b7 : Tokens.text-secondary;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
-                            }
-                            TouchArea { clicked => { root.bulk-align = al; } }
-                        }
-                        Rectangle {
-                            width: 44px; border-radius: Tokens.radius-xs;
-                            background: root.bulk-italic-mode == 1 ? #22352c : (root.bulk-italic-mode == 0 ? Tokens.qc-err-bg : Tokens.bg-base);
-                            border-width: 1px; border-color: root.bulk-italic-mode == 1 ? #34d39977 : Tokens.border-hairline;
-                            Text { text: root.bulk-italic-mode == 1 ? "I ✓" : (root.bulk-italic-mode == 0 ? "I ✕" : "I ·"); font-size: 10px; font-italic: true; color: root.bulk-italic-mode == 1 ? #6ee7b7 : Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
-                            TouchArea { clicked => { root.bulk-italic-mode = root.bulk-italic-mode == -1 ? 1 : (root.bulk-italic-mode == 1 ? 0 : -1); } }
-                        }
-                        Rectangle {
-                            width: 44px; border-radius: Tokens.radius-xs;
-                            background: root.bulk-bold-mode == 1 ? #22352c : (root.bulk-bold-mode == 0 ? Tokens.qc-err-bg : Tokens.bg-base);
-                            border-width: 1px; border-color: root.bulk-bold-mode == 1 ? #34d39977 : Tokens.border-hairline;
-                            Text { text: root.bulk-bold-mode == 1 ? "B ✓" : (root.bulk-bold-mode == 0 ? "B ✕" : "B ·"); font-size: 10px; font-weight: 700; color: root.bulk-bold-mode == 1 ? #6ee7b7 : Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
-                            TouchArea { clicked => { root.bulk-bold-mode = root.bulk-bold-mode == -1 ? 1 : (root.bulk-bold-mode == 1 ? 0 : -1); } }
-                        }
-                    }
-
-                    // Apply Custom Bulk CTA + Clear All File Styles
-                    HorizontalLayout {
-                        spacing: 6px;
-                        height: 38px;
-                        Rectangle {
-                            horizontal-stretch: 2; border-radius: Tokens.radius-sm;
-                            background: root.selected-match-count > 0 ? Tokens.text-primary : Tokens.bg-raised;
-                            opacity: root.selected-match-count > 0 ? 1.0 : 0.45;
-                            Text {
-                                text: root.is-persian
-                                    ? ("اعمال روی " + root.selected-match-count + " خط منطبق")
-                                    : ("Apply to " + root.selected-match-count + " matched cues");
-                                font-family: root.ui-font-family;
-                                font-size: 12px;
-                                font-weight: 600;
-                                color: root.selected-match-count > 0 ? Tokens.text-on-primary : Tokens.text-muted;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
-                            }
-                            TouchArea {
-                                enabled: root.selected-match-count > 0;
-                                clicked => {
-                                    root.run-custom-bulk(
-                                        root.bulk-pattern,
-                                        root.bulk-color-cmd,
-                                        root.bulk-align,
-                                        root.bulk-italic-mode,
-                                        root.bulk-bold-mode,
-                                    );
+                            VerticalLayout {
+                                BulkRecipeRow {
+                                    is-persian: root.is-persian;
+                                    ui-font-family: root.ui-font-family;
+                                    title: root.is-persian ? "استایل‌دهی همه شعرها (♪)" : "Style all lyric cues (♪)";
+                                    subtitle: root.is-persian ? "زرد نرم · ایتالیک · بالای تصویر" : "Soft yellow · Italic · Top \\an8";
+                                    dot-color: #FFE066;
+                                    count: root.lyrics-count;
+                                    count-color: root.lyrics-count > 0 ? Tokens.text-primary : Tokens.text-muted;
+                                    triggered => { root.run-quick-recipe("lyrics_yellow"); }
+                                }
+                                BulkRecipeRow {
+                                    is-persian: root.is-persian;
+                                    ui-font-family: root.ui-font-family;
+                                    title: root.is-persian ? "استایل‌دهی همه تابلوها ([...])" : "Style all on-screen signs ([...])";
+                                    subtitle: root.is-persian ? "فیروزه‌ای · بالای تصویر" : "Cyan · Top \\an8";
+                                    dot-color: #67E8F9;
+                                    count: root.signs-count;
+                                    count-color: root.signs-count > 0 ? Tokens.text-primary : Tokens.text-muted;
+                                    triggered => { root.run-quick-recipe("signs_cyan"); }
+                                }
+                                BulkRecipeRow {
+                                    is-persian: root.is-persian;
+                                    ui-font-family: root.ui-font-family;
+                                    title: root.is-persian ? "تعمیر تگ‌های شکسته فایل" : "Repair broken HTML tags";
+                                    subtitle: root.is-persian ? "بستن خودکار تگ‌های بازمانده" : "Balances unclosed <i>, <b> and <font> tags";
+                                    dot-color: root.broken-tags-count > 0 ? Tokens.qc-err : Tokens.qc-ok;
+                                    count: root.broken-tags-count;
+                                    count-color: root.broken-tags-count > 0 ? Tokens.qc-err-text : Tokens.qc-ok;
+                                    show-divider: root.has-ref-sub;
+                                    triggered => { root.run-quick-recipe("repair_tags"); }
+                                }
+                                if root.has-ref-sub: BulkRecipeRow {
+                                    is-persian: root.is-persian;
+                                    ui-font-family: root.ui-font-family;
+                                    title: root.is-persian ? "انتقال استایل از زیرنویس مرجع" : "Sync styles from reference";
+                                    subtitle: root.is-persian ? "کپی رنگ، ایتالیک و موقعیت فایل اصلی" : "Copies colors, italics & alignment from source";
+                                    dot-color: #93c5fd;
+                                    show-count: false;
+                                    show-divider: false;
+                                    triggered => { root.run-quick-recipe("sync_ref"); }
                                 }
                             }
                         }
-                        Rectangle {
-                            horizontal-stretch: 1; border-radius: Tokens.radius-sm;
-                            background: Tokens.qc-err-bg; border-width: 1px; border-color: #e5484d55;
-                            Text {
-                                text: root.is-persian ? "پاک‌سازی کل فایل" : "Strip All";
-                                font-family: root.ui-font-family;
-                                font-size: 11px;
-                                color: Tokens.qc-err-text;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
-                            }
-                            TouchArea { clicked => { root.run-quick-recipe("clear_all"); } }
+                    }
+
+                    // Section 2: Custom Bulk Rule Builder (clean 4px rhythm)
+                    VerticalLayout {
+                        spacing: 8px;
+
+                        Text {
+                            text: root.is-persian ? "قانون دسته‌ای سفارشی" : "Custom bulk rule";
+                            font-family: root.ui-font-family;
+                            font-size: 11.5px;
+                            font-weight: 500;
+                            color: Tokens.text-secondary;
+                            horizontal-alignment: root.is-persian ? right : left;
                         }
+
+                        Rectangle {
+                            border-radius: Tokens.radius-md;
+                            background: Tokens.bg-base;
+                            border-width: 1px;
+                            border-color: Tokens.border-hairline;
+
+                            VerticalLayout {
+                                padding: 12px;
+                                spacing: 10px;
+
+                                // Target Pattern selector
+                                HorizontalLayout {
+                                    spacing: 4px;
+                                    for pat[i] in [
+                                        root.is-persian ? "شعر ♪" : "Lyrics",
+                                        root.is-persian ? "تابلو []" : "Signs",
+                                        root.is-persian ? "توضیح ()" : "Notes",
+                                        root.is-persian ? "ایتالیک" : "Italic",
+                                        root.is-persian ? "همه" : "All",
+                                    ]: Rectangle {
+                                        horizontal-stretch: 1;
+                                        height: 32px;
+                                        border-radius: Tokens.radius-sm;
+                                        background: root.bulk-pattern == i ? Tokens.bg-active : Tokens.bg-card;
+                                        border-width: 1px;
+                                        border-color: root.bulk-pattern == i ? Tokens.qc-ok : Tokens.border-hairline;
+                                        Text {
+                                            text: pat;
+                                            font-family: root.ui-font-family;
+                                            font-size: 10px;
+                                            font-weight: root.bulk-pattern == i ? 500 : 400;
+                                            color: root.bulk-pattern == i ? Tokens.text-primary : Tokens.text-secondary;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                        }
+                                        TouchArea { clicked => { root.bulk-pattern = i; } }
+                                    }
+                                }
+
+                                // Color selector row
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    Rectangle {
+                                        horizontal-stretch: 0;
+                                        height: 28px;
+                                        border-radius: Tokens.radius-sm;
+                                        background: root.bulk-color-cmd == "keep" ? Tokens.bg-active : Tokens.bg-card;
+                                        border-width: 1px;
+                                        border-color: root.bulk-color-cmd == "keep" ? Tokens.focus-ring : Tokens.border-hairline;
+                                        HorizontalLayout {
+                                            padding-left: 8px; padding-right: 8px;
+                                            Text { text: root.is-persian ? "ثابت" : "Keep"; font-family: root.ui-font-family; font-size: 10px; color: Tokens.text-secondary; vertical-alignment: center; }
+                                        }
+                                        TouchArea { clicked => { root.bulk-color-cmd = "keep"; } }
+                                    }
+                                    SwatchButton { swatch-color: #FFE066; hex-value: "#FFE066"; active: root.bulk-color-cmd == "#FFE066"; picked(h, c) => { root.bulk-color-cmd = h; } }
+                                    SwatchButton { swatch-color: #67E8F9; hex-value: "#67E8F9"; active: root.bulk-color-cmd == "#67E8F9"; picked(h, c) => { root.bulk-color-cmd = h; } }
+                                    SwatchButton { swatch-color: #86EFAC; hex-value: "#86EFAC"; active: root.bulk-color-cmd == "#86EFAC"; picked(h, c) => { root.bulk-color-cmd = h; } }
+                                    SwatchButton { swatch-color: #FDA4AF; hex-value: "#FDA4AF"; active: root.bulk-color-cmd == "#FDA4AF"; picked(h, c) => { root.bulk-color-cmd = h; } }
+                                    SwatchButton { swatch-color: #D8B4FE; hex-value: "#D8B4FE"; active: root.bulk-color-cmd == "#D8B4FE"; picked(h, c) => { root.bulk-color-cmd = h; } }
+                                    Rectangle { horizontal-stretch: 1; }
+                                    Rectangle {
+                                        horizontal-stretch: 0;
+                                        height: 28px;
+                                        border-radius: Tokens.radius-sm;
+                                        background: root.bulk-color-cmd == "reset" ? Tokens.qc-err-bg : Tokens.bg-card;
+                                        border-width: 1px;
+                                        border-color: root.bulk-color-cmd == "reset" ? Tokens.qc-err : Tokens.border-hairline;
+                                        HorizontalLayout {
+                                            padding-left: 8px; padding-right: 8px;
+                                            Text { text: root.is-persian ? "حذف رنگ" : "Reset"; font-family: root.ui-font-family; font-size: 10px; color: Tokens.qc-err-text; vertical-alignment: center; }
+                                        }
+                                        TouchArea { clicked => { root.bulk-color-cmd = "reset"; } }
+                                    }
+                                }
+
+                                // Alignment & Flags row
+                                HorizontalLayout {
+                                    spacing: 4px;
+                                    height: 30px;
+                                    for al in [0, 2, 8, 7, 9]: Rectangle {
+                                        horizontal-stretch: 1;
+                                        border-radius: Tokens.radius-xs;
+                                        background: root.bulk-align == al ? Tokens.bg-active : Tokens.bg-card;
+                                        border-width: 1px;
+                                        border-color: root.bulk-align == al ? Tokens.qc-ok : Tokens.border-hairline;
+                                        Text {
+                                            text: al == 0 ? (root.is-persian ? "ثابت" : "Keep") : (al == 2 ? "↓2" : (al == 8 ? "↑8" : (al == 7 ? "↖7" : "↗9")));
+                                            font-family: al == 0 ? root.ui-font-family : "";
+                                            font-size: 10px;
+                                            color: root.bulk-align == al ? Tokens.qc-ok : Tokens.text-secondary;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                        }
+                                        TouchArea { clicked => { root.bulk-align = al; } }
+                                    }
+                                    Rectangle {
+                                        width: 44px;
+                                        border-radius: Tokens.radius-xs;
+                                        background: root.bulk-italic-mode == 1 ? Tokens.bg-active : (root.bulk-italic-mode == 0 ? Tokens.qc-err-bg : Tokens.bg-card);
+                                        border-width: 1px;
+                                        border-color: root.bulk-italic-mode == 1 ? Tokens.qc-ok : Tokens.border-hairline;
+                                        Text { text: root.bulk-italic-mode == 1 ? "I +" : (root.bulk-italic-mode == 0 ? "I -" : "I"); font-size: 10px; font-italic: true; color: root.bulk-italic-mode == 1 ? Tokens.qc-ok : Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
+                                        TouchArea { clicked => { root.bulk-italic-mode = root.bulk-italic-mode == -1 ? 1 : (root.bulk-italic-mode == 1 ? 0 : -1); } }
+                                    }
+                                    Rectangle {
+                                        width: 44px;
+                                        border-radius: Tokens.radius-xs;
+                                        background: root.bulk-bold-mode == 1 ? Tokens.bg-active : (root.bulk-bold-mode == 0 ? Tokens.qc-err-bg : Tokens.bg-card);
+                                        border-width: 1px;
+                                        border-color: root.bulk-bold-mode == 1 ? Tokens.qc-ok : Tokens.border-hairline;
+                                        Text { text: root.bulk-bold-mode == 1 ? "B +" : (root.bulk-bold-mode == 0 ? "B -" : "B"); font-size: 10px; font-weight: 700; color: root.bulk-bold-mode == 1 ? Tokens.qc-ok : Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
+                                        TouchArea { clicked => { root.bulk-bold-mode = root.bulk-bold-mode == -1 ? 1 : (root.bulk-bold-mode == 1 ? 0 : -1); } }
+                                    }
+                                }
+
+                                // Primary Apply + Destructive Strip All (RTL-mirrored pair)
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    height: 38px;
+                                    if root.is-persian: Rectangle {
+                                        horizontal-stretch: 1;
+                                        border-radius: Tokens.radius-sm;
+                                        background: strip-rtl.pressed ? Tokens.qc-err-bg : Tokens.bg-card;
+                                        border-width: 1px;
+                                        border-color: Tokens.border-hairline;
+                                        Text {
+                                            text: "پاک‌سازی همه";
+                                            font-family: root.ui-font-family;
+                                            font-size: 11px;
+                                            color: Tokens.qc-err-text;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                        }
+                                        strip-rtl := TouchArea { clicked => { root.run-quick-recipe("clear_all"); } }
+                                    }
+                                    Rectangle {
+                                        horizontal-stretch: 2;
+                                        border-radius: Tokens.radius-sm;
+                                        background: root.selected-match-count > 0 ? Tokens.text-primary : Tokens.bg-raised;
+                                        opacity: root.selected-match-count > 0 ? 1.0 : 0.45;
+                                        Text {
+                                            text: root.is-persian
+                                                ? ("اعمال روی " + root.selected-match-count + " خط")
+                                                : ("Apply to " + root.selected-match-count + " cues");
+                                            font-family: root.ui-font-family;
+                                            font-size: 12px;
+                                            font-weight: 500;
+                                            color: root.selected-match-count > 0 ? Tokens.text-on-primary : Tokens.text-muted;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                        }
+                                        TouchArea {
+                                            enabled: root.selected-match-count > 0;
+                                            clicked => {
+                                                root.run-custom-bulk(
+                                                    root.bulk-pattern,
+                                                    root.bulk-color-cmd,
+                                                    root.bulk-align,
+                                                    root.bulk-italic-mode,
+                                                    root.bulk-bold-mode,
+                                                );
+                                            }
+                                        }
+                                    }
+                                    if !root.is-persian: Rectangle {
+                                        horizontal-stretch: 1;
+                                        border-radius: Tokens.radius-sm;
+                                        background: strip-ltr.pressed ? Tokens.qc-err-bg : Tokens.bg-card;
+                                        border-width: 1px;
+                                        border-color: Tokens.border-hairline;
+                                        Text {
+                                            text: "Strip all";
+                                            font-size: 11px;
+                                            color: Tokens.qc-err-text;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                        }
+                                        strip-ltr := TouchArea { clicked => { root.run-quick-recipe("clear_all"); } }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Quiet Studio Footer Strip (eliminates dead empty void & clarifies atomic Undo safety)
+            Rectangle { height: 1px; background: Tokens.border-hairline; }
+            Rectangle {
+                height: 36px;
+                background: Tokens.bg-deep;
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    Text {
+                        text: root.is-persian
+                            ? "تمام تغییرات استایل با یک مرحله Undo قابل بازگشت هستند"
+                            : "All style changes support single-step Undo";
+                        font-family: root.ui-font-family;
+                        font-size: 10.5px;
+                        color: Tokens.text-muted;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        horizontal-alignment: root.is-persian ? right : left;
                     }
                 }
             }
