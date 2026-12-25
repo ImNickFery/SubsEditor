@@ -57,7 +57,7 @@ export component AppWindow inherits Window {
     in property <int> sub-font-en-idx: 0;
 
     // Auto-update state
-    in property <string> current-version: "0.2.2";
+    in property <string> current-version: "0.2.3";
     in property <bool> auto-check-updates: true;
     in property <bool> update-available: false;
     in property <string> update-tag: "";
@@ -383,6 +383,7 @@ export component AppWindow inherits Window {
                 snap-vad: root.snap-vad;
                 back-to-hub => { root.back-to-hub(); }
                 open-import => { root.open-import(); }
+                open-video-tools => { root.open-video-tools(); }
                 undo => { root.undo(); }
                 redo => { root.redo(); }
                 toggle-lock => { root.toggle-lock(); }

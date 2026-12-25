@@ -154,15 +154,16 @@ export component ProjectHubScreen inherits Rectangle {
                     }
                 }
 
-                // Twin Hero Action Cards (New Subtitle | Open Subtitle — RTL-aware order)
-                HorizontalLayout {
-                    spacing: 12px;
+                // Twin Hero Action Cards (exact 50/50 geometric symmetry in both FA RTL & EN LTR)
+                Rectangle {
+                    height: 178px;
 
                     // Left Card: New Subtitle in FA (RTL), Open Subtitle in EN (LTR)
                     Rectangle {
-                        horizontal-stretch: 1;
-                        preferred-width: 0px;
-                        height: 178px;
+                        x: 0px;
+                        y: 0px;
+                        width: (parent.width - 12px) / 2;
+                        height: parent.height;
                         border-radius: 22px;
                         background: left-ta.pressed ? Tokens.bg-active : #1b1e26;
                         border-width: 1px;
@@ -219,9 +220,10 @@ export component ProjectHubScreen inherits Rectangle {
 
                     // Right Card: Open Subtitle in FA (RTL), New Subtitle in EN (LTR)
                     Rectangle {
-                        horizontal-stretch: 1;
-                        preferred-width: 0px;
-                        height: 178px;
+                        x: (parent.width + 12px) / 2;
+                        y: 0px;
+                        width: (parent.width - 12px) / 2;
+                        height: parent.height;
                         border-radius: 22px;
                         background: right-ta.pressed ? Tokens.bg-active : #1b1e26;
                         border-width: 1px;
