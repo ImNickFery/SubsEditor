@@ -20,38 +20,48 @@ pub fn current_version() -> &'static str {
 pub fn platform_asset_hint() -> &'static str {
     #[cfg(all(target_os = "android", target_arch = "aarch64"))]
     {
-        "aarch64-linux-android.apk"
+        "android-arm64-v8a.apk"
+    }
+    #[cfg(all(target_os = "android", target_arch = "arm"))]
+    {
+        "android-armeabi-v7a.apk"
     }
     #[cfg(all(target_os = "android", target_arch = "x86_64"))]
     {
-        "x86_64-linux-android.apk"
+        "android-x86_64.apk"
+    }
+    #[cfg(all(target_os = "android", target_arch = "x86"))]
+    {
+        "android-x86.apk"
     }
     #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
     {
-        "x86_64-pc-windows-msvc.exe"
+        "windows-x86_64.exe"
     }
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     {
-        "x86_64-unknown-linux-gnu"
+        "linux-x86_64"
     }
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     {
-        "aarch64-apple-darwin"
+        "macos-arm64"
     }
     #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
     {
-        "x86_64-apple-darwin"
+        "macos-x86_64"
     }
     #[cfg(not(any(
         all(target_os = "android", target_arch = "aarch64"),
+        all(target_os = "android", target_arch = "arm"),
         all(target_os = "android", target_arch = "x86_64"),
+        all(target_os = "android", target_arch = "x86"),
         all(target_os = "windows", target_arch = "x86_64"),
         all(target_os = "linux", target_arch = "x86_64"),
         all(target_os = "macos", target_arch = "aarch64"),
         all(target_os = "macos", target_arch = "x86_64"),
     )))]
     {
-        "aarch64-linux-android.apk"
+        "android-universal.apk"
     }
 }
 

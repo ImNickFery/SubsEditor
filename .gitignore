@@ -1,9 +1,10 @@
 /target/
 /dist/
 /Cargo.lock
-android/.gradle/
-android/local.properties
-android/app/build/
-android/app/src/main/jniLibs/
+/crates/sub_app_ui/runtime_libs/
 *.apk
 *.aab
+*.keystore
+*.jks
+*.lineage
+*.swfm

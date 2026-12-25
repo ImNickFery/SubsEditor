@@ -1,16 +1,16 @@
-name: Subs Editor Pipeline (Verify -> FFmpeg -> Matrix Build -> Release)
+name: Subs Editor Pipeline (Verify -> FFmpeg -> Android All-ABIs + Universal -> Release)
 
 on:
   push:
     branches: ["main", "master"]
-    tags: ["v*"]
+    tags: ["v*", "V*"]
   pull_request:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to publish (e.g. v0.1.0)"
+        description: "Release tag to publish (e.g. V0.1.0-t1)"
         required: false
-        default: "v0.1.0"
+        default: "V0.1.0-t1"
       build_desktop:
         description: "Also build Desktop binaries (Linux/Windows/macOS)"
         required: false
@@ -102,20 +102,40 @@ jobs:
           path: ffmpeg-src/ffmpeg-${{ env.FFMPEG_VERSION }}.tar.xz
           retention-days: 1
 
-  # ── Stage 2A: Android APKs (Parallel Matrix) ───────────────────────────────
+  # ── Stage 2A: All 4 Android CPU Architectures (Parallel Matrix) ────────────
   build-android:
-    name: Stage 2 · Build (${{ matrix.target }})
+    name: Stage 2 · Android (${{ matrix.abi }})
     needs: [ci-verify, fetch-ffmpeg]
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         include:
-          - target: aarch64-linux-android
-            abi: arm64-v8a
-          - target: x86_64-linux-android
-            abi: x86_64
+          - abi: arm64-v8a
+            target: aarch64-linux-android
+            ndk_lib_dir: aarch64-linux-android
+            clang_prefix: aarch64-linux-android28
+            ff_arch: aarch64
+            ff_extra: "--disable-x86asm"
+          - abi: armeabi-v7a
+            target: armv7-linux-androideabi
+            ndk_lib_dir: arm-linux-androideabi
+            clang_prefix: armv7a-linux-androideabi28
+            ff_arch: arm
+            ff_extra: "--cpu=armv7-a --disable-asm --disable-x86asm"
+          - abi: x86_64
+            target: x86_64-linux-android
+            ndk_lib_dir: x86_64-linux-android
+            clang_prefix: x86_64-linux-android28
+            ff_arch: x86_64
+            ff_extra: "--disable-x86asm"
+          - abi: x86
+            target: i686-linux-android
+            ndk_lib_dir: i686-linux-android
+            clang_prefix: i686-linux-android28
+            ff_arch: x86
+            ff_extra: "--disable-asm --disable-x86asm"
 
     steps:
       - name: Checkout repository
@@ -143,11 +163,11 @@ jobs:
           check_ndk_lib() {
             local ndk_dir="$1"
             local nm="$ndk_dir/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
-            local lib_static="$ndk_dir/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/${{ matrix.target }}/libc++_static.a"
+            local lib_static="$ndk_dir/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/${{ matrix.ndk_lib_dir }}/libc++_static.a"
             local matched=1
             if [[ -x "$nm" && -f "$lib_static" ]]; then
               "$nm" --defined-only "$lib_static" > /tmp/syms_static.txt 2>/dev/null || true
-              if grep -F "_ZNSt6__ndk113__hash_memoryEPKvm" /tmp/syms_static.txt; then
+              if grep -E "_ZNSt6__ndk113__hash_memoryEPKv[mj]" /tmp/syms_static.txt; then
                 echo "MATCH STATIC: $ndk_dir"
                 matched=0
               fi
@@ -168,10 +188,11 @@ jobs:
           fi
 
           echo "=== Selected NDK: $CHOSEN ==="
+          echo "ANDROID_NDK=$CHOSEN" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_ROOT=$CHOSEN" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_HOME=$CHOSEN" >> "$GITHUB_ENV"
 
-      - name: Install Rust 1.100.1 + ${{ matrix.target }}
+      - name: Install Rust 1.100.1 + ${{ matrix.abi }}
         run: |
           rustup toolchain install 1.100.1 --profile minimal
           rustup default 1.100.1
@@ -180,12 +201,13 @@ jobs:
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@v2
         with:
-          key: android-${{ matrix.target }}
+          key: android-${{ matrix.abi }}
 
       - name: Install host build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends pkg-config cmake nasm xz-utils
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config cmake nasm xz-utils ninja-build clang libclang-dev python3 python-is-python3
 
       - name: Download shared FFmpeg source artifact
         uses: actions/download-artifact@v8
@@ -198,7 +220,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: crates/sub_app_ui/runtime_libs/${{ matrix.abi }}/libffmpeg_bin.so
-          key: ffmpeg-${{ env.FFMPEG_VERSION }}-min-v5-${{ matrix.target }}
+          key: ffmpeg-${{ env.FFMPEG_VERSION }}-min-v6-${{ matrix.abi }}
 
       - name: Cross-compile ultra-lightweight FFmpeg (${{ matrix.abi }})
         if: steps.ff-bin-cache.outputs.cache-hit != 'true'
@@ -208,21 +230,14 @@ jobs:
           tar -xf "/tmp/ffmpeg-src/ffmpeg-${FFMPEG_VERSION}.tar.xz" -C "/tmp/ff-build-${{ matrix.abi }}" --strip-components=1
           TOOLCHAIN="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64"
           SYSROOT="$TOOLCHAIN/sysroot"
-          if [[ "${{ matrix.abi }}" == "arm64-v8a" ]]; then
-            FF_ARCH=aarch64
-            CLANG_PREFIX="aarch64-linux-android28"
-          else
-            FF_ARCH=x86_64
-            CLANG_PREFIX="x86_64-linux-android28"
-          fi
           cd "/tmp/ff-build-${{ matrix.abi }}"
           ./configure \
             --target-os=android \
-            --arch="$FF_ARCH" \
+            --arch="${{ matrix.ff_arch }}" \
             --enable-cross-compile \
             --cross-prefix="$TOOLCHAIN/bin/llvm-" \
-            --cc="$TOOLCHAIN/bin/${CLANG_PREFIX}-clang" \
-            --cxx="$TOOLCHAIN/bin/${CLANG_PREFIX}-clang++" \
+            --cc="$TOOLCHAIN/bin/${{ matrix.clang_prefix }}-clang" \
+            --cxx="$TOOLCHAIN/bin/${{ matrix.clang_prefix }}-clang++" \
             --nm="$TOOLCHAIN/bin/llvm-nm" \
             --ar="$TOOLCHAIN/bin/llvm-ar" \
             --ranlib="$TOOLCHAIN/bin/llvm-ranlib" \
@@ -231,7 +246,7 @@ jobs:
             --disable-everything --disable-doc --disable-htmlpages --disable-manpages \
             --disable-podpages --disable-txtpages --disable-debug --disable-avdevice \
             --disable-network --disable-ffplay --disable-ffprobe \
-            --disable-autodetect --disable-x86asm \
+            --disable-autodetect ${{ matrix.ff_extra }} \
             --enable-small --enable-static --disable-shared --enable-pic \
             --enable-ffmpeg --enable-avformat --enable-avcodec --enable-avutil \
             --enable-swscale --enable-swresample \
@@ -262,16 +277,33 @@ jobs:
           elif [[ "${{ github.ref }}" == refs/tags/* ]]; then
             TAG="${GITHUB_REF_NAME}"
           else
-            TAG="v0.1.0"
+            TAG="V0.1.0-t1"
           fi
-          VER="${TAG#v}"
-          IFS='.' read -r MAJ MIN PAT _ <<< "${VER%%-*}"
+          VER="${TAG#[vV]}"
+          CORE="${VER%%[-+]*}"
+          IFS='.' read -r MAJ MIN PAT _ <<< "$CORE"
           MAJ="${MAJ:-0}"; MIN="${MIN:-0}"; PAT="${PAT:-0}"
-          CODE=$(( MAJ * 1000000 + MIN * 1000 + PAT ))
+          PRE_RANK=999
+          if [[ "$VER" == *-* ]]; then
+            PRE="${VER#*-}"
+            PRE="${PRE%%+*}"
+            PRE_LC=$(echo "$PRE" | tr '[:upper:]' '[:lower:]')
+            NUM=$(echo "$PRE_LC" | sed -E 's/^[^0-9]*([0-9]+).*/\1/; t; s/.*/0/')
+            (( NUM > 99 )) && NUM=99
+            if [[ "$PRE_LC" == rc* ]]; then TIER=400
+            elif [[ "$PRE_LC" == b* ]]; then TIER=300
+            elif [[ "$PRE_LC" == a* ]]; then TIER=200
+            else TIER=100; fi
+            PRE_RANK=$(( TIER + NUM ))
+          fi
+          CODE=$(( MAJ * 100000000 + MIN * 1000000 + PAT * 1000 + PRE_RANK ))
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "SUBS_APP_VERSION=$VER" >> "$GITHUB_ENV"
+          echo "apk_name=SubsEditor-${TAG}-android-${{ matrix.abi }}.apk" >> "$GITHUB_OUTPUT"
+          echo "SUBS_APP_VERSION=$TAG" >> "$GITHUB_ENV"
           sed -i "s/^version = .*/version = \"${VER}\"/" crates/sub_app_ui/Cargo.toml
-          echo "Stamped package version=$VER (derived version_code=$CODE)"
+          sed -i "s/^version_code = .*/version_code = ${CODE}/" crates/sub_app_ui/Cargo.toml
+          sed -i "s/^version_name = .*/version_name = \"${TAG}\"/" crates/sub_app_ui/Cargo.toml
+          echo "Stamped tag=$TAG cargo_version=$VER version_code=$CODE"
 
       - name: Prepare K0, Classical, and PQC Hybrid v3.2 signing material
         env:
@@ -323,7 +355,7 @@ jobs:
           set -euo pipefail
           export CARGO_APK_RELEASE_KEYSTORE="$HOME/.android/subs-editor-release.keystore"
           cargo apk2 build --release --lib --target ${{ matrix.target }}
-          APK="${{ github.workspace }}/subs-editor-${{ matrix.target }}.apk"
+          APK="${{ github.workspace }}/${{ steps.ver.outputs.apk_name }}"
 
           if [[ "${HYBRID_PQC_SIGNING:-0}" == "1" ]]; then
             echo "=== Signing APK with Android v3.2 Hybrid PQC (K0 + Classical + ML-DSA) ==="
@@ -345,7 +377,7 @@ jobs:
             if [[ ! -f "$RAW_APK" ]]; then
               RAW_APK="${{ github.workspace }}/target/release/apk/subs-editor.apk"
               cp "$RAW_APK" "$SIGN_DIR/unsigned.apk"
-              zip -q -d "$SIGN_DIR/unsigned.apk" 'META-INF/*.SF' 'META-INF/*.RSA' 'META-INF/*.DSA' 'META-INF/*.EC' || true
+              zip -q -d "$SIGN_DIR/unsigned.apk" 'META-INF/*' || true
               RAW_APK="$SIGN_DIR/unsigned.apk"
             fi
 
@@ -405,17 +437,179 @@ jobs:
             echo "ERROR: unresolved libc++ symbols found in libsub_app_ui.so!"
             exit 1
           fi
-          echo "OK: zero unresolved libc++ symbols in libsub_app_ui.so"
+          echo "OK: zero unresolved libc++ symbols in libsub_app_ui.so (${{ matrix.abi }})"
 
-      - name: Upload APK artifact
+      - name: Upload APK artifact (${{ matrix.abi }})
         uses: actions/upload-artifact@v7
         with:
-          name: subs-editor-${{ matrix.target }}
-          path: subs-editor-${{ matrix.target }}.apk
+          name: android-${{ matrix.abi }}
+          path: ${{ steps.ver.outputs.apk_name }}
 
-  # ── Stage 2B: Desktop Binaries (Disabled by default for fast Android iteration) ──
+  # ── Stage 3: Assemble & Sign Universal Android APK (All 4 ABIs in 1 File) ──
+  build-universal:
+    name: Stage 3 · Android (Universal)
+    needs: [build-android]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Install Java 25 (ML-DSA PQC apksigner) & Java 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: |
+            25
+            17
+
+      - name: Set up Android SDK build-tools
+        uses: android-actions/setup-android@v4
+        with:
+          packages: "build-tools;35.0.0"
+
+      - name: Download all 4 Android ABI APKs
+        uses: actions/download-artifact@v8
+        with:
+          pattern: android-*
+          path: abi-apks
+
+      - name: Determine release tag
+        id: ver
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" && -n "${{ inputs.tag }}" ]]; then
+            TAG="${{ inputs.tag }}"
+          elif [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            TAG="V0.1.0-t1"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "universal_name=SubsEditor-${TAG}-android-universal.apk" >> "$GITHUB_OUTPUT"
+
+      - name: Merge all 4 ABIs & sign Universal APK (Hybrid PQC v3.2)
+        env:
+          K0_KS_B64: ${{ secrets.ANDROID_K0_KEYSTORE_BASE64 }}
+          K0_PASS: ${{ secrets.ANDROID_K0_STORE_PASSWORD }}
+          CLASSICAL_KS_B64: ${{ secrets.ANDROID_CLASSICAL_KEYSTORE_BASE64 }}
+          CLASSICAL_PASS: ${{ secrets.ANDROID_CLASSICAL_STORE_PASSWORD }}
+          CLASSICAL_LINEAGE_B64: ${{ secrets.ANDROID_CLASSICAL_LINEAGE_BASE64 }}
+          PQC_KS_B64: ${{ secrets.ANDROID_PQC_KEYSTORE_BASE64 }}
+          PQC_PASS: ${{ secrets.ANDROID_PQC_STORE_PASSWORD }}
+          PQC_LINEAGE_B64: ${{ secrets.ANDROID_PQC_LINEAGE_BASE64 }}
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.ver.outputs.tag }}"
+          OUT_APK="${{ github.workspace }}/${{ steps.ver.outputs.universal_name }}"
+          WORK="$RUNNER_TEMP/universal-work"
+          SIGN_DIR="$RUNNER_TEMP/android-signing"
+          mkdir -p "$WORK/stage" "$SIGN_DIR"
+          chmod 700 "$SIGN_DIR"
+
+          BASE_APK=$(find abi-apks -name "*android-arm64-v8a.apk" | head -n 1)
+          if [[ -z "$BASE_APK" ]]; then
+            echo "ERROR: arm64-v8a base APK not found!"
+            exit 1
+          fi
+          cp "$BASE_APK" "$WORK/unsigned.apk"
+          zip -q -d "$WORK/unsigned.apk" 'META-INF/*' || true
+
+          for ABI in armeabi-v7a x86_64 x86; do
+            SRC=$(find abi-apks -name "*android-${ABI}.apk" | head -n 1)
+            if [[ -z "$SRC" ]]; then
+              echo "ERROR: Missing APK for ABI ${ABI}!"
+              exit 1
+            fi
+            unzip -q -o "$SRC" "lib/${ABI}/*" -d "$WORK/stage"
+          done
+
+          (cd "$WORK/stage" && zip -q -r -u "$WORK/unsigned.apk" lib/)
+
+          if [[ ! -d "$ANDROID_HOME/build-tools/37.0.0" ]]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --channel=3 "build-tools;37.0.0" >/dev/null 2>&1 || true
+          fi
+          BT_DIR=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          ZIPALIGN="$BT_DIR/zipalign"
+          APKSIGNER="$BT_DIR/apksigner"
+
+          export JAVA_HOME="${JAVA_HOME_25_X64:-$JAVA_HOME}"
+          export PATH="$JAVA_HOME/bin:$PATH"
+
+          "$ZIPALIGN" -p -f 4 "$WORK/unsigned.apk" "$WORK/aligned.apk"
+
+          if [[ -n "${K0_KS_B64:-}" && -n "${CLASSICAL_KS_B64:-}" && -n "${PQC_KS_B64:-}" ]]; then
+            printf '%s' "$K0_KS_B64" | tr -d ' \t\r\n' | base64 -d > "$SIGN_DIR/k0.keystore"
+            printf '%s' "$CLASSICAL_KS_B64" | tr -d ' \t\r\n' | base64 -d > "$SIGN_DIR/classical.keystore"
+            printf '%s' "$PQC_KS_B64" | tr -d ' \t\r\n' | base64 -d > "$SIGN_DIR/pqc.keystore"
+            printf '%s' "$CLASSICAL_LINEAGE_B64" | tr -d ' \t\r\n' | base64 -d > "$SIGN_DIR/classical.lineage"
+            printf '%s' "$PQC_LINEAGE_B64" | tr -d ' \t\r\n' | base64 -d > "$SIGN_DIR/pqc.lineage"
+
+            HELP_TXT=$("$APKSIGNER" sign --help 2>&1 || true)
+            if grep -F -q -- "--signer-lineage" <<< "$HELP_TXT"; then
+              LINEAGE_FLAG="--signer-lineage"
+            else
+              LINEAGE_FLAG="--lineage"
+            fi
+
+            if grep -F -q -- "--hybrid-signer-role" <<< "$HELP_TXT"; then
+              "$APKSIGNER" sign \
+                --ks "$SIGN_DIR/k0.keystore" \
+                --ks-pass "env:K0_PASS" \
+                --next-signer \
+                --ks "$SIGN_DIR/classical.keystore" \
+                --ks-pass "env:CLASSICAL_PASS" \
+                "$LINEAGE_FLAG" "$SIGN_DIR/classical.lineage" \
+                --hybrid-signer-role classical \
+                --next-signer \
+                --ks "$SIGN_DIR/pqc.keystore" \
+                --ks-pass "env:PQC_PASS" \
+                "$LINEAGE_FLAG" "$SIGN_DIR/pqc.lineage" \
+                --hybrid-signer-role pqc \
+                --out "$OUT_APK" \
+                "$WORK/aligned.apk"
+            else
+              "$APKSIGNER" sign \
+                --ks "$SIGN_DIR/k0.keystore" \
+                --ks-pass "env:K0_PASS" \
+                --next-signer \
+                --ks "$SIGN_DIR/classical.keystore" \
+                --ks-pass "env:CLASSICAL_PASS" \
+                --lineage "$SIGN_DIR/classical.lineage" \
+                --out "$OUT_APK" \
+                "$WORK/aligned.apk"
+            fi
+          else
+            keytool -genkeypair -v \
+              -keystore "$SIGN_DIR/ci.keystore" \
+              -storepass "subs-editor-ci" \
+              -keypass "subs-editor-ci" \
+              -alias "subs-editor" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Subs Editor, OU=Dev, O=ImNickFery, L=Tehran, S=TE, C=IR"
+            "$APKSIGNER" sign \
+              --ks "$SIGN_DIR/ci.keystore" \
+              --ks-pass "pass:subs-editor-ci" \
+              --out "$OUT_APK" \
+              "$WORK/aligned.apk"
+          fi
+
+          "$APKSIGNER" verify --verbose --print-certs "$OUT_APK"
+          echo "=== Verifying all 4 ABIs inside Universal APK ==="
+          unzip -l "$OUT_APK" | grep "lib/"
+          for ABI in arm64-v8a armeabi-v7a x86_64 x86; do
+            unzip -l "$OUT_APK" | grep -F -q "lib/${ABI}/libsub_app_ui.so" || { echo "MISSING lib/${ABI}/libsub_app_ui.so"; exit 1; }
+            unzip -l "$OUT_APK" | grep -F -q "lib/${ABI}/libffmpeg_bin.so" || { echo "MISSING lib/${ABI}/libffmpeg_bin.so"; exit 1; }
+          done
+          ls -lh "$OUT_APK"
+          rm -rf "$SIGN_DIR" "$WORK"
+
+      - name: Upload Universal APK artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-universal
+          path: ${{ steps.ver.outputs.universal_name }}
+
+  # ── Stage 2B: Desktop Binaries (On-demand via workflow_dispatch) ───────────
   build-desktop:
-    name: Stage 2 · Build (${{ matrix.target }})
+    name: Stage 2 · Desktop (${{ matrix.label }})
     if: github.event_name == 'workflow_dispatch' && inputs.build_desktop == true
     needs: [ci-verify, fetch-ffmpeg]
     runs-on: ${{ matrix.os }}
@@ -424,16 +618,24 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - target: x86_64-unknown-linux-gnu
+          - label: Linux x86_64
+            target: x86_64-unknown-linux-gnu
+            out_suffix: linux-x86_64
             os: ubuntu-26.04
             ext: ""
-          - target: x86_64-pc-windows-msvc
+          - label: Windows x86_64
+            target: x86_64-pc-windows-msvc
+            out_suffix: windows-x86_64
             os: windows-latest
             ext: ".exe"
-          - target: aarch64-apple-darwin
+          - label: macOS arm64
+            target: aarch64-apple-darwin
+            out_suffix: macos-arm64
             os: macos-latest
             ext: ""
-          - target: x86_64-apple-darwin
+          - label: macOS x86_64
+            target: x86_64-apple-darwin
+            out_suffix: macos-x86_64
             os: macos-15-intel
             ext: ""
 
@@ -461,76 +663,27 @@ jobs:
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@v2
         with:
-          key: desktop-${{ matrix.target }}
-
-      - name: Download shared FFmpeg source artifact (Linux/macOS)
-        if: runner.os != 'Windows'
-        uses: actions/download-artifact@v8
-        with:
-          name: ffmpeg-src
-          path: /tmp/ffmpeg-src
-
-      - name: Cache compiled minimal FFmpeg sidecar (Linux/macOS)
-        if: runner.os != 'Windows'
-        id: ff-desk-cache
-        uses: actions/cache@v6
-        with:
-          path: ffmpeg-${{ matrix.target }}
-          key: ffmpeg-${{ env.FFMPEG_VERSION }}-min-v5-${{ matrix.target }}
-
-      - name: Build minimal FFmpeg sidecar (Linux/macOS)
-        if: runner.os != 'Windows' && steps.ff-desk-cache.outputs.cache-hit != 'true'
-        run: |
-          set -euo pipefail
-          mkdir -p /tmp/ff-desktop
-          tar -xf "/tmp/ffmpeg-src/ffmpeg-${FFMPEG_VERSION}.tar.xz" -C /tmp/ff-desktop --strip-components=1
-          cd /tmp/ff-desktop
-          ./configure \
-            --disable-everything --disable-doc --disable-htmlpages --disable-manpages \
-            --disable-podpages --disable-txtpages --disable-debug --disable-avdevice \
-            --disable-network --disable-ffplay --disable-ffprobe \
-            --disable-autodetect --disable-x86asm \
-            --enable-small --enable-static --disable-shared \
-            --enable-ffmpeg --enable-avformat --enable-avcodec --enable-avutil \
-            --enable-swscale --enable-swresample \
-            --enable-protocol=file,pipe \
-            --enable-demuxer=matroska,mov,avi,mpegts,ogg,wav,flv,asf,srt,ass,webvtt \
-            --enable-muxer=rawvideo,pcm_s16le,null,srt,ass,webvtt,matroska,mp4,mov,mpegts,webm \
-            --enable-encoder=rawvideo,pcm_s16le,srt,subrip,ass,ssa,webvtt,movtext \
-            --enable-decoder=h264,hevc,vp8,vp9,av1,mpeg4,mpeg2video,aac,mp3,opus,vorbis,flac,ac3,eac3,pcm_s16le,pcm_f32le,srt,subrip,ass,ssa,webvtt,movtext,text \
-            --enable-parser=h264,hevc,vp8,vp9,av1,mpeg4video,aac,mpegaudio,opus,vorbis,flac,ac3 \
-            --enable-filter=scale,format,aresample,aformat,null,anull \
-            --enable-bsf=h264_mp4toannexb,hevc_mp4toannexb,aac_adtstoasc,extract_extradata,null
-          make -j"$(getconf _NPROCESSORS_ONLN)" ffmpeg
-          strip ffmpeg || true
-          cp ffmpeg "$GITHUB_WORKSPACE/ffmpeg-${{ matrix.target }}"
-          ls -lh "$GITHUB_WORKSPACE/ffmpeg-${{ matrix.target }}"
-
-      - name: Upload FFmpeg sidecar (Linux/macOS)
-        if: runner.os != 'Windows'
-        uses: actions/upload-artifact@v7
-        with:
-          name: ffmpeg-${{ matrix.target }}
-          path: ffmpeg-${{ matrix.target }}
+          key: desktop-${{ matrix.out_suffix }}
 
       - name: Build release binary
         shell: bash
         run: |
           set -euo pipefail
+          TAG="${{ inputs.tag || 'V0.1.0-t1' }}"
           cargo build --release -p sub_app_ui --bin subs-editor --target ${{ matrix.target }}
-          cp "target/${{ matrix.target }}/release/subs-editor${{ matrix.ext }}" "subs-editor-${{ matrix.target }}${{ matrix.ext }}"
+          cp "target/${{ matrix.target }}/release/subs-editor${{ matrix.ext }}" "SubsEditor-${TAG}-${{ matrix.out_suffix }}${{ matrix.ext }}"
 
       - name: Upload desktop artifact
         uses: actions/upload-artifact@v7
         with:
-          name: subs-editor-${{ matrix.target }}
-          path: subs-editor-${{ matrix.target }}${{ matrix.ext }}
+          name: desktop-${{ matrix.out_suffix }}
+          path: SubsEditor-*-${{ matrix.out_suffix }}${{ matrix.ext }}
 
-  # ── Stage 3: Publish GitHub Release (tags v* or manual dispatch only) ──────
+  # ── Stage 4: Publish GitHub Release (tags v*/V* or manual dispatch only) ───
   publish-release:
-    name: Stage 3 · Publish GitHub Release
-    needs: [build-android, build-desktop]
-    if: always() && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch') && needs.build-android.result == 'success'
+    name: Stage 4 · Publish GitHub Release
+    needs: [build-android, build-universal, build-desktop]
+    if: always() && (startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/V') || github.event_name == 'workflow_dispatch') && needs.build-android.result == 'success' && needs.build-universal.result == 'success'
     runs-on: ubuntu-latest
 
     steps:
@@ -547,18 +700,33 @@ jobs:
           elif [[ "${{ github.ref }}" == refs/tags/* ]]; then
             echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
           else
-            echo "tag=v0.1.0" >> "$GITHUB_OUTPUT"
+            echo "tag=V0.1.0-t1" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Collect release assets & generate update.json
         run: |
+          set -euo pipefail
           mkdir -p release-assets
           find dist -type f ! -name '*.tar.xz' -exec cp {} release-assets/ \;
           TAG="${{ steps.meta.outputs.tag }}"
-          VER="${TAG#v}"
-          IFS='.' read -r MAJ MIN PAT _ <<< "${VER%%-*}"
+          VER="${TAG#[vV]}"
+          CORE="${VER%%[-+]*}"
+          IFS='.' read -r MAJ MIN PAT _ <<< "$CORE"
           MAJ="${MAJ:-0}"; MIN="${MIN:-0}"; PAT="${PAT:-0}"
-          CODE=$(( MAJ * 1000000 + MIN * 1000 + PAT ))
+          PRE_RANK=999
+          if [[ "$VER" == *-* ]]; then
+            PRE="${VER#*-}"
+            PRE="${PRE%%+*}"
+            PRE_LC=$(echo "$PRE" | tr '[:upper:]' '[:lower:]')
+            NUM=$(echo "$PRE_LC" | sed -E 's/^[^0-9]*([0-9]+).*/\1/; t; s/.*/0/')
+            (( NUM > 99 )) && NUM=99
+            if [[ "$PRE_LC" == rc* ]]; then TIER=400
+            elif [[ "$PRE_LC" == b* ]]; then TIER=300
+            elif [[ "$PRE_LC" == a* ]]; then TIER=200
+            else TIER=100; fi
+            PRE_RANK=$(( TIER + NUM ))
+          fi
+          CODE=$(( MAJ * 100000000 + MIN * 1000000 + PAT * 1000 + PRE_RANK ))
           BASE="https://github.com/${{ github.repository }}/releases/download/${TAG}"
           cat > release-assets/update.json <<EOF
           {
@@ -566,9 +734,12 @@ jobs:
             "version": "${VER}",
             "version_code": ${CODE},
             "name": "Subs Editor ${TAG}",
-            "notes": "Bundled FFmpeg 9.1 minimal, auto-update, per-language fonts (Vazirmatn default), independent RTL/LTR BiDi, import/export.",
-            "apk_arm64_url": "${BASE}/subs-editor-aarch64-linux-android.apk",
-            "apk_x86_64_url": "${BASE}/subs-editor-x86_64-linux-android.apk"
+            "notes": "100% Pure Rust + Slint 1.19 subtitle studio with all 4 Android ABIs + Universal APK, bundled FFmpeg 9.1, Rich HTML/ASS styling, HiDPI waveform, and Android 15 in-app auto-updater.",
+            "apk_universal_url": "${BASE}/SubsEditor-${TAG}-android-universal.apk",
+            "apk_arm64_url": "${BASE}/SubsEditor-${TAG}-android-arm64-v8a.apk",
+            "apk_armv7_url": "${BASE}/SubsEditor-${TAG}-android-armeabi-v7a.apk",
+            "apk_x86_64_url": "${BASE}/SubsEditor-${TAG}-android-x86_64.apk",
+            "apk_x86_url": "${BASE}/SubsEditor-${TAG}-android-x86.apk"
           }
           EOF
           ls -lh release-assets/
@@ -577,10 +748,21 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
-          name: "Subs Editor ${{ steps.meta.outputs.tag }} (Pure Rust + Slint)"
+          name: "Subs Editor ${{ steps.meta.outputs.tag }}"
           generate_release_notes: true
           files: release-assets/*
           body: |
-            ## Subs Editor — Pure Rust 1.100.1 + Slint 1.19.1
-            Unified staged pipeline (`Verify + Fetch FFmpeg 9.1` → `Parallel Matrix Build` → `Publish Release`).
-            Includes bundled ultra-lightweight FFmpeg 9.1, per-language Persian fonts (Vazirmatn default), independent RTL/LTR BiDi, Import/Export, auto-update, and the official SRT launcher icon.
+            ## 🎬 Subs Editor `${{ steps.meta.outputs.tag }}` — 100% Pure Rust + Slint
+
+            ### 📱 Which Android APK should I download?
+            | File | Architecture | Recommended For |
+            |---|---|---|
+            | **`SubsEditor-${{ steps.meta.outputs.tag }}-android-universal.apk`** | All 4 ABIs (`arm64-v8a` + `armeabi-v7a` + `x86_64` + `x86`) | **Not sure?** Works on every Android phone, tablet & emulator |
+            | **`SubsEditor-${{ steps.meta.outputs.tag }}-android-arm64-v8a.apk`** | 64-bit ARM (`arm64-v8a`) | Modern Android phones & tablets *(smallest download)* |
+            | **`SubsEditor-${{ steps.meta.outputs.tag }}-android-armeabi-v7a.apk`** | 32-bit ARM (`armeabi-v7a`) | Older 32-bit Android phones |
+            | **`SubsEditor-${{ steps.meta.outputs.tag }}-android-x86_64.apk`** | 64-bit x86 (`x86_64`) | Android emulators (MuMuPlayer, WSA) & x86_64 Chromebooks |
+            | **`SubsEditor-${{ steps.meta.outputs.tag }}-android-x86.apk`** | 32-bit x86 (`x86`) | 32-bit Android emulators & Intel tablets |
+
+            - Built in **100% Pure Rust `1.100.1` + Slint `1.19`** (zero Kotlin, zero Java, zero Gradle)
+            - Bundled ultra-lightweight **FFmpeg `9.1`** + **6 Persian fonts** (`Vazirmatn` default)
+            - Signed with **Android v3.2 Hybrid Post-Quantum (`RSA-4096` + `FIPS 204 ML-DSA`)** for seamless in-app updates
