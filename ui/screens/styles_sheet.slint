@@ -86,8 +86,8 @@ component MiniStagePreview inherits Rectangle {
     in property <bool> is-persian: true;
     in property <string> ui-font-family: "";
 
-    width: 64px;
-    height: 44px;
+    width: 52px;
+    height: 38px;
     border-radius: Tokens.radius-sm;
     background: #0a0b0d;
     border-width: 1px;
@@ -96,17 +96,17 @@ component MiniStagePreview inherits Rectangle {
 
     // Subtle 16:9 safe-area frame guide
     Rectangle {
-        x: 4px;
-        y: 4px;
-        width: parent.width - 8px;
-        height: parent.height - 8px;
+        x: 3px;
+        y: 3px;
+        width: parent.width - 6px;
+        height: parent.height - 6px;
         border-radius: 2px;
         border-width: 1px;
         border-color: #ffffff09;
     }
 
     VerticalLayout {
-        padding: 6px;
+        padding: 4px;
         alignment: root.alignment >= 7 ? start : (root.alignment >= 4 ? center : end);
 
         HorizontalLayout {
@@ -739,43 +739,43 @@ export component StylesSheet inherits Rectangle {
                                 SwatchButton { swatch-color: #FDBA74; hex-value: "#FDBA74"; active: root.ed-primary-hex == "#FDBA74"; picked(h, c) => { root.ed-primary-hex = h; root.ed-preview-color = c; } }
                             }
 
-                            // Style flags + alignment quick pills
+                            // Style flags + alignment quick pills (100% proportional fit on 360dp phones)
                             HorizontalLayout {
-                                spacing: 6px;
+                                spacing: 4px;
                                 height: 32px;
                                 Rectangle {
-                                    width: 34px; border-radius: Tokens.radius-xs;
+                                    horizontal-stretch: 1; border-radius: Tokens.radius-xs;
                                     background: root.ed-bold ? Tokens.bg-active : Tokens.bg-card;
                                     border-width: 1px; border-color: root.ed-bold ? Tokens.focus-ring : Tokens.border-hairline;
                                     Text { text: "B"; font-size: 11px; font-weight: 700; color: root.ed-bold ? Tokens.text-primary : Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
                                     TouchArea { clicked => { root.ed-bold = !root.ed-bold; } }
                                 }
                                 Rectangle {
-                                    width: 34px; border-radius: Tokens.radius-xs;
+                                    horizontal-stretch: 1; border-radius: Tokens.radius-xs;
                                     background: root.ed-italic ? Tokens.bg-active : Tokens.bg-card;
                                     border-width: 1px; border-color: root.ed-italic ? Tokens.focus-ring : Tokens.border-hairline;
                                     Text { text: "I"; font-size: 11px; font-italic: true; color: root.ed-italic ? Tokens.text-primary : Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
                                     TouchArea { clicked => { root.ed-italic = !root.ed-italic; } }
                                 }
                                 Rectangle {
-                                    width: 34px; border-radius: Tokens.radius-xs;
+                                    horizontal-stretch: 1; border-radius: Tokens.radius-xs;
                                     background: root.ed-underline ? Tokens.bg-active : Tokens.bg-card;
                                     border-width: 1px; border-color: root.ed-underline ? Tokens.focus-ring : Tokens.border-hairline;
                                     Text { text: "U"; font-size: 11px; color: root.ed-underline ? Tokens.text-primary : Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
                                     TouchArea { clicked => { root.ed-underline = !root.ed-underline; } }
                                 }
                                 Rectangle {
-                                    horizontal-stretch: 1; border-radius: Tokens.radius-xs;
+                                    horizontal-stretch: 2; border-radius: Tokens.radius-xs;
                                     background: root.ed-opaque-box ? Tokens.bg-active : Tokens.bg-card;
                                     border-width: 1px; border-color: root.ed-opaque-box ? Tokens.focus-ring : Tokens.border-hairline;
-                                    Text { text: root.is-persian ? "کادر تیره" : "Box"; font-family: root.ui-font-family; font-size: 10.5px; color: root.ed-opaque-box ? Tokens.text-primary : Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
+                                    Text { text: root.is-persian ? "کادر" : "Box"; font-family: root.ui-font-family; font-size: 10px; color: root.ed-opaque-box ? Tokens.text-primary : Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
                                     TouchArea { clicked => { root.ed-opaque-box = !root.ed-opaque-box; } }
                                 }
                                 for al in [2, 8, 7, 9]: Rectangle {
-                                    width: 34px; border-radius: Tokens.radius-xs;
+                                    horizontal-stretch: 1; border-radius: Tokens.radius-xs;
                                     background: root.ed-align == al ? Tokens.bg-active : Tokens.bg-card;
                                     border-width: 1px; border-color: root.ed-align == al ? Tokens.qc-ok : Tokens.border-hairline;
-                                    Text { text: al == 2 ? "↓2" : (al == 8 ? "↑8" : (al == 7 ? "↖7" : "↗9")); font-size: 10px; color: root.ed-align == al ? Tokens.qc-ok : Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
+                                    Text { text: al == 2 ? "↓2" : (al == 8 ? "↑8" : (al == 7 ? "↖7" : "↗9")); font-size: 9.5px; color: root.ed-align == al ? Tokens.qc-ok : Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
                                     TouchArea { clicked => { root.ed-align = al; } }
                                 }
                             }
@@ -850,7 +850,7 @@ export component StylesSheet inherits Rectangle {
                         }
 
                         for st in root.ass-styles: Rectangle {
-                            height: 68px;
+                            height: 62px;
                             border-radius: Tokens.radius-md;
                             background: st.is-active ? Tokens.bg-raised : Tokens.bg-base;
                             border-width: 1px;
@@ -867,29 +867,29 @@ export component StylesSheet inherits Rectangle {
                             }
 
                             HorizontalLayout {
-                                padding-left: 12px;
-                                padding-right: 12px;
+                                padding-left: 10px;
+                                padding-right: 10px;
                                 padding-top: 12px;
                                 padding-bottom: 12px;
-                                spacing: 10px;
+                                spacing: 8px;
 
                                 // RTL: Action buttons on far LEFT | Metadata in middle | Mini 16:9 Stage Preview on far RIGHT
                                 if root.is-persian: HorizontalLayout {
                                     horizontal-stretch: 0;
-                                    spacing: 6px;
+                                    spacing: 4px;
                                     alignment: start;
 
                                     if !st.is-default: Rectangle {
-                                        width: 32px;
-                                        height: 32px;
-                                        y: 6px;
+                                        width: 28px;
+                                        height: 28px;
+                                        y: 5px;
                                         border-radius: Tokens.radius-sm;
                                         background: del-rtl.pressed ? Tokens.qc-err-bg : Tokens.bg-card;
                                         border-width: 1px;
                                         border-color: Tokens.border-hairline;
                                         CloseIcon {
-                                            width: 13px;
-                                            height: 13px;
+                                            width: 12px;
+                                            height: 12px;
                                             x: (parent.width - self.width) / 2;
                                             y: (parent.height - self.height) / 2;
                                             icon-color: Tokens.qc-err-text;
@@ -898,16 +898,16 @@ export component StylesSheet inherits Rectangle {
                                     }
 
                                     Rectangle {
-                                        width: 32px;
-                                        height: 32px;
-                                        y: 6px;
+                                        width: 28px;
+                                        height: 28px;
+                                        y: 5px;
                                         border-radius: Tokens.radius-sm;
                                         background: ed-rtl.pressed ? Tokens.bg-active : Tokens.bg-card;
                                         border-width: 1px;
                                         border-color: Tokens.border-hairline;
                                         EditIcon {
-                                            width: 14px;
-                                            height: 14px;
+                                            width: 13px;
+                                            height: 13px;
                                             x: (parent.width - self.width) / 2;
                                             y: (parent.height - self.height) / 2;
                                             icon-color: Tokens.text-secondary;
@@ -932,27 +932,27 @@ export component StylesSheet inherits Rectangle {
 
                                     Rectangle {
                                         horizontal-stretch: 0;
-                                        height: 32px;
-                                        y: 6px;
+                                        height: 28px;
+                                        y: 5px;
                                         border-radius: Tokens.radius-sm;
                                         background: st.is-active ? transparent : (app-rtl.pressed ? Tokens.bg-active : Tokens.bg-raised);
                                         border-width: st.is-active ? 0px : 1px;
                                         border-color: Tokens.border-hairline;
                                         HorizontalLayout {
-                                            padding-left: 10px;
-                                            padding-right: 10px;
-                                            spacing: 5px;
+                                            padding-left: 7px;
+                                            padding-right: 7px;
+                                            spacing: 4px;
                                             if st.is-active: Rectangle {
                                                 width: 6px;
                                                 height: 6px;
-                                                y: 13px;
+                                                y: 11px;
                                                 border-radius: 3px;
                                                 background: Tokens.qc-ok;
                                             }
                                             Text {
                                                 text: st.is-active ? "فعال" : "اعمال";
                                                 font-family: root.ui-font-family;
-                                                font-size: 11px;
+                                                font-size: 10.5px;
                                                 font-weight: 500;
                                                 color: st.is-active ? Tokens.qc-ok : Tokens.text-primary;
                                                 vertical-alignment: center;
@@ -1044,7 +1044,7 @@ export component StylesSheet inherits Rectangle {
                                     }
 
                                     Text {
-                                        text: st.font-name + " · " + st.font-size + "pt · " + st.primary-hex;
+                                        text: st.font-name + " · " + st.font-size + "pt";
                                         font-size: 10px;
                                         color: Tokens.text-muted;
                                         overflow: elide;
@@ -1066,31 +1066,31 @@ export component StylesSheet inherits Rectangle {
                                 // LTR: Action buttons sit on far RIGHT
                                 if !root.is-persian: HorizontalLayout {
                                     horizontal-stretch: 0;
-                                    spacing: 6px;
+                                    spacing: 4px;
                                     alignment: end;
 
                                     Rectangle {
                                         horizontal-stretch: 0;
-                                        height: 32px;
-                                        y: 6px;
+                                        height: 28px;
+                                        y: 5px;
                                         border-radius: Tokens.radius-sm;
                                         background: st.is-active ? transparent : (app-ltr.pressed ? Tokens.bg-active : Tokens.bg-raised);
                                         border-width: st.is-active ? 0px : 1px;
                                         border-color: Tokens.border-hairline;
                                         HorizontalLayout {
-                                            padding-left: 10px;
-                                            padding-right: 10px;
-                                            spacing: 5px;
+                                            padding-left: 7px;
+                                            padding-right: 7px;
+                                            spacing: 4px;
                                             if st.is-active: Rectangle {
                                                 width: 6px;
                                                 height: 6px;
-                                                y: 13px;
+                                                y: 11px;
                                                 border-radius: 3px;
                                                 background: Tokens.qc-ok;
                                             }
                                             Text {
                                                 text: st.is-active ? "Active" : "Apply";
-                                                font-size: 11px;
+                                                font-size: 10.5px;
                                                 font-weight: 500;
                                                 color: st.is-active ? Tokens.qc-ok : Tokens.text-primary;
                                                 vertical-alignment: center;
@@ -1100,16 +1100,16 @@ export component StylesSheet inherits Rectangle {
                                     }
 
                                     Rectangle {
-                                        width: 32px;
-                                        height: 32px;
-                                        y: 6px;
+                                        width: 28px;
+                                        height: 28px;
+                                        y: 5px;
                                         border-radius: Tokens.radius-sm;
                                         background: ed-ltr.pressed ? Tokens.bg-active : Tokens.bg-card;
                                         border-width: 1px;
                                         border-color: Tokens.border-hairline;
                                         EditIcon {
-                                            width: 14px;
-                                            height: 14px;
+                                            width: 13px;
+                                            height: 13px;
                                             x: (parent.width - self.width) / 2;
                                             y: (parent.height - self.height) / 2;
                                             icon-color: Tokens.text-secondary;
@@ -1133,16 +1133,16 @@ export component StylesSheet inherits Rectangle {
                                     }
 
                                     if !st.is-default: Rectangle {
-                                        width: 32px;
-                                        height: 32px;
-                                        y: 6px;
+                                        width: 28px;
+                                        height: 28px;
+                                        y: 5px;
                                         border-radius: Tokens.radius-sm;
                                         background: del-ltr.pressed ? Tokens.qc-err-bg : Tokens.bg-card;
                                         border-width: 1px;
                                         border-color: Tokens.border-hairline;
                                         CloseIcon {
-                                            width: 13px;
-                                            height: 13px;
+                                            width: 12px;
+                                            height: 12px;
                                             x: (parent.width - self.width) / 2;
                                             y: (parent.height - self.height) / 2;
                                             icon-color: Tokens.qc-err-text;

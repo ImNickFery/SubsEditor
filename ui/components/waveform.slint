@@ -230,24 +230,23 @@ export component WaveformTimeline inherits Rectangle {
                 background: #f43f5e;
             }
 
-            // Playhead cap pill on the native ruler bar (auto-sized for 00:45.621 & 1:02:14.350)
+            // Playhead cap pill on the native ruler bar (snug pill sized to exact text width for 00:45.621 / 1:02:14.350)
             if root.playhead-ratio >= 0.0 && root.playhead-ratio <= 1.0: Rectangle {
+                width: Math.max(64px, playhead-pill-txt.preferred-width + 12px);
                 x: Math.clamp(parent.width * root.playhead-ratio - self.width / 2, 4px, Math.max(4px, parent.width - self.width - 4px));
                 y: 2px;
                 height: 16px;
                 border-radius: 3px;
                 background: #f43f5e;
-                HorizontalLayout {
-                    padding-left: 6px;
-                    padding-right: 6px;
-                    Text {
-                        text: root.playhead-tc;
-                        color: #ffffff;
-                        font-size: 9px;
-                        font-weight: 600;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                    }
+                playhead-pill-txt := Text {
+                    width: parent.width;
+                    height: parent.height;
+                    text: root.playhead-tc;
+                    color: #ffffff;
+                    font-size: 9px;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
                 }
             }
 
