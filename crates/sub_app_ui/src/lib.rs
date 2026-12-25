@@ -802,17 +802,19 @@ fn render_waveform_image(
     }
 
     // 3. Viewport-culled translucent Subtitle Edit cue blocks (O(visible cues), zero duplicate QC!)
+    // Normal non-overlapping cues always span the FULL waveform height; ONLY cues that actually
+    // overlap another visible cue split locally into top (lane 0) and bottom (lane 1) halves.
     struct VisCue {
         id: u64,
         num: usize,
         start_ms: i64,
         end_ms: i64,
         lane: u8,
+        in_overlap: bool,
         sev: Option<QcSeverity>,
     }
     let mut visible: Vec<VisCue> = Vec::with_capacity(24);
     let mut lane0_end = i64::MIN;
-    let mut any_overlap = false;
     for (idx, c) in state.ctrl.subtitle.cues.iter().enumerate() {
         let cs = c.start.as_millis_rounded();
         let ce = c.end.as_millis_rounded();
@@ -820,7 +822,6 @@ fn render_waveform_image(
             continue;
         }
         let lane = if cs < lane0_end {
-            any_overlap = true;
             1u8
         } else {
             lane0_end = lane0_end.max(ce);
@@ -832,13 +833,24 @@ fn render_waveform_image(
             start_ms: cs,
             end_ms: ce,
             lane,
+            in_overlap: false,
             sev: sev_map.get(&(idx + 1)).copied(),
         });
+    }
+    let vis_len = visible.len();
+    for i in 0..vis_len {
+        for j in (i + 1)..vis_len {
+            if visible[i].start_ms < visible[j].end_ms && visible[j].start_ms < visible[i].end_ms {
+                visible[i].in_overlap = true;
+                visible[j].in_overlap = true;
+            }
+        }
     }
     // Paint selected cue last so its amber borders stay cleanly above neighbors
     visible.sort_by_key(|b| b.id == state.active_cue_id);
 
     let mut block_labels: Vec<WaveformBlockLabel> = Vec::with_capacity(visible.len());
+    let mut overlap_spans: Vec<(i32, i32)> = Vec::new();
 
     for blk in visible {
         let x1 = ms_to_x(blk.start_ms).max(0);
@@ -847,12 +859,15 @@ fn render_waveform_image(
             continue;
         }
         let is_sel = blk.id == state.active_cue_id;
-        let (y1, y2) = if !any_overlap {
+        let (y1, y2) = if !blk.in_overlap {
             (wave_top + d1, wave_bot - d1)
-        } else if blk.lane == 0 {
-            (wave_top + d1, mid_y - d1)
         } else {
-            (mid_y + d1, wave_bot - d1)
+            overlap_spans.push((x1, x2));
+            if blk.lane == 0 {
+                (wave_top + d1, mid_y - d1)
+            } else {
+                (mid_y + d1, wave_bot - d1)
+            }
         };
 
         // Crisp 1dp dark outer gutter slit separates touching/tightly-spaced consecutive cues cleanly
@@ -969,16 +984,16 @@ fn render_waveform_image(
                 label: SharedString::from(format!("#{}", blk.num)),
                 is_selected: is_sel,
                 lane: blk.lane as i32,
-                two_lanes: any_overlap,
+                two_lanes: blk.in_overlap,
             });
         }
     }
 
-    // Crisp 1dp horizontal lane separator when overlapping cues split into 2 vertical tracks
-    if any_overlap {
+    // Crisp 1dp local horizontal lane separator ONLY across overlapping cue intervals
+    for (ox1, ox2) in overlap_spans {
         for dy in 0..d1 {
             let ly = mid_y - d1 / 2 + dy;
-            for x in 0..width as i32 {
+            for x in ox1..=ox2 {
                 set_px(pixels, x, ly, 7, 9, 12);
             }
         }
