@@ -301,9 +301,7 @@ jobs:
           echo "apk_name=SubsEditor-${TAG}-android-${{ matrix.abi }}.apk" >> "$GITHUB_OUTPUT"
           echo "SUBS_APP_VERSION=$TAG" >> "$GITHUB_ENV"
           sed -i "s/^version = .*/version = \"${VER}\"/" crates/sub_app_ui/Cargo.toml
-          sed -i "s/^version_code = .*/version_code = ${CODE}/" crates/sub_app_ui/Cargo.toml
-          sed -i "s/^version_name = .*/version_name = \"${TAG}\"/" crates/sub_app_ui/Cargo.toml
-          echo "Stamped tag=$TAG cargo_version=$VER version_code=$CODE"
+          echo "Stamped tag=$TAG cargo_version=$VER manifest_version_code=$CODE"
 
       - name: Prepare K0, Classical, and PQC Hybrid v3.2 signing material
         env:
