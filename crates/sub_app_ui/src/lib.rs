@@ -1028,6 +1028,40 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         let st = Rc::clone(&state);
         let pb = Rc::clone(&playback);
         let uw = ui_weak.clone();
+        ui.on_create_new_project(move || {
+            let mut s = st.borrow_mut();
+            if s.is_playing {
+                s.is_playing = false;
+                s.play_started_at = None;
+                s.play_stop_at_ms = None;
+                pb.stop();
+            }
+            s.ctrl.subtitle = Subtitle::new();
+            s.ctrl.history.clear();
+            let id = s
+                .ctrl
+                .subtitle
+                .push_cue(Timestamp::from_millis(0), Timestamp::from_millis(3000), "");
+            s.active_cue_id = id;
+            s.playhead_ms = 0;
+            s.center_ms = 0;
+            s.ref_sub = None;
+            s.ref_sub_path.clear();
+            s.trans_sub_path.clear();
+            s.file_name = "untitled.srt".to_string();
+            s.file_meta = "SRT · UTF-8 · 1 cue".to_string();
+            s.record_recent_project("untitled.srt", "SRT", 1);
+            if let Some(u) = uw.upgrade() {
+                u.set_export_file_name(SharedString::from("untitled.srt"));
+                sync_to_window(&u, &s);
+                u.set_in_editor(true);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let pb = Rc::clone(&playback);
+        let uw = ui_weak.clone();
         ui.on_back_to_hub(move || {
             let mut s = st.borrow_mut();
             if s.is_playing {

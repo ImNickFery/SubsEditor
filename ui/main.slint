@@ -152,6 +152,7 @@ export component AppWindow inherits Window {
     in property <bool> snap-vad: true;
 
     callback open-editor();
+    callback create-new-project();
     callback open-import();
     callback close-import();
     callback pick-video();
@@ -270,6 +271,7 @@ export component AppWindow inherits Window {
                 update-downloading: root.update-downloading;
                 update-progress: root.update-progress;
                 open-editor => { root.open-editor(); }
+                create-new-project => { root.create-new-project(); }
                 open-import => { root.open-import(); }
                 toggle-language => { root.toggle-language(); }
                 open-batch => { root.open-import(); }

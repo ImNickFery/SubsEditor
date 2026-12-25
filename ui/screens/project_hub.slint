@@ -1,5 +1,5 @@
 import { Tokens, ProjectItemData } from "../tokens.slint";
-import { SettingsIcon, DownloadIcon } from "../components/icons.slint";
+import { SettingsIcon, DownloadIcon, FolderIcon, PlusCircleIcon, ArrowIcon, HomeIcon, HelpIcon, CloseIcon } from "../components/icons.slint";
 
 export component ProjectHubScreen inherits Rectangle {
     in property <bool> is-wide: false;
@@ -16,7 +16,10 @@ export component ProjectHubScreen inherits Rectangle {
     in property <bool> update-downloading: false;
     in property <int> update-progress: 0;
 
+    property <bool> help-open: false;
+
     callback open-editor();
+    callback create-new-project();
     callback open-import();
     callback toggle-language();
     callback open-batch();
@@ -26,13 +29,13 @@ export component ProjectHubScreen inherits Rectangle {
     background: Tokens.bg-base;
 
     VerticalLayout {
-        // TopBar (48px touch-safe)
+        // Minimal Top Header (App Name + Language Switch)
         Rectangle {
             height: 48px;
-            background: Tokens.bg-deep;
+            background: Tokens.bg-base;
             HorizontalLayout {
-                padding-left: 16px;
-                padding-right: 4px;
+                padding-left: 18px;
+                padding-right: 12px;
                 spacing: 8px;
 
                 Text {
@@ -40,66 +43,49 @@ export component ProjectHubScreen inherits Rectangle {
                     font-family: root.ui-font-family;
                     color: Tokens.text-primary;
                     font-size: 16px;
-                    font-weight: 500;
+                    font-weight: 600;
                     vertical-alignment: center;
                     horizontal-stretch: 1;
                     horizontal-alignment: root.is-persian ? right : left;
                 }
 
                 Rectangle {
-                    width: 48px;
-                    height: 48px;
-                    SettingsIcon {
-                        x: (parent.width - self.width) / 2;
-                        y: (parent.height - self.height) / 2;
-                        icon-color: Tokens.text-secondary;
-                    }
-                    TouchArea { clicked => { root.open-settings(); } }
-                }
-
-                Rectangle {
-                    width: 48px;
-                    height: 48px;
-                    Rectangle {
-                        x: 4px;
-                        y: 8px;
-                        width: 40px;
-                        height: 32px;
-                        border-radius: Tokens.radius-md;
-                        background: Tokens.bg-raised;
-                        border-width: 1px;
-                        border-color: Tokens.border-hairline;
-                        Text {
-                            text: root.is-persian ? "EN" : "FA";
-                            color: Tokens.text-primary;
-                            font-size: 12px;
-                            font-weight: 500;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
+                    width: 44px;
+                    height: 32px;
+                    y: 8px;
+                    border-radius: 16px;
+                    background: Tokens.bg-card;
+                    border-width: 1px;
+                    border-color: Tokens.border-hairline;
+                    Text {
+                        text: root.is-persian ? "EN" : "FA";
+                        color: Tokens.text-primary;
+                        font-size: 11px;
+                        font-weight: 500;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
                     }
                     TouchArea { clicked => { root.toggle-language(); } }
                 }
             }
         }
 
-        Rectangle { height: 1px; background: Tokens.border-hairline; }
-
+        // Scrollable Main Body
         Flickable {
             vertical-stretch: 1;
             content-width: self.width;
 
             VerticalLayout {
                 alignment: start;
-                padding-top: 16px;
-                padding-bottom: 24px;
+                padding-top: 8px;
+                padding-bottom: 92px;
                 padding-left: root.is-wide ? Math.max(16px, (root.width - 640px) / 2) : 16px;
                 padding-right: root.is-wide ? Math.max(16px, (root.width - 640px) / 2) : 16px;
-                spacing: 16px;
+                spacing: 20px;
 
                 // Non-blocking Auto-Update Banner (visible only when a newer release exists)
                 if root.update-available: Rectangle {
-                    border-radius: Tokens.radius-lg;
+                    border-radius: 18px;
                     background: Tokens.bg-raised;
                     border-width: 1px;
                     border-color: Tokens.qc-ok;
@@ -120,8 +106,8 @@ export component ProjectHubScreen inherits Rectangle {
                                 vertical-alignment: center;
                             }
                             Rectangle {
-                                height: 34px;
-                                border-radius: Tokens.radius-md;
+                                height: 32px;
+                                border-radius: 16px;
                                 background: Tokens.text-primary;
                                 HorizontalLayout {
                                     padding-left: 12px;
@@ -168,51 +154,179 @@ export component ProjectHubScreen inherits Rectangle {
                     }
                 }
 
-                // Active Project Card (or clean Welcome / Empty Start card — zero fake demo projects)
-                if root.has-active-project: Rectangle {
-                    border-radius: Tokens.radius-lg;
-                    background: Tokens.bg-card;
-                    border-width: 1px;
-                    border-color: Tokens.border-hairline;
+                // Twin Hero Action Cards (New Subtitle | Open Subtitle — RTL-aware order)
+                HorizontalLayout {
+                    spacing: 12px;
 
-                    VerticalLayout {
-                        alignment: start;
-                        padding: 16px;
-                        spacing: 10px;
+                    // Left Card: New Subtitle in FA (RTL), Open Subtitle in EN (LTR)
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        height: 178px;
+                        border-radius: 22px;
+                        background: left-ta.pressed ? Tokens.bg-active : #1b1e26;
+                        border-width: 1px;
+                        border-color: left-ta.pressed ? Tokens.qc-ok : Tokens.border-hairline;
+                        animate background, border-color { duration: 140ms; easing: ease-out; }
 
-                        HorizontalLayout {
+                        VerticalLayout {
+                            padding: 16px;
+                            spacing: 8px;
+
+                            HorizontalLayout {
+                                alignment: root.is-persian ? end : start;
+                                if root.is-persian: PlusCircleIcon { width: 30px; height: 30px; icon-color: Tokens.text-primary; }
+                                if !root.is-persian: FolderIcon { width: 30px; height: 30px; icon-color: Tokens.text-primary; }
+                            }
+
                             Text {
-                                text: root.is-persian ? "ادامه آخرین پروژه" : "Continue last project";
+                                text: root.is-persian ? "زیرنویس تازه" : "Open Subtitle";
                                 font-family: root.ui-font-family;
-                                font-size: 12px;
-                                color: Tokens.text-muted;
-                                horizontal-stretch: 1;
+                                font-size: 15px;
+                                font-weight: 600;
+                                color: Tokens.text-primary;
                                 horizontal-alignment: root.is-persian ? right : left;
                             }
+
                             Text {
-                                text: root.active-project-progress + "%";
-                                font-size: 12px;
-                                color: Tokens.text-muted;
+                                text: root.is-persian
+                                    ? "یه زیرنویس جدید از صفر بساز و فرمتش رو خودت انتخاب کن."
+                                    : "SRT, ASS, VTT, SSA, MKV, MP4";
+                                font-family: root.ui-font-family;
+                                font-size: 11px;
+                                color: Tokens.text-secondary;
+                                wrap: word-wrap;
+                                horizontal-alignment: root.is-persian ? right : left;
+                                vertical-stretch: 1;
+                            }
+
+                            HorizontalLayout {
+                                alignment: root.is-persian ? start : end;
+                                ArrowIcon { left: root.is-persian; icon-color: Tokens.text-secondary; }
                             }
                         }
 
-                        Text {
-                            text: root.active-project-name;
-                            font-family: root.ui-font-family;
-                            font-size: 16px;
-                            font-weight: 500;
-                            color: Tokens.text-primary;
-                            overflow: elide;
+                        left-ta := TouchArea {
+                            clicked => {
+                                if (root.is-persian) {
+                                    root.create-new-project();
+                                } else {
+                                    root.open-import();
+                                }
+                            }
+                        }
+                    }
+
+                    // Right Card: Open Subtitle in FA (RTL), New Subtitle in EN (LTR)
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        height: 178px;
+                        border-radius: 22px;
+                        background: right-ta.pressed ? Tokens.bg-active : #1b1e26;
+                        border-width: 1px;
+                        border-color: right-ta.pressed ? Tokens.qc-ok : Tokens.border-hairline;
+                        animate background, border-color { duration: 140ms; easing: ease-out; }
+
+                        VerticalLayout {
+                            padding: 16px;
+                            spacing: 8px;
+
+                            HorizontalLayout {
+                                alignment: root.is-persian ? end : start;
+                                if root.is-persian: FolderIcon { width: 30px; height: 30px; icon-color: Tokens.text-primary; }
+                                if !root.is-persian: PlusCircleIcon { width: 30px; height: 30px; icon-color: Tokens.text-primary; }
+                            }
+
+                            Text {
+                                text: root.is-persian ? "زیرنویس رو باز کن" : "New Subtitle";
+                                font-family: root.ui-font-family;
+                                font-size: 15px;
+                                font-weight: 600;
+                                color: Tokens.text-primary;
+                                horizontal-alignment: root.is-persian ? right : left;
+                            }
+
+                            Text {
+                                text: root.is-persian
+                                    ? "SRT، VTT، ASS، SSA، MKV، MP4"
+                                    : "Start a fresh subtitle project from scratch and pick its format.";
+                                font-family: root.ui-font-family;
+                                font-size: 11px;
+                                color: Tokens.text-secondary;
+                                wrap: word-wrap;
+                                horizontal-alignment: root.is-persian ? right : left;
+                                vertical-stretch: 1;
+                            }
+
+                            HorizontalLayout {
+                                alignment: root.is-persian ? start : end;
+                                ArrowIcon { left: root.is-persian; icon-color: Tokens.text-secondary; }
+                            }
                         }
 
-                        if root.active-project-meta != "": Text {
-                            text: root.active-project-meta;
-                            font-size: 12px;
-                            color: Tokens.text-secondary;
-                            overflow: elide;
+                        right-ta := TouchArea {
+                            clicked => {
+                                if (root.is-persian) {
+                                    root.open-import();
+                                } else {
+                                    root.create-new-project();
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Active Project Resume Strip (shown only when a project is currently open)
+                if root.has-active-project: Rectangle {
+                    border-radius: 18px;
+                    background: Tokens.bg-card;
+                    border-width: 1px;
+                    border-color: Tokens.qc-ok;
+
+                    VerticalLayout {
+                        padding: 14px;
+                        spacing: 8px;
+
+                        HorizontalLayout {
+                            spacing: 8px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 2px;
+                                Text {
+                                    text: root.active-project-name;
+                                    font-family: root.ui-font-family;
+                                    font-size: 14px;
+                                    font-weight: 500;
+                                    color: Tokens.text-primary;
+                                    overflow: elide;
+                                }
+                                if root.active-project-meta != "": Text {
+                                    text: root.active-project-meta;
+                                    font-size: 11px;
+                                    color: Tokens.text-muted;
+                                    overflow: elide;
+                                }
+                            }
+                            Rectangle {
+                                height: 34px;
+                                y: 2px;
+                                border-radius: 17px;
+                                background: cont-ta.pressed ? #d4d4d8 : Tokens.text-primary;
+                                animate background { duration: 120ms; }
+                                HorizontalLayout {
+                                    padding-left: 14px; padding-right: 14px;
+                                    Text {
+                                        text: root.is-persian ? "ادامه" : "Resume";
+                                        font-family: root.ui-font-family;
+                                        font-size: 12px;
+                                        font-weight: 600;
+                                        color: Tokens.text-on-primary;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                                cont-ta := TouchArea { clicked => { root.open-editor(); } }
+                            }
                         }
 
-                        // 2px progress track
                         Rectangle {
                             height: 2px;
                             background: Tokens.bg-active;
@@ -224,195 +338,211 @@ export component ProjectHubScreen inherits Rectangle {
                                 animate width { duration: 250ms; easing: ease-out; }
                             }
                         }
-
-                        Rectangle { height: 2px; }
-
-                        Rectangle {
-                            height: Tokens.touch-min;
-                            border-radius: Tokens.radius-md;
-                            background: cont-ta.pressed ? #d4d4d8 : Tokens.text-primary;
-                            animate background { duration: 120ms; easing: ease-out; }
-                            Text {
-                                text: root.is-persian ? "ادامه ویرایش" : "Continue editing";
-                                font-family: root.ui-font-family;
-                                color: Tokens.text-on-primary;
-                                font-size: 14px;
-                                font-weight: 500;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
-                            }
-                            cont-ta := TouchArea { clicked => { root.open-editor(); } }
-                        }
                     }
                 }
 
-                if !root.has-active-project: Rectangle {
-                    border-radius: Tokens.radius-lg;
-                    background: Tokens.bg-card;
-                    border-width: 1px;
-                    border-color: Tokens.border-hairline;
+                // Recent Files Section
+                VerticalLayout {
+                    spacing: 10px;
 
-                    VerticalLayout {
-                        alignment: start;
-                        padding: 18px;
-                        spacing: 10px;
-
-                        Text {
-                            text: root.is-persian ? "شروع یک پروژه جدید" : "Start a subtitle project";
-                            font-family: root.ui-font-family;
-                            font-size: 16px;
-                            font-weight: 500;
-                            color: Tokens.text-primary;
-                            horizontal-alignment: root.is-persian ? right : left;
-                        }
-
-                        Text {
-                            text: root.is-persian
-                                ? "فیلم (MKV / MP4) یا فایل زیرنویس (SRT / ASS / VTT) را باز کنید تا ویرایش و ترجمه را شروع کنید."
-                                : "Import a video (MKV / MP4) or subtitle file (SRT / ASS / VTT) to begin editing and translating.";
-                            font-family: root.ui-font-family;
-                            font-size: 12px;
-                            color: Tokens.text-secondary;
-                            wrap: word-wrap;
-                            horizontal-alignment: root.is-persian ? right : left;
-                        }
-
-                        Rectangle { height: 2px; }
-
-                        Rectangle {
-                            height: Tokens.touch-min;
-                            border-radius: Tokens.radius-md;
-                            background: start-ta.pressed ? #d4d4d8 : Tokens.text-primary;
-                            animate background { duration: 120ms; easing: ease-out; }
-                            Text {
-                                text: root.is-persian ? "وارد کردن فیلم یا زیرنویس" : "Import video or subtitle";
-                                font-family: root.ui-font-family;
-                                color: Tokens.text-on-primary;
-                                font-size: 14px;
-                                font-weight: 500;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
-                            }
-                            start-ta := TouchArea { clicked => { root.open-import(); } }
-                        }
+                    Text {
+                        text: root.is-persian ? "فایل‌های اخیر" : "Recent Files";
+                        font-family: root.ui-font-family;
+                        font-size: 18px;
+                        font-weight: 600;
+                        color: Tokens.text-primary;
+                        horizontal-alignment: root.is-persian ? right : left;
                     }
-                }
 
-                // 3 Quick Start Actions
-                HorizontalLayout {
-                    spacing: 8px;
-                    Rectangle {
-                        height: 60px;
-                        border-radius: Tokens.radius-lg;
+                    if root.projects.length == 0: Text {
+                        text: root.is-persian
+                            ? "اینجا هنوز خبری از فایل‌هات نیست. یه زیرنویس باز کن تا از همین‌جا پیداش کنی."
+                            : "No recent files here yet. Open a subtitle or video and you will find it right here.";
+                        font-family: root.ui-font-family;
+                        font-size: 13px;
+                        color: Tokens.text-secondary;
+                        wrap: word-wrap;
+                        horizontal-alignment: root.is-persian ? right : left;
+                    }
+
+                    if root.projects.length > 0: Rectangle {
+                        border-radius: 18px;
                         background: Tokens.bg-card;
                         border-width: 1px;
                         border-color: Tokens.border-hairline;
-                        horizontal-stretch: 1;
-                        Text {
-                            text: root.is-persian ? "باز کردن زیرنویس" : "Open sub";
-                            color: Tokens.text-primary;
-                            font-size: 12px;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
-                        TouchArea { clicked => { root.open-import(); } }
-                    }
-                    Rectangle {
-                        height: 60px;
-                        border-radius: Tokens.radius-lg;
-                        background: Tokens.bg-card;
-                        border-width: 1px;
-                        border-color: Tokens.border-hairline;
-                        horizontal-stretch: 1;
-                        Text {
-                            text: root.is-persian ? "از ویدیو (MKV)" : "From video";
-                            color: Tokens.text-primary;
-                            font-size: 12px;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
-                        TouchArea { clicked => { root.open-import(); } }
-                    }
-                    Rectangle {
-                        height: 60px;
-                        border-radius: Tokens.radius-lg;
-                        background: Tokens.bg-card;
-                        border-width: 1px;
-                        border-color: Tokens.border-hairline;
-                        horizontal-stretch: 1;
-                        Text {
-                            text: root.is-persian ? "تبدیل دسته‌ای" : "Batch";
-                            color: Tokens.text-primary;
-                            font-size: 12px;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
-                        TouchArea { clicked => { root.open-batch(); } }
-                    }
-                }
+                        clip: true;
 
-                // Recent projects list (only shown when user has opened real projects)
-                if root.projects.length > 0: Text {
-                    text: root.is-persian ? "پروژه‌های اخیر" : "Recent projects";
-                    font-family: root.ui-font-family;
-                    font-size: 12px;
-                    color: Tokens.text-muted;
-                    horizontal-alignment: root.is-persian ? right : left;
-                }
+                        VerticalLayout {
+                            alignment: start;
+                            for p[i] in root.projects: Rectangle {
+                                height: 64px;
+                                background: touch.has-hover ? Tokens.bg-raised : transparent;
 
-                if root.projects.length > 0: Rectangle {
-                    border-radius: Tokens.radius-lg;
-                    background: Tokens.bg-card;
-                    border-width: 1px;
-                    border-color: Tokens.border-hairline;
-                    clip: true;
-
-                    VerticalLayout {
-                        alignment: start;
-                        for p[i] in root.projects: Rectangle {
-                            height: 64px;
-                            background: touch.has-hover ? Tokens.bg-raised : transparent;
-
-                            HorizontalLayout {
-                                padding-left: 16px;
-                                padding-right: 16px;
-                                spacing: 10px;
-                                VerticalLayout {
-                                    alignment: center;
-                                    spacing: 4px;
-                                    horizontal-stretch: 1;
-                                    HorizontalLayout {
-                                        spacing: 8px;
+                                HorizontalLayout {
+                                    padding-left: 16px;
+                                    padding-right: 16px;
+                                    spacing: 10px;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        spacing: 4px;
+                                        horizontal-stretch: 1;
+                                        HorizontalLayout {
+                                            spacing: 8px;
+                                            Text {
+                                                text: p.name;
+                                                font-family: root.ui-font-family;
+                                                font-size: 14px;
+                                                font-weight: 500;
+                                                color: Tokens.text-primary;
+                                                overflow: elide;
+                                                horizontal-stretch: 1;
+                                            }
+                                            if p.dirty: Rectangle {
+                                                width: 6px;
+                                                height: 6px;
+                                                border-radius: 3px;
+                                                background: Tokens.qc-warn;
+                                                y: (parent.height - 6px) / 2;
+                                            }
+                                        }
                                         Text {
-                                            text: p.name;
-                                            font-size: 14px;
-                                            font-weight: 500;
-                                            color: Tokens.text-primary;
-                                            overflow: elide;
-                                            horizontal-stretch: 1;
+                                            text: p.format + " · " + p.cue-count + " · " + p.progress + "% · " + p.updated;
+                                            font-size: 11px;
+                                            color: Tokens.text-muted;
                                         }
-                                        if p.dirty: Rectangle {
-                                            width: 6px;
-                                            height: 6px;
-                                            border-radius: 3px;
-                                            background: Tokens.qc-warn;
-                                            y: (parent.height - 6px) / 2;
-                                        }
-                                    }
-                                    Text {
-                                        text: p.format + " · " + p.cue-count + " · " + p.progress + "% · " + p.updated;
-                                        font-size: 12px;
-                                        color: Tokens.text-muted;
                                     }
                                 }
+                                if i < root.projects.length - 1: Rectangle {
+                                    y: parent.height - 1px;
+                                    height: 1px;
+                                    background: Tokens.border-hairline;
+                                }
+                                touch := TouchArea { clicked => { root.open-editor(); } }
                             }
-                            if i < root.projects.length - 1: Rectangle {
-                                y: parent.height - 1px;
-                                height: 1px;
-                                background: Tokens.border-hairline;
-                            }
-                            touch := TouchArea { clicked => { root.open-editor(); } }
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    // Floating Pill Bottom Navigation Bar (Settings | Home | Help)
+    Rectangle {
+        x: Math.max(16px, (parent.width - 340px) / 2);
+        y: parent.height - 74px;
+        width: Math.min(parent.width - 32px, 340px);
+        height: 58px;
+        border-radius: 29px;
+        background: #1b1e26;
+        border-width: 1px;
+        border-color: Tokens.border-strong;
+
+        HorizontalLayout {
+            padding: 6px;
+            spacing: 6px;
+
+            // Settings button
+            Rectangle {
+                horizontal-stretch: 1;
+                border-radius: 23px;
+                background: set-ta.pressed ? Tokens.bg-active : transparent;
+                animate background { duration: 120ms; }
+                SettingsIcon {
+                    width: 22px; height: 22px;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    icon-color: Tokens.text-secondary;
+                }
+                set-ta := TouchArea { clicked => { root.help-open = false; root.open-settings(); } }
+            }
+
+            // Home button (active pill highlight)
+            Rectangle {
+                horizontal-stretch: 1;
+                border-radius: 23px;
+                background: !root.help-open ? #2a3140 : transparent;
+                animate background { duration: 150ms; easing: ease-out; }
+                HomeIcon {
+                    width: 22px; height: 22px;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    icon-color: !root.help-open ? Tokens.text-primary : Tokens.text-secondary;
+                }
+                TouchArea { clicked => { root.help-open = false; } }
+            }
+
+            // Help / Quick Guide button
+            Rectangle {
+                horizontal-stretch: 1;
+                border-radius: 23px;
+                background: root.help-open ? #2a3140 : (hlp-ta.pressed ? Tokens.bg-active : transparent);
+                animate background { duration: 150ms; easing: ease-out; }
+                HelpIcon {
+                    width: 22px; height: 22px;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    icon-color: root.help-open ? Tokens.text-primary : Tokens.text-secondary;
+                }
+                hlp-ta := TouchArea { clicked => { root.help-open = !root.help-open; } }
+            }
+        }
+    }
+
+    // Quick Guide / Help Modal Overlay (when ? is tapped in floating bottom bar)
+    if root.help-open: Rectangle {
+        width: 100%;
+        height: 100%;
+        background: #000000b8;
+        TouchArea { clicked => { root.help-open = false; } }
+
+        Rectangle {
+            x: Math.max(16px, (parent.width - 440px) / 2);
+            y: Math.max(40px, (parent.height - 340px) / 2);
+            width: Math.min(parent.width - 32px, 440px);
+            height: 320px;
+            border-radius: 20px;
+            background: Tokens.bg-card;
+            border-width: 1px;
+            border-color: Tokens.border-strong;
+            clip: true;
+
+            TouchArea {}
+
+            VerticalLayout {
+                Rectangle {
+                    height: 48px;
+                    background: Tokens.bg-deep;
+                    HorizontalLayout {
+                        padding-left: 16px; padding-right: 8px;
+                        Text {
+                            text: root.is-persian ? "راهنمای سریع" : "Quick Guide";
+                            font-family: root.ui-font-family;
+                            font-size: 14px;
+                            font-weight: 600;
+                            color: Tokens.text-primary;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                        }
+                        Rectangle {
+                            width: 36px; height: 36px; y: 6px;
+                            CloseIcon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.text-secondary; }
+                            TouchArea { clicked => { root.help-open = false; } }
+                        }
+                    }
+                }
+                Rectangle { height: 1px; background: Tokens.border-hairline; }
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 10px;
+                    Text {
+                        text: root.is-persian
+                            ? "• «زیرنویس رو باز کن»: باز کردن فایل SRT/ASS/VTT یا استخراج زیرنویس داخل فیلم MKV.\n• «زیرنویس تازه»: ساخت پروژه جدید از صفر با یک خط آماده.\n• ویوفورم: لبه‌های زرد خط فعال را بکشید تا زمان شروع/پایان تغییر کند، یا با -/+ زوم کنید.\n• ابزارهای بالا: ذره‌بین برای جستجو/Regex، ساعت برای شیفت زمانی و تبدیل FPS."
+                            : "• Open Subtitle: Load SRT/ASS/VTT files or extract embedded tracks from MKV/MP4.\n• New Subtitle: Create a blank subtitle project ready to edit immediately.\n• Waveform: Drag the amber cue edges to resize start/end, or use -/+ to zoom.\n• Top Bar: Search/Regex (magnifier), Shift & FPS Sync (clock), Settings & Export.";
+                        font-family: root.ui-font-family;
+                        font-size: 12px;
+                        color: Tokens.text-secondary;
+                        wrap: word-wrap;
+                        horizontal-alignment: root.is-persian ? right : left;
                     }
                 }
             }

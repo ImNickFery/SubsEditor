@@ -298,3 +298,72 @@ export component RewindIcon inherits Rectangle {
         commands: "M 3 12 C 3 7.03 7.03 3 12 3 C 16.97 3 21 7.03 21 12 C 21 16.97 16.97 21 12 21 C 8.7 21 5.8 19.2 4.2 16.5 M 3 4 V 10 H 9";
     }
 }
+
+export component PlusCircleIcon inherits Rectangle {
+    in property <color> icon-color: #ededed;
+    width: 28px;
+    height: 28px;
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        stroke: root.icon-color;
+        stroke-width: 2px;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+        fill: transparent;
+        commands: "M 12 22 C 17.52 22 22 17.52 22 12 C 22 6.48 17.52 2 12 2 C 6.48 2 2 6.48 2 12 C 2 17.52 6.48 22 12 22 Z M 12 8 V 16 M 8 12 H 16";
+    }
+}
+
+export component ArrowIcon inherits Rectangle {
+    in property <bool> left: false;
+    in property <color> icon-color: #a1a1a6;
+    width: 18px;
+    height: 18px;
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        stroke: root.icon-color;
+        stroke-width: 2px;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+        fill: transparent;
+        commands: root.left ? "M 19 12 H 5 M 11 6 L 5 12 L 11 18" : "M 5 12 H 19 M 13 6 L 19 12 L 13 18";
+    }
+}
+
+export component HomeIcon inherits Rectangle {
+    in property <color> icon-color: #ededed;
+    width: 20px;
+    height: 20px;
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        stroke: root.icon-color;
+        stroke-width: 2px;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+        fill: transparent;
+        commands: "M 3 10.5 L 12 3 L 21 10.5 V 20 C 21 20.55 20.55 21 20 21 H 15 V 14 H 9 V 21 H 4 C 3.45 21 3 20.55 3 20 Z";
+    }
+}
+
+export component HelpIcon inherits Rectangle {
+    in property <color> icon-color: #a1a1a6;
+    width: 20px;
+    height: 20px;
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        stroke: root.icon-color;
+        stroke-width: 2px;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+        fill: transparent;
+        commands: "M 12 22 C 17.52 22 22 17.52 22 12 C 22 6.48 17.52 2 12 2 C 6.48 2 2 6.48 2 12 C 2 17.52 6.48 22 12 22 Z M 9.5 9.5 C 9.5 8.1 10.6 7 12 7 C 13.4 7 14.5 8.1 14.5 9.5 C 14.5 10.8 13.2 11.4 12.4 12.1 C 12.1 12.4 12 12.8 12 13.5 M 12 17 H 12.01";
+    }
+}
