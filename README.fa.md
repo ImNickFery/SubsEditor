@@ -8,10 +8,10 @@
     بدون Kotlin · بدون Java · بدون Gradle · ساخته‌شده با Rust <code>1.100.1</code>، Slint <code>1.19</code> و FFmpeg <code>9.1</code> داخلی
   </p>
   <p>
-    <a href="README.md">🌐 English</a> &nbsp;·&nbsp; <strong>فارسی</strong> &nbsp;·&nbsp; <a href="https://github.com/ImNickFery/subs-editor-app/releases/latest">⬇️ دانلود آخرین نسخه (v0.1.0)</a>
+    <a href="README.md">🌐 English</a> &nbsp;·&nbsp; <strong>فارسی</strong> &nbsp;·&nbsp; <a href="https://github.com/ImNickFery/subs-editor-app/releases/latest">⬇️ دانلود آخرین نسخه (v0.2.1)</a>
   </p>
   <p>
-    <a href="https://github.com/ImNickFery/subs-editor-app/releases/latest"><img src="https://img.shields.io/badge/Version-v0.1.0-10b981?style=flat&labelColor=1e293b" alt="نسخه v0.1.0" /></a>
+    <a href="https://github.com/ImNickFery/subs-editor-app/releases/latest"><img src="https://img.shields.io/badge/Version-v0.2.1-10b981?style=flat&labelColor=1e293b" alt="نسخه v0.2.1" /></a>
     <img src="https://img.shields.io/badge/Rust-1.100.1-f97316?style=flat&labelColor=1e293b&logo=rust&logoColor=white" alt="Rust 1.100.1" />
     <img src="https://img.shields.io/badge/UI-Slint%201.19-3b82f6?style=flat&labelColor=1e293b" alt="Slint 1.19" />
     <img src="https://img.shields.io/badge/FFmpeg-9.1-22c55e?style=flat&labelColor=1e293b&logo=ffmpeg&logoColor=white" alt="FFmpeg 9.1" />
@@ -34,7 +34,8 @@
 
 | بخش | قابلیت‌ها |
 |---|---|
-| 🏠 **صفحه نخست مدرن** | دو کارت دوقلو با گوشه‌های نرم (**زیرنویس رو باز کن** و **زیرنویس تازه**)، فهرست **فایل‌های اخیر**، نوار شناور پایینی (`تنظیمات · خانه · راهنمای سریع`) و سوییچ آنی زبان فارسی/انگلیسی. |
+| 🏠 **صفحه نخست مدرن** | دو کارت دوقلو با گوشه‌های نرم (**زیرنویس رو باز کن** و **زیرنویس تازه**)، کارت اختصاصی **ابزارهای ویدیو** دقیقاً زیر آن‌ها، فهرست **فایل‌های اخیر**، نوار شناور پایینی (`تنظیمات · خانه · راهنمای سریع`) و سوییچ آنی فارسی/انگلیسی. |
+| 🎞️ **ابزارهای ویدیو (ریماکس · چند زیرنویس · ترکیبی)** | استودیوی تک‌مرحله‌ای بدون افت کیفیت با FFmpeg 9.1: **ریماکس ظرف فرمت** (`MKV ↔ MP4 ↔ MOV ↔ TS` با `-c copy` و `+faststart`)، **چسباندن هم‌زمان چند زیرنویس سافت‌ساب** (از فایل یا زیرنویس زنده پروژه با تشخیص خودکار زبان و تبدیل Win-1256 به UTF-8، تنظیم زبان ISO 639-2، عنوان دلخواه و تیک `★ پیش‌فرض`) و **حالت ترکیبی** (تغییر فرمت + افزودن چند زیرنویس در یک مرحله) همراه با نوار پیشرفت زنده و دکمه لغو امن. |
 | 🌍 **نمای هم‌زمان دوزبانه (فارسی + انگلیسی)** | نمایش هم‌زمان متن اصلی انگلیسی و ترجمه فارسی در هر دو تب **مرور** و **ترجمه**. با انتخاب هر فایل یا ترک داخلی MKV به‌عنوان **مرجع (`Ref`)**، تمام خطوط با زمان‌بندی دقیق به‌صورت خودکار آماده ترجمه فارسی می‌شوند. |
 | ✍️ **استودیوی متمرکز ترجمه** | مینی‌کارت ویدیوی زنده (`100×56`)، کارت کامل متن مرجع با دکمه تک‌کلیکی **کپی**، کارت ویرایشگر با **استپر عمودی خط قبلی/بعدی (`^ / v`)**، نوار زنده **CPS / CPL نتفلیکس**، کارت‌های بافت خط قبلی و بعدی و نوار ابزار کامل (`ZWNJ`، `- `، `I`، `B`، `♪`، `تراز`، `تقسیم`، `Auto/RTL/LTR`). |
 | 📈 **ویوفورم حرفه‌ای (الهام از Subtitle Edit)** | موج صوتی سبز زمردی با نرمال‌سازی خودکار (`Peak + RMS`)، خط‌کش دقیق دقیقه و ثانیه (`MM:SS`)، بلوک‌های نیمه‌شفاف روی موج، **کشیدن مستقیم لبه‌های شروع/پایان خط فعال**، نوار تشخیص گفتار (**VAD**)، اسکرول‌بار افقی و عمودی و زوم مستقیم **`- 1.0x +`** (`0.5x` تا `8.0x`) در هر دو تب `مرور` و `زمان`. |

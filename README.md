@@ -6,10 +6,10 @@
     Zero Kotlin · Zero Java · Zero Gradle · Powered by Rust <code>1.100.1</code>, Slint <code>1.19</code> &amp; Bundled FFmpeg <code>9.1</code>
   </p>
   <p>
-    <strong>🌐 English</strong> &nbsp;·&nbsp; <a href="README.fa.md">فارسی (Persian)</a> &nbsp;·&nbsp; <a href="https://github.com/ImNickFery/subs-editor-app/releases/latest">⬇️ Latest Release (v0.1.0)</a>
+    <strong>🌐 English</strong> &nbsp;·&nbsp; <a href="README.fa.md">فارسی (Persian)</a> &nbsp;·&nbsp; <a href="https://github.com/ImNickFery/subs-editor-app/releases/latest">⬇️ Latest Release (v0.2.1)</a>
   </p>
   <p>
-    <a href="https://github.com/ImNickFery/subs-editor-app/releases/latest"><img src="https://img.shields.io/badge/Version-v0.1.0-10b981?style=flat&labelColor=1e293b" alt="Version v0.1.0" /></a>
+    <a href="https://github.com/ImNickFery/subs-editor-app/releases/latest"><img src="https://img.shields.io/badge/Version-v0.2.1-10b981?style=flat&labelColor=1e293b" alt="Version v0.2.1" /></a>
     <img src="https://img.shields.io/badge/Rust-1.100.1-f97316?style=flat&labelColor=1e293b&logo=rust&logoColor=white" alt="Rust 1.100.1" />
     <img src="https://img.shields.io/badge/UI-Slint%201.19-3b82f6?style=flat&labelColor=1e293b" alt="Slint 1.19" />
     <img src="https://img.shields.io/badge/FFmpeg-9.1-22c55e?style=flat&labelColor=1e293b&logo=ffmpeg&logoColor=white" alt="FFmpeg 9.1" />
@@ -32,7 +32,8 @@ From video & audio playback, Subtitle Edit–style emerald waveforms, and Unicod
 
 | Area | Highlights |
 |---|---|
-| 🏠 **Modern Welcome Hub** | Twin rounded hero cards (**Open Subtitle** &amp; **New Subtitle**), live **Recent Files** list, floating pill bottom navigation (`Settings · Home · Quick Guide`), and instant EN/FA language switching. |
+| 🏠 **Modern Welcome Hub** | Twin rounded hero cards (**Open Subtitle** &amp; **New Subtitle**), a dedicated **Video Tools** strip card right below, live **Recent Files**, floating pill navigation (`Settings · Home · Quick Guide`), and instant EN/FA switching. |
+| 🎞️ **FFmpeg Video Tools (Remux · Multi-Softsub · Combined)** | Built-in single-pass lossless studio: **Remux** containers (`MKV ↔ MP4 ↔ MOV ↔ TS`, `-c copy`, `+faststart`), **Attach Multiple Softsubs** simultaneously (disk files or live project subtitle, auto language detection &amp; Windows-1256 → UTF-8 conversion, per-track ISO 639-2 language, custom title &amp; `★ Default` flag), or run **Combined** (container swap + multi-softsub in one fast pass) with live progress &amp; safe cancel. |
 | 🌍 **Simultaneous Bilingual Workflow** | View **Original (English)** and **Translation (Persian)** lines together in both **Browse** and **Translate** tabs. Picking any MKV embedded track or file as **Ref** auto-seeds aligned translation lines with exact timestamps. |
 | ✍️ **Focused Translation Studio** | Live `100×56` mini-video preview card, full multi-line Reference card with 1-tap **Copy**, elevated editor card with vertical **Prev/Next (`^ / v`)** stepper, live Netflix **CPS / CPL VU meter**, surrounding dialogue context cards, and formatting tools (`ZWNJ`, `- `, `I`, `B`, `♪`, `Balance`, `Split`, `Auto/RTL/LTR`). |
 | 📈 **Subtitle Edit–Style Waveform** | Auto-gained emerald Peak + RMS envelope, crisp `MM:SS` top time ruler, translucent overlaid cue blocks, **direct drag resizing** of active cue Start/End edges, bottom Speech **VAD** strip, horizontal &amp; vertical scrollbars, and inline **`- 1.0x +`** zoom (`0.5x–8.0x`) in both **Browse** and **Timing**. |
@@ -75,7 +76,7 @@ subs-editor-app/
 │   │                       #   Regex & Diff search engine, scoped Shift/FPS, BiDi & fonts, updater
 │   └── sub_app_ui/         # Shared Android (cdylib) + Desktop Slint 1.19 host
 │                           #   media_engine (FFmpeg 9.1), playback_engine (Video + JNI AudioTrack),
-│                           #   file_io (Import/Export/Browser), updater_client (JNI PackageInstaller)
+│                           #   video_tools (Remux / Multi-Softsub / Combined), file_io, updater_client
 ├── ui/
 │   ├── main.slint          # Root Window with Android 15 safe-area-insets & font imports
 │   ├── tokens.slint        # Monochrome Graphite Dark tokens & shared models
