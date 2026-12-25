@@ -44,6 +44,8 @@ pub struct RichText {
     pub alignment: Option<u8>,
     /// Optional ASS absolute position override (`\pos(x,y)`).
     pub position: Option<(i32, i32)>,
+    /// Preserved advanced ASS override commands (`\fad(...)`, `\move(...)`, `\blur`, `\bord`, `\3c`, `\clip`, `\t(...)`, etc.).
+    pub extra_ass_tags: Vec<String>,
 }
 
 impl RichText {
@@ -201,18 +203,35 @@ impl RichText {
         out
     }
 
-    /// Renders using SRT-compatible HTML tags (`<i>`, `<b>`, `<u>`, `<font color="...">`).
+    /// Renders using SRT-compatible HTML tags (`{\an8}`, `<i>`, `<b>`, `<u>`, `<font color="...">`).
     pub fn to_srt_html(&self) -> String {
         let mut out = String::new();
+        let mut ass_prefix = String::new();
+        if let Some(an) = self.alignment {
+            ass_prefix.push_str(&format!("\\an{an}"));
+        }
+        if let Some((x, y)) = self.position {
+            ass_prefix.push_str(&format!("\\pos({x},{y})"));
+        }
+        for tag in &self.extra_ass_tags {
+            ass_prefix.push_str(tag);
+        }
+        if !ass_prefix.is_empty() {
+            out.push('{');
+            out.push_str(&ass_prefix);
+            out.push('}');
+        }
         for span in &self.spans {
             if span.text.is_empty() {
                 continue;
             }
             let st = &span.style;
-            if let Some(c) = st.color {
-                out.push_str(&format!("<font color=\"{}\">", c.to_hex_rgb()));
-            } else if st.font_name.is_some() || st.font_size.is_some() {
+            let has_font = st.color.is_some() || st.font_name.is_some() || st.font_size.is_some();
+            if has_font {
                 out.push_str("<font");
+                if let Some(c) = st.color {
+                    out.push_str(&format!(" color=\"{}\"", c.to_hex_rgb()));
+                }
                 if let Some(fnm) = &st.font_name {
                     out.push_str(&format!(" face=\"{fnm}\""));
                 }
@@ -246,7 +265,7 @@ impl RichText {
             if st.bold {
                 out.push_str("</b>");
             }
-            if st.color.is_some() || st.font_name.is_some() || st.font_size.is_some() {
+            if has_font {
                 out.push_str("</font>");
             }
         }
@@ -262,6 +281,9 @@ impl RichText {
         }
         if let Some((x, y)) = self.position {
             prefix.push_str(&format!("\\pos({x},{y})"));
+        }
+        for tag in &self.extra_ass_tags {
+            prefix.push_str(tag);
         }
         if !prefix.is_empty() {
             out.push('{');
@@ -367,45 +389,86 @@ pub fn fix_unbalanced_html_tags(input: &str) -> String {
     rt.to_srt_html()
 }
 
-fn apply_ass_override(tag: &str, style: &mut TextStyle, rt: &mut RichText) {
-    // Split on `\`, preserving arguments.
-    for cmd in tag.split('\\') {
-        let c = cmd.trim();
-        if c.is_empty() {
-            continue;
+/// Splits an ASS override block (`\an8\t(0,500,\c&H0000FF&)\fad(200,200)`) on top-level `\`
+/// without breaking nested commands inside parentheses like `\t(...)`.
+fn split_ass_commands(tag: &str) -> Vec<&str> {
+    let mut cmds = Vec::new();
+    let bytes = tag.as_bytes();
+    let mut depth = 0i32;
+    let mut start: Option<usize> = None;
+    for (idx, &b) in bytes.iter().enumerate() {
+        match b {
+            b'(' => depth += 1,
+            b')' => depth = (depth - 1).max(0),
+            b'\\' if depth == 0 => {
+                if let Some(s) = start {
+                    let piece = tag[s..idx].trim();
+                    if !piece.is_empty() {
+                        cmds.push(piece);
+                    }
+                }
+                start = Some(idx + 1);
+            }
+            _ => {}
         }
+    }
+    if let Some(s) = start {
+        let piece = tag[s..].trim();
+        if !piece.is_empty() {
+            cmds.push(piece);
+        }
+    }
+    cmds
+}
+
+fn apply_ass_override(tag: &str, style: &mut TextStyle, rt: &mut RichText) {
+    for c in split_ass_commands(tag) {
         if c == "i1" {
             style.italic = true;
-        } else if c == "i0" {
+        } else if c == "i0" || c == "i" {
             style.italic = false;
-        } else if c == "b1" || c.starts_with("b7") || c.starts_with("b8") || c.starts_with("b9") {
+        } else if c == "b1"
+            || c.strip_prefix('b')
+                .and_then(|r| r.parse::<u16>().ok())
+                .is_some_and(|w| w >= 600)
+        {
             style.bold = true;
-        } else if c == "b0" || c.starts_with("b4") {
+        } else if c == "b0"
+            || c == "b"
+            || c.strip_prefix('b')
+                .and_then(|r| r.parse::<u16>().ok())
+                .is_some_and(|w| w < 600)
+        {
             style.bold = false;
         } else if c == "u1" {
             style.underline = true;
-        } else if c == "u0" {
+        } else if c == "u0" || c == "u" {
             style.underline = false;
         } else if c == "s1" {
             style.strikeout = true;
-        } else if c == "s0" {
+        } else if c == "s0" || c == "s" {
             style.strikeout = false;
         } else if c == "r" {
             *style = TextStyle::default();
-        } else if let Some(rest) = c.strip_prefix("an") {
-            if let Ok(n) = rest.parse::<u8>()
-                && (1..=9).contains(&n)
-            {
-                rt.alignment = Some(n);
-            }
-        } else if let Some(rest) = c.strip_prefix("pos(") {
-            if let Some(inner) = rest.strip_suffix(')')
-                && let Some((xs, ys)) = inner.split_once(',')
-                && let (Ok(x), Ok(y)) = (xs.trim().parse::<f64>(), ys.trim().parse::<f64>())
-            {
-                rt.position = Some((x.round() as i32, y.round() as i32));
-            }
-        } else if let Some(rest) = c.strip_prefix("1c").or_else(|| c.strip_prefix('c')) {
+        } else if let Some(rest) = c.strip_prefix("an")
+            && let Ok(n) = rest.parse::<u8>()
+            && (1..=9).contains(&n)
+        {
+            rt.alignment = Some(n);
+        } else if let Some(rest) = c.strip_prefix("pos(")
+            && let Some(inner) = rest.strip_suffix(')')
+            && let Some((xs, ys)) = inner.split_once(',')
+            && let (Ok(x), Ok(y)) = (xs.trim().parse::<f64>(), ys.trim().parse::<f64>())
+        {
+            rt.position = Some((x.round() as i32, y.round() as i32));
+        } else if c == "1c"
+            || c == "c"
+            || c.starts_with("1c&")
+            || c.starts_with("c&")
+            || c.starts_with("1c#")
+            || c.starts_with("c#")
+        {
+            let rest = c.strip_prefix("1c").or_else(|| c.strip_prefix('c')).unwrap_or("");
             if rest.is_empty() {
                 style.color = None;
             } else {
@@ -417,8 +480,20 @@ fn apply_ass_override(tag: &str, style: &mut TextStyle, rt: &mut RichText) {
             } else {
                 Some(rest.to_string())
             };
-        } else if let Some(rest) = c.strip_prefix("fs") {
-            style.font_size = rest.parse::<i32>().ok();
+        } else if let Some(rest) = c.strip_prefix("fs")
+            && (rest.is_empty() || rest.bytes().all(|b| b.is_ascii_digit() || b == b'.'))
+        {
+            style.font_size = if rest.is_empty() {
+                None
+            } else {
+                rest.parse::<f64>().ok().map(|v| v.round() as i32)
+            };
+        } else {
+            // Preserve advanced ASS FX tags (\fad, \move, \blur, \bord, \shad, \3c, \4c, \alpha, \clip, \fscx, \t(...), \k...)
+            let preserved = format!("\\{c}");
+            if !rt.extra_ass_tags.contains(&preserved) {
+                rt.extra_ass_tags.push(preserved);
+            }
         }
     }
 }

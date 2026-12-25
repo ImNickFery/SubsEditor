@@ -1,0 +1,168 @@
+import { Tokens, OverlayCueData } from "../tokens.slint";
+
+component StyledOverlayPill inherits Rectangle {
+    in property <OverlayCueData> cue;
+    in property <length> font-size: 13px;
+
+    border-radius: Tokens.radius-xs;
+    background: #000000cc;
+
+    VerticalLayout {
+        padding-left: 11px;
+        padding-right: 11px;
+        padding-top: 4px;
+        padding-bottom: 4px;
+        spacing: 2px;
+
+        for ln in root.cue.lines: VerticalLayout {
+            spacing: 0px;
+
+            // Uniform single-style line (supports full word-wrap cleanly)
+            if !ln.has-multi-spans: Text {
+                text: ln.text;
+                font-family: root.cue.font-family;
+                font-italic: ln.italic;
+                font-weight: ln.bold ? 700 : 400;
+                color: ln.color;
+                font-size: root.font-size;
+                wrap: word-wrap;
+                horizontal-alignment: root.cue.align-h == 0 ? left : (root.cue.align-h == 2 ? right : center);
+            }
+            if !ln.has-multi-spans && ln.underline: Rectangle {
+                height: 1px;
+                background: ln.color;
+                opacity: 0.85;
+            }
+
+            // Multi-span inline styled line (e.g. colored speaker + white dialogue)
+            if ln.has-multi-spans: HorizontalLayout {
+                alignment: root.cue.align-h == 0 ? start : (root.cue.align-h == 2 ? end : center);
+                spacing: 0px;
+                for sp in ln.spans: VerticalLayout {
+                    spacing: 0px;
+                    Text {
+                        text: sp.text;
+                        font-family: root.cue.font-family;
+                        font-italic: sp.italic;
+                        font-weight: sp.bold ? 700 : 400;
+                        color: sp.color;
+                        font-size: root.font-size;
+                    }
+                    if sp.underline: Rectangle {
+                        height: 1px;
+                        background: sp.color;
+                        opacity: 0.85;
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Broadcast-grade live video subtitle overlay supporting simultaneous top/middle/bottom
+// 9-grid cues (`\an1`..`\an9`), `\pos(x,y)` placement, real HTML/ASS colors, bold/italic/underline,
+// and multi-span inline styling.
+export component VideoSubtitleOverlay inherits Rectangle {
+    in property <[OverlayCueData]> top-cues;
+    in property <[OverlayCueData]> mid-cues;
+    in property <[OverlayCueData]> bot-cues;
+    in property <[OverlayCueData]> pos-cues;
+    in property <int> overlap-count: 0;
+    in property <bool> is-persian: true;
+    in property <string> ui-font-family: "";
+    in property <length> font-size: 13px;
+
+    background: transparent;
+    clip: true;
+
+    // Top anchored zone (\an7, \an8, \an9)
+    if root.top-cues.length > 0: VerticalLayout {
+        alignment: start;
+        padding: 10px;
+        spacing: 4px;
+        for cue in root.top-cues: HorizontalLayout {
+            alignment: cue.align-h == 0 ? start : (cue.align-h == 2 ? end : center);
+            StyledOverlayPill {
+                max-width: parent.width;
+                cue: cue;
+                font-size: root.font-size;
+            }
+        }
+    }
+
+    // Middle anchored zone (\an4, \an5, \an6)
+    if root.mid-cues.length > 0: VerticalLayout {
+        alignment: center;
+        padding: 10px;
+        spacing: 4px;
+        for cue in root.mid-cues: HorizontalLayout {
+            alignment: cue.align-h == 0 ? start : (cue.align-h == 2 ? end : center);
+            StyledOverlayPill {
+                max-width: parent.width;
+                cue: cue;
+                font-size: root.font-size;
+            }
+        }
+    }
+
+    // Bottom anchored zone (\an1, \an2, \an3)
+    if root.bot-cues.length > 0: VerticalLayout {
+        alignment: end;
+        padding: 10px;
+        spacing: 4px;
+        for cue in root.bot-cues: HorizontalLayout {
+            alignment: cue.align-h == 0 ? start : (cue.align-h == 2 ? end : center);
+            StyledOverlayPill {
+                max-width: parent.width;
+                cue: cue;
+                font-size: root.font-size;
+            }
+        }
+    }
+
+    // Absolute \pos(x,y) layer normalized against PlayResX / PlayResY
+    for cue in root.pos-cues: Rectangle {
+        x: 6px;
+        y: Math.clamp(parent.height * cue.pos-y - 14px, 6px, Math.max(6px, parent.height - 34px));
+        width: Math.max(0px, parent.width - 12px);
+        height: 30px;
+        HorizontalLayout {
+            alignment: cue.pos-x < 0.35 ? start : (cue.pos-x > 0.65 ? end : center);
+            StyledOverlayPill {
+                max-width: parent.width;
+                cue: cue;
+                font-size: root.font-size;
+            }
+        }
+    }
+
+    // Simultaneous active cues indicator pill
+    if root.overlap-count >= 2: Rectangle {
+        x: 8px;
+        y: 8px;
+        height: 20px;
+        border-radius: Tokens.radius-xs;
+        background: #141415cc;
+        border-width: 1px;
+        border-color: Tokens.qc-warn;
+        HorizontalLayout {
+            padding-left: 6px;
+            padding-right: 6px;
+            spacing: 4px;
+            Rectangle {
+                width: 5px;
+                height: 5px;
+                y: 7px;
+                border-radius: 3px;
+                background: Tokens.qc-warn;
+            }
+            Text {
+                text: root.overlap-count + (root.is-persian ? " خط هم‌زمان" : " active");
+                font-family: root.ui-font-family;
+                font-size: 9.5px;
+                color: Tokens.qc-warn;
+                vertical-alignment: center;
+            }
+        }
+    }
+}

@@ -49,6 +49,13 @@ export struct CueRowData {
     severity: int, // 0=ok, 1=info, 2=warn, 3=err
     selected: bool,
     align: int,
+    has-color: bool,
+    text-color: color,
+    is-italic: bool,
+    is-bold: bool,
+    is-underline: bool,
+    style-badge: string,
+    has-broken-tags: bool,
 }
 
 export struct ProjectItemData {
@@ -126,4 +133,32 @@ export struct WaveformBlockLabel {
     is-selected: bool,
     lane: int,
     two-lanes: bool,
+}
+
+export struct OverlaySpanData {
+    text: string,
+    color: color,
+    bold: bool,
+    italic: bool,
+    underline: bool,
+}
+
+export struct OverlayLineData {
+    text: string,
+    color: color,
+    bold: bool,
+    italic: bool,
+    underline: bool,
+    has-multi-spans: bool,
+    spans: [OverlaySpanData],
+}
+
+export struct OverlayCueData {
+    align-h: int, // 0=left, 1=center, 2=right
+    align-v: int, // 0=bottom, 1=middle, 2=top
+    has-pos: bool,
+    pos-x: float,
+    pos-y: float,
+    font-family: string,
+    lines: [OverlayLineData],
 }

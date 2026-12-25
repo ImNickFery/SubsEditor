@@ -26,9 +26,12 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use sub_app_core::{
-    AppController, AppSettings, LATIN_FONTS, MAX_RECENT_PROJECTS, PERSIAN_FONTS, RecentProject,
-    ReleaseInfo, SearchQuery, TextDirection, compute_cue_telemetry, compute_video_overlay_at,
-    stable_autosave_filename, upsert_recent_project,
+    AppController, AppSettings, CueStyleEnvelope, CueVisualStyle, LATIN_FONTS, MAX_RECENT_PROJECTS,
+    PERSIAN_FONTS, RecentProject, ReleaseInfo, SearchQuery, StyleFlag, TextDirection,
+    clear_cue_inline_styles, compute_cue_telemetry, compute_rich_video_overlay_at, cue_prefers_ass,
+    readable_dark_ui_color, repair_cue_tags, resolve_base_style, set_cue_alignment,
+    set_cue_inline_color, stable_autosave_filename, summarize_cue_row_style, toggle_cue_style_flag,
+    upsert_recent_project,
 };
 use sub_media::{VadSegment, WaveformMipmap};
 use subcore::formats::{FormatRegistry, SaveOptions};
@@ -133,6 +136,9 @@ struct UiState {
     waveform_drag_dirty: bool,
     cached_sev_map: RefCell<BTreeMap<usize, QcSeverity>>,
     browse_scroll_seq: i32,
+    // Tag-shielded rich styling editor state
+    raw_markup_mode: bool,
+    pending_style: Option<(u64, CueVisualStyle)>,
     // Video Tools (FFmpeg Remux, Multi-Softsub & Combined) state
     vt_mode: i32,
     vt_video_path: Option<PathBuf>,
@@ -208,6 +214,8 @@ impl UiState {
             waveform_drag_dirty: false,
             cached_sev_map: RefCell::new(BTreeMap::new()),
             browse_scroll_seq: 0,
+            raw_markup_mode: false,
+            pending_style: None,
             vt_mode: 0,
             vt_video_path: None,
             vt_video_probe: None,
@@ -1041,13 +1049,131 @@ fn snap_drag_edge_ms(
     best.max(0)
 }
 
-/// Syncs ONLY the decoupled live video subtitle overlay at `state.playhead_ms` (O(N) tiny integer scan).
+fn subcore_color_to_slint(c: subcore::model::Color) -> slint::Color {
+    slint::Color::from_argb_u8(c.a, c.r, c.g, c.b)
+}
+
+fn resolve_active_envelope(state: &UiState, cue: &subcore::model::Cue) -> CueStyleEnvelope {
+    let mut env = CueStyleEnvelope::extract(cue, &state.ctrl.subtitle);
+    if cue.text.trim().is_empty()
+        && let Some((pid, ref pst)) = state.pending_style
+        && pid == cue.id
+    {
+        env.style = pst.clone();
+    }
+    env
+}
+
+fn sync_active_style_props(
+    ui: &AppWindow,
+    state: &UiState,
+    cue: &subcore::model::Cue,
+    env: &CueStyleEnvelope,
+) {
+    let base = resolve_base_style(cue, &state.ctrl.subtitle);
+    let effective_color = env.style.color.or_else(|| {
+        base.map(|b| b.primary_color)
+            .filter(|c| !(c.r >= 248 && c.g >= 248 && c.b >= 248))
+    });
+    let has_color = effective_color.is_some();
+    let ui_color = effective_color
+        .map(readable_dark_ui_color)
+        .map(subcore_color_to_slint)
+        .unwrap_or_else(|| slint::Color::from_rgb_u8(0xed, 0xed, 0xed));
+    let hex_str = effective_color.map(|c| c.to_hex_rgb()).unwrap_or_default();
+    let align_val = env
+        .style
+        .alignment
+        .or_else(|| base.map(|b| b.alignment))
+        .unwrap_or(2);
+    let effective_raw = state.raw_markup_mode || env.is_multi_span;
+
+    ui.set_active_has_color(has_color);
+    ui.set_active_color(ui_color);
+    ui.set_active_color_hex(SharedString::from(hex_str));
+    ui.set_active_is_italic(env.style.italic || base.is_some_and(|b| b.italic));
+    ui.set_active_is_bold(env.style.bold || base.is_some_and(|b| b.bold));
+    ui.set_active_is_underline(env.style.underline || base.is_some_and(|b| b.underline));
+    ui.set_active_align(align_val as i32);
+    ui.set_active_align_label(SharedString::from(CueStyleEnvelope::format_align_label(align_val)));
+    ui.set_active_has_ass_fx(env.style.has_ass_fx());
+    ui.set_active_ass_style_name(SharedString::from(
+        env.style.ass_style_name.as_deref().unwrap_or(""),
+    ));
+    ui.set_active_is_multi_span(env.is_multi_span);
+    ui.set_active_has_broken_tags(env.has_broken_tags);
+    ui.set_active_raw_mode(effective_raw);
+}
+
+/// Syncs ONLY the decoupled rich multi-cue live video subtitle overlay at `state.playhead_ms`.
 fn sync_video_overlay(ui: &AppWindow, state: &UiState) {
-    let ov = compute_video_overlay_at(&state.ctrl.subtitle, state.playhead_ms);
-    ui.set_overlay_text(SharedString::from(ov.text.as_str()));
-    ui.set_overlay_font_family(SharedString::from(state.settings.resolve_cue_font(&ov.text)));
-    ui.set_overlay_italic(ov.italic);
-    ui.set_overlay_align_v(ov.align_v);
+    let ov = compute_rich_video_overlay_at(&state.ctrl.subtitle, state.playhead_ms);
+    let mut top_cues: Vec<OverlayCueData> = Vec::new();
+    let mut mid_cues: Vec<OverlayCueData> = Vec::new();
+    let mut bot_cues: Vec<OverlayCueData> = Vec::new();
+    let mut pos_cues: Vec<OverlayCueData> = Vec::new();
+
+    for rc in ov.cues {
+        let font_family = state.settings.resolve_cue_font(&rc.plain_text);
+        let is_rtl = state.settings.resolve_cue_rtl(&rc.plain_text);
+        let lines: Vec<OverlayLineData> = rc
+            .lines
+            .iter()
+            .filter(|ln| !ln.spans.is_empty())
+            .map(|ln| {
+                let first = &ln.spans[0];
+                let has_multi = ln.has_multi_spans();
+                let mut span_items: Vec<OverlaySpanData> = ln
+                    .spans
+                    .iter()
+                    .map(|sp| OverlaySpanData {
+                        text: SharedString::from(sp.text.as_str()),
+                        color: subcore_color_to_slint(sp.color),
+                        bold: sp.bold,
+                        italic: sp.italic,
+                        underline: sp.underline,
+                    })
+                    .collect();
+                if has_multi && is_rtl {
+                    span_items.reverse();
+                }
+                OverlayLineData {
+                    text: SharedString::from(ln.plain_text()),
+                    color: subcore_color_to_slint(first.color),
+                    bold: first.bold,
+                    italic: first.italic,
+                    underline: first.underline,
+                    has_multi_spans: has_multi,
+                    spans: ModelRc::new(VecModel::from(span_items)),
+                }
+            })
+            .collect();
+
+        let item = OverlayCueData {
+            align_h: rc.align_h,
+            align_v: rc.align_v,
+            has_pos: rc.has_pos,
+            pos_x: rc.pos_x_ratio,
+            pos_y: rc.pos_y_ratio,
+            font_family: SharedString::from(font_family),
+            lines: ModelRc::new(VecModel::from(lines)),
+        };
+
+        if rc.has_pos {
+            pos_cues.push(item);
+        } else {
+            match rc.align_v {
+                2 => top_cues.push(item),
+                1 => mid_cues.push(item),
+                _ => bot_cues.push(item),
+            }
+        }
+    }
+
+    ui.set_overlay_top_cues(ModelRc::new(VecModel::from(top_cues)));
+    ui.set_overlay_mid_cues(ModelRc::new(VecModel::from(mid_cues)));
+    ui.set_overlay_bot_cues(ModelRc::new(VecModel::from(bot_cues)));
+    ui.set_overlay_pos_cues(ModelRc::new(VecModel::from(pos_cues)));
     ui.set_overlay_overlap_count(ov.active_count as i32);
 }
 
@@ -1122,8 +1248,10 @@ fn sync_active_text_fast(ui: &AppWindow, state: &UiState) {
         } else {
             0
         };
-        ui.set_active_font_family(SharedString::from(state.settings.resolve_cue_font(&cue.text)));
-        ui.set_active_is_rtl(state.settings.resolve_cue_rtl(&cue.text));
+        let env = resolve_active_envelope(state, cue);
+        sync_active_style_props(ui, state, cue, &env);
+        ui.set_active_font_family(SharedString::from(state.settings.resolve_cue_font(&env.clean_text)));
+        ui.set_active_is_rtl(state.settings.resolve_cue_rtl(&env.clean_text));
         ui.set_active_cps_label(SharedString::from(format!(
             "CPS {:.1}/{:.0} · {}/{}",
             tel.cps,
@@ -1337,22 +1465,36 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
             }
             let prev = if idx > 0 { state.ctrl.subtitle.cues.get(idx - 1) } else { None };
             let tel = compute_cue_telemetry(cue, prev, &state.ctrl.qc_profile);
-            let font_family = state.settings.resolve_cue_font(&cue.text);
-            let is_rtl = state.settings.resolve_cue_rtl(&cue.text);
-            let ref_txt = aligned_refs.get(idx).map(|s| s.as_str()).unwrap_or("");
+            let row_style = summarize_cue_row_style(cue, &state.ctrl.subtitle);
+            let font_family = state.settings.resolve_cue_font(&row_style.clean_text);
+            let is_rtl = state.settings.resolve_cue_rtl(&row_style.clean_text);
+            let ref_txt = aligned_refs
+                .get(idx)
+                .map(|s| subcore::richtext::strip_tags(s).replace('\n', " / "))
+                .unwrap_or_default();
             Some(CueRowData {
                 id: cue.id as i32,
                 number: num as i32,
                 start_tc: SharedString::from(fmt_tc(cue.start.as_millis_rounded())),
                 end_tc: SharedString::from(fmt_tc(cue.end.as_millis_rounded())),
                 cps_text: SharedString::from(format!("{:.1}", tel.cps)),
-                text: SharedString::from(cue.text.replace('\n', " / ")),
+                text: SharedString::from(row_style.clean_text),
                 ref_text: SharedString::from(ref_txt),
                 font_family: SharedString::from(font_family),
                 is_rtl,
                 severity: sev,
                 selected: cue.id == state.active_cue_id,
-                align: 2,
+                align: row_style.alignment as i32,
+                has_color: row_style.display_color.is_some(),
+                text_color: row_style
+                    .display_color
+                    .map(subcore_color_to_slint)
+                    .unwrap_or_else(|| slint::Color::from_rgb_u8(0xed, 0xed, 0xed)),
+                is_italic: row_style.italic,
+                is_bold: row_style.bold,
+                is_underline: row_style.underline,
+                style_badge: SharedString::from(row_style.style_badge),
+                has_broken_tags: row_style.has_broken_tags,
             })
         })
         .collect();
@@ -1517,15 +1659,25 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
         let prev = if idx > 0 { state.ctrl.subtitle.cues.get(idx - 1) } else { None };
         let tel = compute_cue_telemetry(cue, prev, &state.ctrl.qc_profile);
         let sev = sev_map.get(&(idx + 1)).map(|&s| severity_to_int(s)).unwrap_or(0);
-        let ref_txt = aligned_refs.get(idx).map(|s| s.as_str()).unwrap_or("");
+        let ref_txt = aligned_refs
+            .get(idx)
+            .map(|s| subcore::richtext::strip_tags(s))
+            .unwrap_or_default();
         let start_tc = fmt_tc(cue.start.as_millis_rounded());
         let end_tc = fmt_tc(cue.end.as_millis_rounded());
         let dur_sec = (cue.end.as_millis_rounded() - cue.start.as_millis_rounded()).max(0) as f64 / 1000.0;
+        let env = resolve_active_envelope(state, cue);
+        let show_raw = state.raw_markup_mode || env.is_multi_span;
+        sync_active_style_props(ui, state, cue, &env);
         ui.set_active_cue_id(cue.id as i32);
-        ui.set_active_text(SharedString::from(cue.text.as_str()));
-        ui.set_active_ref(SharedString::from(ref_txt));
-        ui.set_active_font_family(SharedString::from(state.settings.resolve_cue_font(&cue.text)));
-        ui.set_active_is_rtl(state.settings.resolve_cue_rtl(&cue.text));
+        ui.set_active_text(SharedString::from(if show_raw {
+            cue.text.as_str()
+        } else {
+            env.clean_text.as_str()
+        }));
+        ui.set_active_ref(SharedString::from(ref_txt.as_str()));
+        ui.set_active_font_family(SharedString::from(state.settings.resolve_cue_font(&env.clean_text)));
+        ui.set_active_is_rtl(state.settings.resolve_cue_rtl(&env.clean_text));
         ui.set_active_start_tc(SharedString::from(start_tc.as_str()));
         ui.set_active_end_tc(SharedString::from(end_tc.as_str()));
         ui.set_active_duration_label(SharedString::from(format!("{dur_sec:.2}s")));
@@ -1543,11 +1695,11 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
                 fmt_tc(p.start.as_millis_rounded())
             )));
             let p_txt = if !p.text.trim().is_empty() {
-                p.text.replace('\n', " / ")
+                p.plain_text().replace('\n', " / ")
             } else {
                 aligned_refs
                     .get(idx - 1)
-                    .map(|r| r.replace('\n', " / "))
+                    .map(|r| subcore::richtext::strip_tags(r).replace('\n', " / "))
                     .unwrap_or_default()
             };
             ui.set_prev_cue_text(SharedString::from(p_txt));
@@ -1564,11 +1716,11 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
                 fmt_tc(n.start.as_millis_rounded())
             )));
             let n_txt = if !n.text.trim().is_empty() {
-                n.text.replace('\n', " / ")
+                n.plain_text().replace('\n', " / ")
             } else {
                 aligned_refs
                     .get(idx + 1)
-                    .map(|r| r.replace('\n', " / "))
+                    .map(|r| subcore::richtext::strip_tags(r).replace('\n', " / "))
                     .unwrap_or_default()
             };
             ui.set_next_cue_text(SharedString::from(n_txt));
@@ -1595,6 +1747,19 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
         ui.set_active_cue_id(0);
         ui.set_active_text(SharedString::from(""));
         ui.set_active_ref(SharedString::from(""));
+        ui.set_active_has_color(false);
+        ui.set_active_color(slint::Color::from_rgb_u8(0xed, 0xed, 0xed));
+        ui.set_active_color_hex(SharedString::from(""));
+        ui.set_active_is_italic(false);
+        ui.set_active_is_bold(false);
+        ui.set_active_is_underline(false);
+        ui.set_active_align(2);
+        ui.set_active_align_label(SharedString::from("\\an2"));
+        ui.set_active_has_ass_fx(false);
+        ui.set_active_ass_style_name(SharedString::from(""));
+        ui.set_active_is_multi_span(false);
+        ui.set_active_has_broken_tags(false);
+        ui.set_active_raw_mode(state.raw_markup_mode);
         ui.set_active_start_tc(SharedString::from("00:00:00,000"));
         ui.set_active_end_tc(SharedString::from("00:00:00,000"));
         ui.set_active_duration_label(SharedString::from("0.00s"));
@@ -4029,10 +4194,23 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         ui.on_text_edited(move |next| {
             let mut s = st.borrow_mut();
             let active_id = s.active_cue_id;
-            if let Some(c) = s.ctrl.subtitle.cues.iter_mut().find(|c| c.id == active_id)
-                && c.text != next.as_str()
-            {
-                c.text = next.to_string();
+            let Some(idx) = s.ctrl.subtitle.cues.iter().position(|c| c.id == active_id) else {
+                return;
+            };
+            let env = resolve_active_envelope(&s, &s.ctrl.subtitle.cues[idx]);
+            let use_raw = s.raw_markup_mode || env.is_multi_span;
+            let new_raw = if use_raw {
+                next.to_string()
+            } else {
+                env.compose(next.as_str())
+            };
+            if s.ctrl.subtitle.cues[idx].text != new_raw {
+                s.ctrl.subtitle.cues[idx].text = new_raw;
+                if !next.trim().is_empty()
+                    && s.pending_style.as_ref().is_some_and(|(pid, _)| *pid == active_id)
+                {
+                    s.pending_style = None;
+                }
                 s.mark_dirty();
                 if let Some(u) = uw.upgrade() {
                     sync_active_text_fast(&u, &s);
@@ -4391,8 +4569,16 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         });
     }
     wire0!(on_insert_zwnj, |s: &mut UiState| {
-        if let Some(c) = s.ctrl.subtitle.cues.iter_mut().find(|c| c.id == s.active_cue_id) {
-            c.text.push('\u{200c}');
+        let active_id = s.active_cue_id;
+        if let Some(idx) = s.ctrl.subtitle.cues.iter().position(|c| c.id == active_id) {
+            let env = resolve_active_envelope(s, &s.ctrl.subtitle.cues[idx]);
+            if s.raw_markup_mode || env.is_multi_span {
+                s.ctrl.subtitle.cues[idx].text.push('\u{200c}');
+            } else {
+                let mut clean = env.clean_text.clone();
+                clean.push('\u{200c}');
+                s.ctrl.subtitle.cues[idx].text = env.compose(&clean);
+            }
             s.mark_dirty();
         }
     });
@@ -4560,42 +4746,219 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         let Some(idx) = s.ctrl.subtitle.cues.iter().position(|c| c.id == active_id) else {
             return;
         };
-        let ctrl = &mut s.ctrl;
-        ctrl.history.checkpoint("Format cue", &ctrl.subtitle);
-        let text = &mut ctrl.subtitle.cues[idx].text;
+        let is_empty = s.ctrl.subtitle.cues[idx].text.trim().is_empty();
+        let env = resolve_active_envelope(s, &s.ctrl.subtitle.cues[idx]);
+        let prefers_ass = cue_prefers_ass(&s.ctrl.subtitle.cues[idx].text, &s.ctrl.subtitle);
         match kind.as_str() {
-            "italic" => {
-                if text.starts_with("<i>") && text.ends_with("</i>") {
-                    *text = text[3..text.len() - 4].to_string();
+            "italic" | "bold" | "underline" => {
+                let flag = match kind.as_str() {
+                    "italic" => StyleFlag::Italic,
+                    "bold" => StyleFlag::Bold,
+                    _ => StyleFlag::Underline,
+                };
+                if is_empty {
+                    let mut st = env.style;
+                    match flag {
+                        StyleFlag::Italic => st.italic = !st.italic,
+                        StyleFlag::Bold => st.bold = !st.bold,
+                        StyleFlag::Underline => st.underline = !st.underline,
+                    }
+                    s.pending_style = Some((active_id, st));
                 } else {
-                    *text = format!("<i>{text}</i>");
-                }
-            }
-            "bold" => {
-                if text.starts_with("<b>") && text.ends_with("</b>") {
-                    *text = text[3..text.len() - 4].to_string();
-                } else {
-                    *text = format!("<b>{text}</b>");
+                    let next = toggle_cue_style_flag(&s.ctrl.subtitle.cues[idx].text, flag, prefers_ass);
+                    let ctrl = &mut s.ctrl;
+                    ctrl.history.checkpoint("Format cue", &ctrl.subtitle);
+                    ctrl.subtitle.cues[idx].text = next;
+                    s.mark_dirty();
                 }
             }
             "music" => {
-                if text.starts_with("♪ ") {
-                    *text = text.trim_start_matches("♪ ").to_string();
+                let mut clean = env.clean_text.clone();
+                if clean.starts_with("♪ ") && clean.ends_with(" ♪") && clean.len() > 6 {
+                    clean = clean
+                        .trim_start_matches("♪ ")
+                        .trim_end_matches(" ♪")
+                        .to_string();
+                } else if clean.starts_with("♪ ") {
+                    clean = clean.trim_start_matches("♪ ").to_string();
                 } else {
-                    *text = format!("♪ {text}");
+                    clean = format!("♪ {clean} ♪");
                 }
+                let ctrl = &mut s.ctrl;
+                ctrl.history.checkpoint("Format cue", &ctrl.subtitle);
+                ctrl.subtitle.cues[idx].text = env.compose(&clean);
+                s.mark_dirty();
             }
             "dash" => {
-                if text.starts_with("- ") {
-                    *text = text.trim_start_matches("- ").to_string();
+                let mut clean = env.clean_text.clone();
+                if clean.starts_with("- ") {
+                    clean = clean.trim_start_matches("- ").to_string();
                 } else {
-                    *text = format!("- {text}");
+                    clean = format!("- {clean}");
                 }
+                let ctrl = &mut s.ctrl;
+                ctrl.history.checkpoint("Format cue", &ctrl.subtitle);
+                ctrl.subtitle.cues[idx].text = env.compose(&clean);
+                s.mark_dirty();
             }
             _ => {}
         }
-        s.mark_dirty();
     });
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_set_active_color(move |hex| {
+            let mut s = st.borrow_mut();
+            let is_fa = s.settings.ui_persian;
+            let active_id = s.active_cue_id;
+            let Some(idx) = s.ctrl.subtitle.cues.iter().position(|c| c.id == active_id) else {
+                return;
+            };
+            let trimmed = hex.trim();
+            let parsed_color = if trimmed.is_empty() {
+                None
+            } else if let Some(c) = subcore::model::Color::parse(trimmed) {
+                Some(c)
+            } else {
+                if let Some(u) = uw.upgrade() {
+                    show_toast(
+                        &u,
+                        if is_fa { "کد رنگ معتبر نیست (مثال: #FFE066)" } else { "Invalid color hex (e.g. #FFE066)" },
+                        TOAST_WARN,
+                    );
+                }
+                return;
+            };
+
+            let is_empty = s.ctrl.subtitle.cues[idx].text.trim().is_empty();
+            if is_empty {
+                let mut pending = resolve_active_envelope(&s, &s.ctrl.subtitle.cues[idx]).style;
+                pending.color = parsed_color;
+                s.pending_style = Some((active_id, pending));
+            } else {
+                let prefers_ass = cue_prefers_ass(&s.ctrl.subtitle.cues[idx].text, &s.ctrl.subtitle);
+                let next = set_cue_inline_color(&s.ctrl.subtitle.cues[idx].text, parsed_color, prefers_ass);
+                let ctrl = &mut s.ctrl;
+                ctrl.history.checkpoint("Set cue color", &ctrl.subtitle);
+                ctrl.subtitle.cues[idx].text = next;
+                s.mark_dirty();
+            }
+            if let Some(u) = uw.upgrade() {
+                sync_to_window(&u, &s);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_set_active_align(move |an| {
+            let mut s = st.borrow_mut();
+            let active_id = s.active_cue_id;
+            let Some(idx) = s.ctrl.subtitle.cues.iter().position(|c| c.id == active_id) else {
+                return;
+            };
+            let target_align = if (1..=9).contains(&an) && an != 2 {
+                Some(an as u8)
+            } else {
+                None
+            };
+            let is_empty = s.ctrl.subtitle.cues[idx].text.trim().is_empty();
+            if is_empty {
+                let mut pending = resolve_active_envelope(&s, &s.ctrl.subtitle.cues[idx]).style;
+                pending.alignment = target_align;
+                s.pending_style = Some((active_id, pending));
+            } else {
+                let prefers_ass = cue_prefers_ass(&s.ctrl.subtitle.cues[idx].text, &s.ctrl.subtitle);
+                let next = set_cue_alignment(&s.ctrl.subtitle.cues[idx].text, target_align, prefers_ass);
+                let ctrl = &mut s.ctrl;
+                ctrl.history.checkpoint("Set cue alignment", &ctrl.subtitle);
+                ctrl.subtitle.cues[idx].text = next;
+                s.mark_dirty();
+            }
+            if let Some(u) = uw.upgrade() {
+                sync_to_window(&u, &s);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_toggle_raw_mode(move || {
+            let mut s = st.borrow_mut();
+            let is_fa = s.settings.ui_persian;
+            s.raw_markup_mode = !s.raw_markup_mode;
+            let on = s.raw_markup_mode;
+            if let Some(u) = uw.upgrade() {
+                sync_to_window(&u, &s);
+                show_toast(
+                    &u,
+                    if on {
+                        if is_fa { "حالت کد خام HTML/ASS فعال شد" } else { "Raw HTML/ASS markup mode enabled" }
+                    } else if is_fa {
+                        "حالت ویرایش تمیز (بدون تگ) فعال شد"
+                    } else {
+                        "Clean tag-shielded mode enabled"
+                    },
+                    TOAST_INFO,
+                );
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_fix_active_tags(move || {
+            let mut s = st.borrow_mut();
+            let is_fa = s.settings.ui_persian;
+            let active_id = s.active_cue_id;
+            let Some(idx) = s.ctrl.subtitle.cues.iter().position(|c| c.id == active_id) else {
+                return;
+            };
+            let prefers_ass = cue_prefers_ass(&s.ctrl.subtitle.cues[idx].text, &s.ctrl.subtitle);
+            let repaired = repair_cue_tags(&s.ctrl.subtitle.cues[idx].text, prefers_ass);
+            let ctrl = &mut s.ctrl;
+            ctrl.history.checkpoint("Repair HTML/ASS tags", &ctrl.subtitle);
+            ctrl.subtitle.cues[idx].text = repaired;
+            s.mark_dirty();
+            if let Some(u) = uw.upgrade() {
+                sync_to_window(&u, &s);
+                show_toast(
+                    &u,
+                    if is_fa { "تگ‌های شکسته خط اصلاح شدند ✓" } else { "Broken tags repaired ✓" },
+                    TOAST_OK,
+                );
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_clear_active_styles(move || {
+            let mut s = st.borrow_mut();
+            let is_fa = s.settings.ui_persian;
+            let active_id = s.active_cue_id;
+            if s.pending_style.as_ref().is_some_and(|(pid, _)| *pid == active_id) {
+                s.pending_style = None;
+            }
+            if let Some(idx) = s.ctrl.subtitle.cues.iter().position(|c| c.id == active_id) {
+                let plain = clear_cue_inline_styles(&s.ctrl.subtitle.cues[idx].text);
+                if plain != s.ctrl.subtitle.cues[idx].text {
+                    let ctrl = &mut s.ctrl;
+                    ctrl.history.checkpoint("Clear cue styles", &ctrl.subtitle);
+                    ctrl.subtitle.cues[idx].text = plain;
+                    s.mark_dirty();
+                }
+            }
+            if let Some(u) = uw.upgrade() {
+                sync_to_window(&u, &s);
+                show_toast(
+                    &u,
+                    if is_fa { "استایل‌های خط پاک شدند" } else { "Line styles cleared" },
+                    TOAST_INFO,
+                );
+            }
+        });
+    }
     {
         let st = Rc::clone(&state);
         let uw = ui_weak.clone();

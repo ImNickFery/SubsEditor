@@ -292,6 +292,17 @@ impl Color {
             let a = if ass.len() > 6 { 255 - ass_a } else { 255 };
             return Some(Self { r, g, b, a });
         }
+        // Bare 6-digit hex color without `#` (common in legacy SRT `<font color="FFE066">`),
+        // gated on containing at least one A-F letter so pure numeric SSA decimal BGR stays intact.
+        if s.len() == 6
+            && s.bytes().all(|b| b.is_ascii_hexdigit())
+            && s.bytes().any(|b| b.is_ascii_alphabetic())
+        {
+            let r = u8::from_str_radix(&s[0..2], 16).ok()?;
+            let g = u8::from_str_radix(&s[2..4], 16).ok()?;
+            let b = u8::from_str_radix(&s[4..6], 16).ok()?;
+            return Some(Self::rgb(r, g, b));
+        }
         // SSA decimal numeric BGR color (e.g. "255" = red, "16711680" = blue).
         if !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
             && let Ok(v) = s.parse::<u32>()
@@ -314,6 +325,24 @@ impl Color {
             "silver" => Some(Self::rgb(192, 192, 192)),
             "gray" | "grey" => Some(Self::rgb(128, 128, 128)),
             "orange" => Some(Self::rgb(255, 165, 0)),
+            "gold" => Some(Self::rgb(255, 215, 0)),
+            "pink" => Some(Self::rgb(255, 192, 203)),
+            "purple" => Some(Self::rgb(128, 0, 128)),
+            "violet" => Some(Self::rgb(238, 130, 238)),
+            "navy" => Some(Self::rgb(0, 0, 128)),
+            "teal" => Some(Self::rgb(0, 128, 128)),
+            "maroon" => Some(Self::rgb(128, 0, 0)),
+            "olive" => Some(Self::rgb(128, 128, 0)),
+            "coral" => Some(Self::rgb(255, 127, 80)),
+            "tomato" => Some(Self::rgb(255, 99, 71)),
+            "crimson" => Some(Self::rgb(220, 20, 60)),
+            "skyblue" => Some(Self::rgb(135, 206, 235)),
+            "deepskyblue" => Some(Self::rgb(0, 191, 255)),
+            "lightblue" => Some(Self::rgb(173, 216, 230)),
+            "lightgreen" => Some(Self::rgb(144, 238, 144)),
+            "lightyellow" => Some(Self::rgb(255, 255, 224)),
+            "khaki" => Some(Self::rgb(240, 230, 140)),
+            "turquoise" => Some(Self::rgb(64, 224, 208)),
             _ => None,
         }
     }

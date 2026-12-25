@@ -11,7 +11,7 @@ import "./fonts/Ravi-Regular.ttf";
 import "./fonts/Ravi-Bold.ttf";
 import "./fonts/FarKhodkar-Regular.ttf";
 
-import { Tokens, CueRowData, ProjectItemData, QcIssueItemData, FontOptionData, DirEntryData, ShortcutData, SubTrackData, SearchHitData, AttachedSubData, RulerTickData, WaveformBlockLabel } from "tokens.slint";
+import { Tokens, CueRowData, ProjectItemData, QcIssueItemData, FontOptionData, DirEntryData, ShortcutData, SubTrackData, SearchHitData, AttachedSubData, RulerTickData, WaveformBlockLabel, OverlaySpanData, OverlayLineData, OverlayCueData } from "tokens.slint";
 import { ProjectHubScreen } from "screens/project_hub.slint";
 import { EditorScreen } from "screens/editor.slint";
 import { SettingsSheet } from "screens/settings_sheet.slint";
@@ -22,7 +22,7 @@ import { SyncSheet } from "screens/sync_sheet.slint";
 import { SearchSheet } from "screens/search_sheet.slint";
 import { VideoToolsSheet } from "screens/video_tools_sheet.slint";
 
-export { CueRowData, ProjectItemData, QcIssueItemData, FontOptionData, DirEntryData, ShortcutData, SubTrackData, SearchHitData, AttachedSubData, RulerTickData, WaveformBlockLabel }
+export { CueRowData, ProjectItemData, QcIssueItemData, FontOptionData, DirEntryData, ShortcutData, SubTrackData, SearchHitData, AttachedSubData, RulerTickData, WaveformBlockLabel, OverlaySpanData, OverlayLineData, OverlayCueData }
 
 export component AppWindow inherits Window {
     title: "Subs Editor";
@@ -57,7 +57,7 @@ export component AppWindow inherits Window {
     in property <int> sub-font-en-idx: 0;
 
     // Auto-update state
-    in property <string> current-version: "0.2.8";
+    in property <string> current-version: "0.2.9";
     in property <bool> auto-check-updates: true;
     in property <bool> update-available: false;
     in property <string> update-tag: "";
@@ -155,10 +155,23 @@ export component AppWindow inherits Window {
     in property <int> active-cue-id: 0;
     in-out property <string> active-text: "";
     in property <string> active-ref: "";
-    in property <string> overlay-text: "";
-    in property <string> overlay-font-family: "Vazirmatn";
-    in property <bool> overlay-italic: false;
-    in property <int> overlay-align-v: 0;
+    in property <bool> active-has-color: false;
+    in property <color> active-color: #ededed;
+    in property <string> active-color-hex: "";
+    in property <bool> active-is-italic: false;
+    in property <bool> active-is-bold: false;
+    in property <bool> active-is-underline: false;
+    in property <int> active-align: 2;
+    in property <string> active-align-label: "\\an2";
+    in property <bool> active-has-ass-fx: false;
+    in property <string> active-ass-style-name: "";
+    in property <bool> active-is-multi-span: false;
+    in property <bool> active-has-broken-tags: false;
+    in property <bool> active-raw-mode: false;
+    in property <[OverlayCueData]> overlay-top-cues;
+    in property <[OverlayCueData]> overlay-mid-cues;
+    in property <[OverlayCueData]> overlay-bot-cues;
+    in property <[OverlayCueData]> overlay-pos-cues;
     in property <int> overlay-overlap-count: 0;
     in property <int> browse-scroll-row: -1;
     in property <int> browse-scroll-seq: 0;
@@ -301,6 +314,11 @@ export component AppWindow inherits Window {
     callback add-cue-after();
     callback copy-ref-to-active();
     callback format-active(string);
+    callback set-active-color(string);
+    callback set-active-align(int);
+    callback toggle-raw-mode();
+    callback fix-active-tags();
+    callback clear-active-styles();
     callback mark-spot-toggle();
     callback zoom-in();
     callback zoom-out();
@@ -380,10 +398,23 @@ export component AppWindow inherits Window {
                 active-cue-id: root.active-cue-id;
                 active-text <=> root.active-text;
                 active-ref: root.active-ref;
-                overlay-text: root.overlay-text;
-                overlay-font-family: root.overlay-font-family;
-                overlay-italic: root.overlay-italic;
-                overlay-align-v: root.overlay-align-v;
+                active-has-color: root.active-has-color;
+                active-color: root.active-color;
+                active-color-hex: root.active-color-hex;
+                active-is-italic: root.active-is-italic;
+                active-is-bold: root.active-is-bold;
+                active-is-underline: root.active-is-underline;
+                active-align: root.active-align;
+                active-align-label: root.active-align-label;
+                active-has-ass-fx: root.active-has-ass-fx;
+                active-ass-style-name: root.active-ass-style-name;
+                active-is-multi-span: root.active-is-multi-span;
+                active-has-broken-tags: root.active-has-broken-tags;
+                active-raw-mode: root.active-raw-mode;
+                overlay-top-cues: root.overlay-top-cues;
+                overlay-mid-cues: root.overlay-mid-cues;
+                overlay-bot-cues: root.overlay-bot-cues;
+                overlay-pos-cues: root.overlay-pos-cues;
                 overlay-overlap-count: root.overlay-overlap-count;
                 browse-scroll-row: root.browse-scroll-row;
                 browse-scroll-seq: root.browse-scroll-seq;
@@ -453,6 +484,11 @@ export component AppWindow inherits Window {
                 add-cue-after => { root.add-cue-after(); }
                 copy-ref-to-active => { root.copy-ref-to-active(); }
                 format-active(k) => { root.format-active(k); }
+                set-active-color(h) => { root.set-active-color(h); }
+                set-active-align(a) => { root.set-active-align(a); }
+                toggle-raw-mode => { root.toggle-raw-mode(); }
+                fix-active-tags => { root.fix-active-tags(); }
+                clear-active-styles => { root.clear-active-styles(); }
                 mark-spot-toggle => { root.mark-spot-toggle(); }
                 zoom-in => { root.zoom-in(); }
                 zoom-out => { root.zoom-out(); }

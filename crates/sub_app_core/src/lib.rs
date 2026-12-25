@@ -9,6 +9,7 @@
 pub mod recent;
 pub mod search_engine;
 pub mod settings;
+pub mod styling;
 pub mod updater;
 
 pub use recent::{
@@ -19,6 +20,13 @@ pub use search_engine::{SearchHit, SearchQuery, SearchReport, execute_replace_al
 pub use settings::{
     AppSettings, FontChoice, LATIN_FONTS, PERSIAN_FONTS, TextDirection, contains_rtl_script,
     detect_bidi_direction, wrap_bidi_text,
+};
+pub use styling::{
+    CueRowStyleSummary, CueStyleEnvelope, CueVisualStyle, RichOverlayCue, RichOverlayLine,
+    RichOverlaySpan, RichVideoOverlay, SUBTITLE_COLOR_SWATCHES, StyleFlag,
+    clear_cue_inline_styles, compute_rich_video_overlay_at, cue_prefers_ass,
+    detect_unbalanced_html_tags, readable_dark_ui_color, repair_cue_tags, resolve_base_style,
+    set_cue_alignment, set_cue_inline_color, summarize_cue_row_style, toggle_cue_style_flag,
 };
 pub use sub_media;
 pub use subbitmap;
@@ -746,7 +754,13 @@ impl AppController {
             single_line_max: self.qc_profile.max_cpl,
             preserve_dialogue: true,
         };
-        let next = auto_break_line(&cue.text, &opts);
+        let env = CueStyleEnvelope::extract(cue, &self.subtitle);
+        let next = if !env.is_multi_span {
+            let broken = auto_break_line(&env.clean_text, &opts);
+            env.compose(&broken)
+        } else {
+            auto_break_line(&cue.text, &opts)
+        };
         if next != cue.text {
             self.history.checkpoint("Auto-break cue", &self.subtitle);
             self.subtitle.cues[index].text = next;

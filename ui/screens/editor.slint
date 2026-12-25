@@ -1,6 +1,8 @@
-import { Tokens, CueRowData, QcIssueItemData, RulerTickData, WaveformBlockLabel } from "../tokens.slint";
+import { Tokens, CueRowData, QcIssueItemData, RulerTickData, WaveformBlockLabel, OverlayCueData } from "../tokens.slint";
 import { CpsVuMeter } from "../components/cps_vu.slint";
 import { WaveformTimeline } from "../components/waveform.slint";
+import { VideoSubtitleOverlay } from "../components/video_overlay.slint";
+import { CueStyleBar } from "../components/style_bar.slint";
 import { UndoIcon, RedoIcon, QcFlagIcon, LockIcon, MenuIcon, GridPresetIcon, CloseIcon, SettingsIcon, ExportIcon, ChevronIcon, EditIcon, SyncIcon, SearchIcon, PlayIcon, PauseIcon, RewindIcon, HomeIcon, FolderIcon, FilmIcon } from "../components/icons.slint";
 
 // Responsive 5-class studio editor (Pure Rust + Slint 1.19.1)
@@ -39,11 +41,24 @@ export component EditorScreen inherits Rectangle {
     in property <int> active-cue-id: 0;
     in-out property <string> active-text: "";
     in property <string> active-ref: "";
-    // Decoupled live video overlay state (tag-stripped, multi-cue aware, never wipes active-text in gaps)
-    in property <string> overlay-text: "";
-    in property <string> overlay-font-family: "Vazirmatn";
-    in property <bool> overlay-italic: false;
-    in property <int> overlay-align-v: 0; // 0=bottom, 1=middle, 2=top
+    in property <bool> active-has-color: false;
+    in property <color> active-color: #ededed;
+    in property <string> active-color-hex: "";
+    in property <bool> active-is-italic: false;
+    in property <bool> active-is-bold: false;
+    in property <bool> active-is-underline: false;
+    in property <int> active-align: 2;
+    in property <string> active-align-label: "\\an2";
+    in property <bool> active-has-ass-fx: false;
+    in property <string> active-ass-style-name: "";
+    in property <bool> active-is-multi-span: false;
+    in property <bool> active-has-broken-tags: false;
+    in property <bool> active-raw-mode: false;
+    // Decoupled rich multi-cue, multi-span live video overlay (9-grid \an1..9 + \pos + real colors)
+    in property <[OverlayCueData]> overlay-top-cues;
+    in property <[OverlayCueData]> overlay-mid-cues;
+    in property <[OverlayCueData]> overlay-bot-cues;
+    in property <[OverlayCueData]> overlay-pos-cues;
     in property <int> overlay-overlap-count: 0;
     // Browse list auto-scroll trigger
     in property <int> browse-scroll-row: -1;
@@ -116,7 +131,12 @@ export component EditorScreen inherits Rectangle {
     callback next-cue();
     callback add-cue-after();
     callback copy-ref-to-active();
-    callback format-active(string); // "italic", "bold", "music", "dash"
+    callback format-active(string); // "italic", "bold", "underline", "music", "dash"
+    callback set-active-color(string);
+    callback set-active-align(int);
+    callback toggle-raw-mode();
+    callback fix-active-tags();
+    callback clear-active-styles();
     callback mark-spot-toggle();
     callback zoom-in();
     callback zoom-out();
@@ -509,53 +529,17 @@ export component EditorScreen inherits Rectangle {
                                         image-fit: contain;
                                     }
 
-                                    VerticalLayout {
-                                        alignment: root.overlay-align-v == 2 ? start : (root.overlay-align-v == 1 ? center : end);
-                                        padding: 12px;
-                                        if root.overlay-text != "": HorizontalLayout {
-                                            alignment: center;
-                                            Rectangle {
-                                                max-width: parent.width;
-                                                border-radius: Tokens.radius-xs;
-                                                background: #000000c8;
-                                                VerticalLayout {
-                                                    padding-left: 12px;
-                                                    padding-right: 12px;
-                                                    padding-top: 5px;
-                                                    padding-bottom: 5px;
-                                                    Text {
-                                                        text: root.overlay-text;
-                                                        font-family: root.overlay-font-family;
-                                                        font-italic: root.overlay-italic;
-                                                        color: #f5f5f5;
-                                                        font-size: 14px;
-                                                        wrap: word-wrap;
-                                                        horizontal-alignment: center;
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    if root.overlay-overlap-count >= 2: Rectangle {
-                                        x: 8px;
-                                        y: 8px;
-                                        height: 20px;
-                                        border-radius: Tokens.radius-xs;
-                                        background: #141415cc;
-                                        border-width: 1px;
-                                        border-color: Tokens.qc-warn;
-                                        HorizontalLayout {
-                                            padding-left: 6px; padding-right: 6px; spacing: 4px;
-                                            Rectangle { width: 5px; height: 5px; y: 7px; border-radius: 3px; background: Tokens.qc-warn; }
-                                            Text {
-                                                text: root.overlay-overlap-count + (root.is-persian ? " خط هم‌زمان" : " active");
-                                                font-family: root.ui-font-family;
-                                                font-size: 9.5px;
-                                                color: Tokens.qc-warn;
-                                                vertical-alignment: center;
-                                            }
-                                        }
+                                    VideoSubtitleOverlay {
+                                        width: parent.width;
+                                        height: parent.height;
+                                        top-cues: root.overlay-top-cues;
+                                        mid-cues: root.overlay-mid-cues;
+                                        bot-cues: root.overlay-bot-cues;
+                                        pos-cues: root.overlay-pos-cues;
+                                        overlap-count: root.overlay-overlap-count;
+                                        is-persian: root.is-persian;
+                                        ui-font-family: root.ui-font-family;
+                                        font-size: 14px;
                                     }
                                 }
 
@@ -608,23 +592,55 @@ export component EditorScreen inherits Rectangle {
                                     }
                                 }
 
-                                // Active cue editor field
+                                // Desktop Tag-Shielded Style Chips Bar
+                                Rectangle {
+                                    background: Tokens.bg-deep;
+                                    VerticalLayout {
+                                        padding-left: 10px;
+                                        padding-right: 10px;
+                                        padding-top: 5px;
+                                        padding-bottom: 5px;
+                                        CueStyleBar {
+                                            is-persian: root.is-persian;
+                                            ui-font-family: root.ui-font-family;
+                                            has-color: root.active-has-color;
+                                            active-color: root.active-color;
+                                            active-color-hex: root.active-color-hex;
+                                            active-align: root.active-align;
+                                            active-align-label: root.active-align-label;
+                                            has-ass-fx: root.active-has-ass-fx;
+                                            ass-style-name: root.active-ass-style-name;
+                                            is-multi-span: root.active-is-multi-span;
+                                            has-broken-tags: root.active-has-broken-tags;
+                                            raw-mode: root.active-raw-mode;
+                                            set-color(h) => { root.set-active-color(h); }
+                                            set-align(a) => { root.set-active-align(a); }
+                                            toggle-raw-mode => { root.toggle-raw-mode(); }
+                                            fix-broken-tags => { root.fix-active-tags(); }
+                                            clear-styles => { root.clear-active-styles(); }
+                                        }
+                                    }
+                                }
+
+                                // Active cue editor field (tag-shielded Visual Mode by default, or </> Raw Markup)
                                 Rectangle {
                                     vertical-stretch: 45;
                                     background: Tokens.bg-card;
                                     border-width: 1px;
-                                    border-color: Tokens.border-strong;
+                                    border-color: root.active-raw-mode ? #34d39977 : Tokens.border-strong;
                                     TextInput {
                                         x: 12px;
                                         y: 10px;
                                         width: parent.width - 24px;
                                         height: parent.height - 20px;
                                         text <=> root.active-text;
-                                        font-family: root.active-font-family;
-                                        color: Tokens.text-primary;
-                                        font-size: 15px;
+                                        font-family: root.active-raw-mode ? "" : root.active-font-family;
+                                        font-italic: !root.active-raw-mode && root.active-is-italic;
+                                        font-weight: (!root.active-raw-mode && root.active-is-bold) ? 700 : 400;
+                                        color: (!root.active-raw-mode && root.active-has-color) ? root.active-color : Tokens.text-primary;
+                                        font-size: root.active-raw-mode ? 13px : 15px;
                                         wrap: word-wrap;
-                                        horizontal-alignment: root.active-is-rtl ? right : left;
+                                        horizontal-alignment: root.active-raw-mode ? left : (root.active-is-rtl ? right : left);
                                         edited => { root.text-edited(self.text); }
                                     }
                                 }
@@ -707,16 +723,43 @@ export component EditorScreen inherits Rectangle {
                                             spacing: 3px;
                                             horizontal-stretch: 1;
                                             HorizontalLayout {
-                                                spacing: 8px;
-                                                Text { text: "#" + c.number; font-size: 11px; color: Tokens.text-muted; width: 30px; }
-                                                Text { text: c.start-tc + " → " + c.end-tc; font-size: 11px; color: Tokens.text-secondary; horizontal-stretch: 1; overflow: elide; }
-                                                Text { text: c.cps-text; font-size: 11px; color: c.severity >= 3 ? Tokens.qc-err-text : c.severity == 2 ? Tokens.qc-warn : Tokens.text-muted; }
+                                                spacing: 6px;
+                                                Text { text: "#" + c.number; font-size: 11px; color: Tokens.text-muted; width: 30px; vertical-alignment: center; }
+                                                Text { text: c.start-tc + " → " + c.end-tc; font-size: 11px; color: Tokens.text-secondary; horizontal-stretch: 1; overflow: elide; vertical-alignment: center; }
+                                                if c.has-color: Rectangle {
+                                                    width: 7px; height: 7px; y: 4px;
+                                                    border-radius: 4px;
+                                                    background: c.text-color;
+                                                }
+                                                if c.style-badge != "": Rectangle {
+                                                    height: 15px;
+                                                    border-radius: 3px;
+                                                    background: #1d2430;
+                                                    border-width: 1px;
+                                                    border-color: #60a5fa44;
+                                                    HorizontalLayout {
+                                                        padding-left: 4px; padding-right: 4px;
+                                                        Text { text: c.style-badge; font-size: 8.5px; font-weight: 600; color: #93c5fd; vertical-alignment: center; }
+                                                    }
+                                                }
+                                                if c.has-broken-tags: Rectangle {
+                                                    height: 15px;
+                                                    border-radius: 3px;
+                                                    background: Tokens.qc-err-bg;
+                                                    HorizontalLayout {
+                                                        padding-left: 4px; padding-right: 4px;
+                                                        Text { text: "⚠"; font-size: 8.5px; color: Tokens.qc-err-text; vertical-alignment: center; }
+                                                    }
+                                                }
+                                                Text { text: c.cps-text; font-size: 11px; color: c.severity >= 3 ? Tokens.qc-err-text : c.severity == 2 ? Tokens.qc-warn : Tokens.text-muted; vertical-alignment: center; }
                                             }
                                             Text {
                                                 text: c.text;
                                                 font-family: c.font-family;
+                                                font-italic: c.is-italic;
+                                                font-weight: c.is-bold ? 700 : 400;
                                                 font-size: 14px;
-                                                color: Tokens.text-primary;
+                                                color: c.has-color ? c.text-color : Tokens.text-primary;
                                                 overflow: elide;
                                                 horizontal-alignment: c.is-rtl ? right : left;
                                             }
@@ -841,52 +884,17 @@ export component EditorScreen inherits Rectangle {
                         source: root.video-frame-image;
                         image-fit: contain;
                     }
-                    VerticalLayout {
-                        alignment: root.overlay-align-v == 2 ? start : (root.overlay-align-v == 1 ? center : end);
-                        padding: 10px;
-                        if root.overlay-text != "" && !root.video-collapsed: HorizontalLayout {
-                            alignment: center;
-                            Rectangle {
-                                max-width: parent.width;
-                                border-radius: Tokens.radius-xs;
-                                background: #000000c8;
-                                VerticalLayout {
-                                    padding-left: 11px;
-                                    padding-right: 11px;
-                                    padding-top: 4px;
-                                    padding-bottom: 4px;
-                                    Text {
-                                        text: root.overlay-text;
-                                        font-family: root.overlay-font-family;
-                                        font-italic: root.overlay-italic;
-                                        color: #f5f5f5;
-                                        font-size: 13px;
-                                        wrap: word-wrap;
-                                        horizontal-alignment: center;
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    if root.overlay-overlap-count >= 2 && !root.video-collapsed: Rectangle {
-                        x: 8px;
-                        y: 8px;
-                        height: 20px;
-                        border-radius: Tokens.radius-xs;
-                        background: #141415cc;
-                        border-width: 1px;
-                        border-color: Tokens.qc-warn;
-                        HorizontalLayout {
-                            padding-left: 6px; padding-right: 6px; spacing: 4px;
-                            Rectangle { width: 5px; height: 5px; y: 7px; border-radius: 3px; background: Tokens.qc-warn; }
-                            Text {
-                                text: root.overlay-overlap-count + (root.is-persian ? " خط هم‌زمان" : " active");
-                                font-family: root.ui-font-family;
-                                font-size: 9.5px;
-                                color: Tokens.qc-warn;
-                                vertical-alignment: center;
-                            }
-                        }
+                    if !root.video-collapsed: VideoSubtitleOverlay {
+                        width: parent.width;
+                        height: 176px;
+                        top-cues: root.overlay-top-cues;
+                        mid-cues: root.overlay-mid-cues;
+                        bot-cues: root.overlay-bot-cues;
+                        pos-cues: root.overlay-pos-cues;
+                        overlap-count: root.overlay-overlap-count;
+                        is-persian: root.is-persian;
+                        ui-font-family: root.ui-font-family;
+                        font-size: 13px;
                     }
                 }
                 if root.has-video-frame && !root.video-collapsed: Rectangle { height: 1px; background: Tokens.border-hairline; }
@@ -1242,10 +1250,35 @@ export component EditorScreen inherits Rectangle {
                                         spacing: 3px;
                                         horizontal-stretch: 1;
                                         HorizontalLayout {
-                                            spacing: 8px;
-                                            Text { text: "#" + c.number; font-size: 11px; color: Tokens.text-muted; width: 32px; }
-                                            Text { text: c.start-tc + " → " + c.end-tc; font-size: 11px; color: Tokens.text-secondary; horizontal-stretch: 1; overflow: elide; }
-                                            Text { text: c.cps-text; font-size: 11px; color: c.severity >= 3 ? Tokens.qc-err-text : c.severity == 2 ? Tokens.qc-warn : Tokens.text-muted; }
+                                            spacing: 6px;
+                                            Text { text: "#" + c.number; font-size: 11px; color: Tokens.text-muted; width: 32px; vertical-alignment: center; }
+                                            Text { text: c.start-tc + " → " + c.end-tc; font-size: 11px; color: Tokens.text-secondary; horizontal-stretch: 1; overflow: elide; vertical-alignment: center; }
+                                            if c.has-color: Rectangle {
+                                                width: 7px; height: 7px; y: 4px;
+                                                border-radius: 4px;
+                                                background: c.text-color;
+                                            }
+                                            if c.style-badge != "": Rectangle {
+                                                height: 15px;
+                                                border-radius: 3px;
+                                                background: #1d2430;
+                                                border-width: 1px;
+                                                border-color: #60a5fa44;
+                                                HorizontalLayout {
+                                                    padding-left: 4px; padding-right: 4px;
+                                                    Text { text: c.style-badge; font-size: 8.5px; font-weight: 600; color: #93c5fd; vertical-alignment: center; }
+                                                }
+                                            }
+                                            if c.has-broken-tags: Rectangle {
+                                                height: 15px;
+                                                border-radius: 3px;
+                                                background: Tokens.qc-err-bg;
+                                                HorizontalLayout {
+                                                    padding-left: 4px; padding-right: 4px;
+                                                    Text { text: "⚠"; font-size: 8.5px; color: Tokens.qc-err-text; vertical-alignment: center; }
+                                                }
+                                            }
+                                            Text { text: c.cps-text; font-size: 11px; color: c.severity >= 3 ? Tokens.qc-err-text : c.severity == 2 ? Tokens.qc-warn : Tokens.text-muted; vertical-alignment: center; }
                                         }
                                         // Simultaneous Bilingual Row: Original EN reference + Persian translation
                                         if c.ref-text != "": Text {
@@ -1258,8 +1291,10 @@ export component EditorScreen inherits Rectangle {
                                         Text {
                                             text: c.text != "" ? c.text : (root.is-persian ? "— در انتظار ترجمه —" : "— awaiting translation —");
                                             font-family: c.text != "" ? c.font-family : root.ui-font-family;
+                                            font-italic: c.text != "" && c.is-italic;
+                                            font-weight: (c.text != "" && c.is-bold) ? 700 : 400;
                                             font-size: 13px;
-                                            color: c.text != "" ? Tokens.text-primary : Tokens.text-muted;
+                                            color: c.text != "" ? (c.has-color ? c.text-color : Tokens.text-primary) : Tokens.text-muted;
                                             overflow: elide;
                                             horizontal-alignment: c.text != "" ? (c.is-rtl ? right : left) : (root.is-persian ? right : left);
                                         }
@@ -1563,7 +1598,28 @@ export component EditorScreen inherits Rectangle {
                                 }
                             }
 
-                            // Framed TextInput (with clean Placeholder) + Vertical Prev/Next Stepper
+                            // Tag-Shielded Style Chips Bar (Color Swatch + Hex, 3x3 \an1..9 Grid, ASS FX Lock, </> Raw Toggle)
+                            CueStyleBar {
+                                is-persian: root.is-persian;
+                                ui-font-family: root.ui-font-family;
+                                has-color: root.active-has-color;
+                                active-color: root.active-color;
+                                active-color-hex: root.active-color-hex;
+                                active-align: root.active-align;
+                                active-align-label: root.active-align-label;
+                                has-ass-fx: root.active-has-ass-fx;
+                                ass-style-name: root.active-ass-style-name;
+                                is-multi-span: root.active-is-multi-span;
+                                has-broken-tags: root.active-has-broken-tags;
+                                raw-mode: root.active-raw-mode;
+                                set-color(h) => { root.set-active-color(h); }
+                                set-align(a) => { root.set-active-align(a); }
+                                toggle-raw-mode => { root.toggle-raw-mode(); }
+                                fix-broken-tags => { root.fix-active-tags(); }
+                                clear-styles => { root.clear-active-styles(); }
+                            }
+
+                            // Framed TextInput (Visual Clean Mode by default, or </> Raw Markup Mode) + Vertical Stepper
                             HorizontalLayout {
                                 spacing: 8px;
 
@@ -1573,7 +1629,7 @@ export component EditorScreen inherits Rectangle {
                                     border-radius: Tokens.radius-md;
                                     background: Tokens.bg-base;
                                     border-width: 1px;
-                                    border-color: root.active-line-over ? Tokens.qc-warn : Tokens.border-strong;
+                                    border-color: root.active-raw-mode ? #34d39977 : (root.active-line-over ? Tokens.qc-warn : Tokens.border-strong);
 
                                     if root.active-text == "": Text {
                                         x: 12px;
@@ -1595,11 +1651,13 @@ export component EditorScreen inherits Rectangle {
                                         width: parent.width - 20px;
                                         height: parent.height - 20px;
                                         text <=> root.active-text;
-                                        font-family: root.active-font-family;
-                                        color: Tokens.text-primary;
-                                        font-size: 16px;
+                                        font-family: root.active-raw-mode ? "" : root.active-font-family;
+                                        font-italic: !root.active-raw-mode && root.active-is-italic;
+                                        font-weight: (!root.active-raw-mode && root.active-is-bold) ? 700 : 400;
+                                        color: (!root.active-raw-mode && root.active-has-color) ? root.active-color : Tokens.text-primary;
+                                        font-size: root.active-raw-mode ? 13px : 16px;
                                         wrap: word-wrap;
-                                        horizontal-alignment: root.active-is-rtl ? right : left;
+                                        horizontal-alignment: root.active-raw-mode ? left : (root.active-is-rtl ? right : left);
                                         edited => { root.text-edited(self.text); }
                                     }
                                 }
@@ -1643,7 +1701,7 @@ export component EditorScreen inherits Rectangle {
                             VerticalLayout {
                                 spacing: 5px;
 
-                                // Row 1: Typography & Persian Symbols (5 even pills)
+                                // Row 1: Typography & Persian Symbols (ZWNJ | - | I | B | U | ♪ with active highlights)
                                 HorizontalLayout {
                                     spacing: 5px;
                                     Rectangle {
@@ -1657,14 +1715,36 @@ export component EditorScreen inherits Rectangle {
                                         TouchArea { clicked => { root.format-active("dash"); } }
                                     }
                                     Rectangle {
-                                        height: 34px; horizontal-stretch: 1; border-radius: Tokens.radius-sm; background: Tokens.bg-raised;
-                                        Text { text: "I"; font-size: 13px; font-italic: true; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
+                                        height: 34px; horizontal-stretch: 1; border-radius: Tokens.radius-sm;
+                                        background: root.active-is-italic ? #22352c : Tokens.bg-raised;
+                                        border-width: root.active-is-italic ? 1px : 0px;
+                                        border-color: #34d39966;
+                                        Text { text: "I"; font-size: 13px; font-italic: true; color: root.active-is-italic ? #6ee7b7 : Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
                                         TouchArea { clicked => { root.format-active("italic"); } }
                                     }
                                     Rectangle {
-                                        height: 34px; horizontal-stretch: 1; border-radius: Tokens.radius-sm; background: Tokens.bg-raised;
-                                        Text { text: "B"; font-size: 13px; font-weight: 700; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
+                                        height: 34px; horizontal-stretch: 1; border-radius: Tokens.radius-sm;
+                                        background: root.active-is-bold ? #22352c : Tokens.bg-raised;
+                                        border-width: root.active-is-bold ? 1px : 0px;
+                                        border-color: #34d39966;
+                                        Text { text: "B"; font-size: 13px; font-weight: 700; color: root.active-is-bold ? #6ee7b7 : Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
                                         TouchArea { clicked => { root.format-active("bold"); } }
+                                    }
+                                    Rectangle {
+                                        height: 34px; horizontal-stretch: 1; border-radius: Tokens.radius-sm;
+                                        background: root.active-is-underline ? #22352c : Tokens.bg-raised;
+                                        border-width: root.active-is-underline ? 1px : 0px;
+                                        border-color: #34d39966;
+                                        VerticalLayout {
+                                            alignment: center;
+                                            spacing: 0px;
+                                            Text { text: "U"; font-size: 12px; font-weight: 600; color: root.active-is-underline ? #6ee7b7 : Tokens.text-secondary; horizontal-alignment: center; }
+                                            HorizontalLayout {
+                                                alignment: center;
+                                                Rectangle { width: 9px; height: 1px; background: root.active-is-underline ? #6ee7b7 : Tokens.text-secondary; }
+                                            }
+                                        }
+                                        TouchArea { clicked => { root.format-active("underline"); } }
                                     }
                                     Rectangle {
                                         height: 34px; horizontal-stretch: 1; border-radius: Tokens.radius-sm; background: Tokens.bg-raised;
@@ -1797,52 +1877,17 @@ export component EditorScreen inherits Rectangle {
                         source: root.video-frame-image;
                         image-fit: contain;
                     }
-                    VerticalLayout {
-                        alignment: root.overlay-align-v == 2 ? start : (root.overlay-align-v == 1 ? center : end);
-                        padding: 10px;
-                        if root.overlay-text != "" && !root.video-collapsed: HorizontalLayout {
-                            alignment: center;
-                            Rectangle {
-                                max-width: parent.width;
-                                border-radius: Tokens.radius-xs;
-                                background: #000000c8;
-                                VerticalLayout {
-                                    padding-left: 11px;
-                                    padding-right: 11px;
-                                    padding-top: 5px;
-                                    padding-bottom: 5px;
-                                    Text {
-                                        text: root.overlay-text;
-                                        font-family: root.overlay-font-family;
-                                        font-italic: root.overlay-italic;
-                                        color: #f5f5f5;
-                                        font-size: 14px;
-                                        wrap: word-wrap;
-                                        horizontal-alignment: center;
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    if root.overlay-overlap-count >= 2 && !root.video-collapsed: Rectangle {
-                        x: 8px;
-                        y: 8px;
-                        height: 20px;
-                        border-radius: Tokens.radius-xs;
-                        background: #141415cc;
-                        border-width: 1px;
-                        border-color: Tokens.qc-warn;
-                        HorizontalLayout {
-                            padding-left: 6px; padding-right: 6px; spacing: 4px;
-                            Rectangle { width: 5px; height: 5px; y: 7px; border-radius: 3px; background: Tokens.qc-warn; }
-                            Text {
-                                text: root.overlay-overlap-count + (root.is-persian ? " خط هم‌زمان" : " active");
-                                font-family: root.ui-font-family;
-                                font-size: 9.5px;
-                                color: Tokens.qc-warn;
-                                vertical-alignment: center;
-                            }
-                        }
+                    if !root.video-collapsed: VideoSubtitleOverlay {
+                        width: parent.width;
+                        height: 180px;
+                        top-cues: root.overlay-top-cues;
+                        mid-cues: root.overlay-mid-cues;
+                        bot-cues: root.overlay-bot-cues;
+                        pos-cues: root.overlay-pos-cues;
+                        overlap-count: root.overlay-overlap-count;
+                        is-persian: root.is-persian;
+                        ui-font-family: root.ui-font-family;
+                        font-size: 14px;
                     }
                 }
                 // Zero-Dead-Space compact video attach prompt when no video is loaded

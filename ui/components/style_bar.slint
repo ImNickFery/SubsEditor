@@ -1,0 +1,374 @@
+import { Tokens } from "../tokens.slint";
+
+component ColorSwatchDot inherits Rectangle {
+    in property <color> swatch-color;
+    in property <string> hex-value;
+    in property <bool> active: false;
+    callback picked(string);
+
+    width: 28px;
+    height: 28px;
+    border-radius: Tokens.radius-sm;
+    background: root.active ? Tokens.bg-active : Tokens.bg-card;
+    border-width: root.active ? 1.5px : 1px;
+    border-color: root.active ? Tokens.text-primary : Tokens.border-hairline;
+
+    Rectangle {
+        x: 5px;
+        y: 5px;
+        width: 18px;
+        height: 18px;
+        border-radius: 9px;
+        background: root.swatch-color;
+        border-width: 1px;
+        border-color: #00000044;
+    }
+
+    TouchArea { clicked => { root.picked(root.hex-value); } }
+}
+
+component AlignCell inherits Rectangle {
+    in property <int> an;
+    in property <string> label;
+    in property <int> current-an: 2;
+    callback picked(int);
+
+    horizontal-stretch: 1;
+    height: 28px;
+    border-radius: Tokens.radius-xs;
+    background: root.current-an == root.an ? #22352c : Tokens.bg-card;
+    border-width: 1px;
+    border-color: root.current-an == root.an ? #34d39977 : Tokens.border-hairline;
+
+    Text {
+        text: root.label;
+        font-size: 10.5px;
+        font-weight: root.current-an == root.an ? 600 : 400;
+        color: root.current-an == root.an ? #6ee7b7 : Tokens.text-secondary;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    TouchArea { clicked => { root.picked(root.an); } }
+}
+
+// Tag-shielded Style Chips Bar (Color Swatch + Hex, 3x3 \an1..9 Position Grid,
+// ASS Style & FX Lock Indicator, Broken Tag Repair, and </> Raw Markup Toggle).
+export component CueStyleBar inherits VerticalLayout {
+    in property <bool> is-persian: true;
+    in property <string> ui-font-family: "";
+    in property <bool> has-color: false;
+    in property <color> active-color: #ededed;
+    in property <string> active-color-hex: "";
+    in property <int> active-align: 2;
+    in property <string> active-align-label: "\\an2";
+    in property <bool> has-ass-fx: false;
+    in property <string> ass-style-name: "";
+    in property <bool> is-multi-span: false;
+    in property <bool> has-broken-tags: false;
+    in property <bool> raw-mode: false;
+
+    callback set-color(string);
+    callback set-align(int);
+    callback toggle-raw-mode();
+    callback fix-broken-tags();
+    callback clear-styles();
+
+    private property <int> open-tray: 0; // 0=closed, 1=color palette, 2=3x3 alignment grid
+    private property <string> custom-hex: "#FFE066";
+
+    spacing: 6px;
+
+    // Compact 28px Style Chips Strip
+    HorizontalLayout {
+        height: 28px;
+        spacing: 5px;
+
+        // 1. Color Chip
+        Rectangle {
+            height: 28px;
+            border-radius: Tokens.radius-xs;
+            background: root.open-tray == 1 ? Tokens.bg-active : Tokens.bg-base;
+            border-width: 1px;
+            border-color: root.has-color ? root.active-color : (root.open-tray == 1 ? Tokens.border-strong : Tokens.border-hairline);
+            HorizontalLayout {
+                padding-left: 7px;
+                padding-right: 8px;
+                spacing: 5px;
+                Rectangle {
+                    width: 11px;
+                    height: 11px;
+                    y: 8px;
+                    border-radius: 6px;
+                    background: root.has-color ? root.active-color : transparent;
+                    border-width: 1.5px;
+                    border-color: root.has-color ? #00000044 : Tokens.text-muted;
+                }
+                Text {
+                    text: root.has-color ? root.active-color-hex : (root.is-persian ? "رنگ" : "Color");
+                    font-family: root.has-color ? "" : root.ui-font-family;
+                    font-size: 10px;
+                    font-weight: root.has-color ? 600 : 400;
+                    color: root.has-color ? root.active-color : Tokens.text-secondary;
+                    vertical-alignment: center;
+                }
+            }
+            TouchArea { clicked => { root.open-tray = root.open-tray == 1 ? 0 : 1; } }
+        }
+
+        // 2. Position (\an1..9) Chip
+        Rectangle {
+            height: 28px;
+            border-radius: Tokens.radius-xs;
+            background: root.active-align != 2 ? #22352c : (root.open-tray == 2 ? Tokens.bg-active : Tokens.bg-base);
+            border-width: 1px;
+            border-color: root.active-align != 2 ? #34d39966 : (root.open-tray == 2 ? Tokens.border-strong : Tokens.border-hairline);
+            HorizontalLayout {
+                padding-left: 7px;
+                padding-right: 7px;
+                Text {
+                    text: root.active-align-label;
+                    font-size: 10px;
+                    font-weight: root.active-align != 2 ? 600 : 400;
+                    color: root.active-align != 2 ? #6ee7b7 : Tokens.text-secondary;
+                    vertical-alignment: center;
+                }
+            }
+            TouchArea { clicked => { root.open-tray = root.open-tray == 2 ? 0 : 2; } }
+        }
+
+        // 3. Optional ASS Style Name badge
+        if root.ass-style-name != "": Rectangle {
+            height: 28px;
+            border-radius: Tokens.radius-xs;
+            background: #1a2130;
+            border-width: 1px;
+            border-color: #60a5fa55;
+            HorizontalLayout {
+                padding-left: 6px;
+                padding-right: 6px;
+                Text {
+                    text: root.ass-style-name;
+                    font-size: 9.5px;
+                    font-weight: 600;
+                    color: #93c5fd;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
+        // 4. Optional Locked ASS FX badge (\fad, \blur, \pos, \move, \clip preserved safely)
+        if root.has-ass-fx: Rectangle {
+            height: 28px;
+            border-radius: Tokens.radius-xs;
+            background: #2c2315;
+            border-width: 1px;
+            border-color: #d9a44177;
+            HorizontalLayout {
+                padding-left: 6px;
+                padding-right: 6px;
+                Text {
+                    text: "ASS FX";
+                    font-size: 9.5px;
+                    font-weight: 600;
+                    color: Tokens.qc-warn;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
+        // 5. Optional One-Tap Broken Tag Repair chip (e.g. unclosed `<i>`)
+        if root.has-broken-tags: Rectangle {
+            height: 28px;
+            border-radius: Tokens.radius-xs;
+            background: Tokens.qc-err-bg;
+            border-width: 1px;
+            border-color: Tokens.qc-err;
+            HorizontalLayout {
+                padding-left: 7px;
+                padding-right: 7px;
+                Text {
+                    text: root.is-persian ? "اصلاح تگ" : "Fix Tags";
+                    font-family: root.ui-font-family;
+                    font-size: 9.5px;
+                    font-weight: 600;
+                    color: Tokens.qc-err-text;
+                    vertical-alignment: center;
+                }
+            }
+            TouchArea { clicked => { root.fix-broken-tags(); } }
+        }
+
+        Rectangle { horizontal-stretch: 1; }
+
+        // 6. </> Raw Markup Toggle (auto-highlighted for Multi-Span cues or manual Raw Mode)
+        Rectangle {
+            height: 28px;
+            border-radius: Tokens.radius-xs;
+            background: root.raw-mode ? #22352c : (root.is-multi-span ? #2c2315 : Tokens.bg-base);
+            border-width: 1px;
+            border-color: root.raw-mode ? #34d39977 : (root.is-multi-span ? #d9a44177 : Tokens.border-hairline);
+            HorizontalLayout {
+                padding-left: 7px;
+                padding-right: 7px;
+                spacing: 4px;
+                if root.is-multi-span: Text {
+                    text: "Multi";
+                    font-size: 9px;
+                    font-weight: 600;
+                    color: Tokens.qc-warn;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: "</>";
+                    font-size: 10px;
+                    font-weight: 700;
+                    color: root.raw-mode ? #6ee7b7 : Tokens.text-secondary;
+                    vertical-alignment: center;
+                }
+            }
+            TouchArea { clicked => { root.toggle-raw-mode(); } }
+        }
+    }
+
+    // Inline Expandable Color Swatch + Custom Hex Tray
+    if root.open-tray == 1: Rectangle {
+        border-radius: Tokens.radius-sm;
+        background: Tokens.bg-base;
+        border-width: 1px;
+        border-color: Tokens.border-strong;
+
+        VerticalLayout {
+            padding: 8px;
+            spacing: 7px;
+
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: space-between;
+                ColorSwatchDot { swatch-color: #FFFFFF; hex-value: "#FFFFFF"; active: root.active-color-hex == "#FFFFFF"; picked(h) => { root.set-color(h); root.open-tray = 0; } }
+                ColorSwatchDot { swatch-color: #FFE066; hex-value: "#FFE066"; active: root.active-color-hex == "#FFE066"; picked(h) => { root.set-color(h); root.open-tray = 0; } }
+                ColorSwatchDot { swatch-color: #67E8F9; hex-value: "#67E8F9"; active: root.active-color-hex == "#67E8F9"; picked(h) => { root.set-color(h); root.open-tray = 0; } }
+                ColorSwatchDot { swatch-color: #86EFAC; hex-value: "#86EFAC"; active: root.active-color-hex == "#86EFAC"; picked(h) => { root.set-color(h); root.open-tray = 0; } }
+                ColorSwatchDot { swatch-color: #FDA4AF; hex-value: "#FDA4AF"; active: root.active-color-hex == "#FDA4AF"; picked(h) => { root.set-color(h); root.open-tray = 0; } }
+                ColorSwatchDot { swatch-color: #D8B4FE; hex-value: "#D8B4FE"; active: root.active-color-hex == "#D8B4FE"; picked(h) => { root.set-color(h); root.open-tray = 0; } }
+                ColorSwatchDot { swatch-color: #FDBA74; hex-value: "#FDBA74"; active: root.active-color-hex == "#FDBA74"; picked(h) => { root.set-color(h); root.open-tray = 0; } }
+                ColorSwatchDot { swatch-color: #F87171; hex-value: "#F87171"; active: root.active-color-hex == "#F87171"; picked(h) => { root.set-color(h); root.open-tray = 0; } }
+            }
+
+            HorizontalLayout {
+                spacing: 5px;
+                height: 28px;
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                    border-radius: Tokens.radius-xs;
+                    background: Tokens.bg-card;
+                    border-width: 1px;
+                    border-color: Tokens.border-hairline;
+                    TextInput {
+                        x: 7px;
+                        y: 0;
+                        width: parent.width - 14px;
+                        height: parent.height;
+                        text <=> root.custom-hex;
+                        font-size: 11px;
+                        color: Tokens.text-primary;
+                        vertical-alignment: center;
+                        single-line: true;
+                    }
+                }
+
+                Rectangle {
+                    height: 28px;
+                    border-radius: Tokens.radius-xs;
+                    background: #22352c;
+                    border-width: 1px;
+                    border-color: #34d39966;
+                    HorizontalLayout {
+                        padding-left: 9px;
+                        padding-right: 9px;
+                        Text {
+                            text: root.is-persian ? "اعمال" : "Apply";
+                            font-family: root.ui-font-family;
+                            font-size: 10px;
+                            font-weight: 600;
+                            color: #6ee7b7;
+                            vertical-alignment: center;
+                        }
+                    }
+                    TouchArea { clicked => { root.set-color(root.custom-hex); root.open-tray = 0; } }
+                }
+
+                Rectangle {
+                    height: 28px;
+                    border-radius: Tokens.radius-xs;
+                    background: Tokens.bg-raised;
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        Text {
+                            text: root.is-persian ? "پیش‌فرض" : "Reset";
+                            font-family: root.ui-font-family;
+                            font-size: 10px;
+                            color: Tokens.text-secondary;
+                            vertical-alignment: center;
+                        }
+                    }
+                    TouchArea { clicked => { root.set-color(""); root.open-tray = 0; } }
+                }
+
+                Rectangle {
+                    height: 28px;
+                    border-radius: Tokens.radius-xs;
+                    background: Tokens.qc-err-bg;
+                    border-width: 1px;
+                    border-color: #e5484d55;
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        Text {
+                            text: root.is-persian ? "حذف استایل" : "Clear";
+                            font-family: root.ui-font-family;
+                            font-size: 10px;
+                            color: Tokens.qc-err-text;
+                            vertical-alignment: center;
+                        }
+                    }
+                    TouchArea { clicked => { root.clear-styles(); root.open-tray = 0; } }
+                }
+            }
+        }
+    }
+
+    // Inline Expandable 3x3 Screen Position Grid (\an1..\an9)
+    if root.open-tray == 2: Rectangle {
+        border-radius: Tokens.radius-sm;
+        background: Tokens.bg-base;
+        border-width: 1px;
+        border-color: Tokens.border-strong;
+
+        VerticalLayout {
+            padding: 7px;
+            spacing: 4px;
+
+            HorizontalLayout {
+                spacing: 4px;
+                AlignCell { an: 7; label: "↖ 7"; current-an: root.active-align; picked(a) => { root.set-align(a); root.open-tray = 0; } }
+                AlignCell { an: 8; label: "↑ 8"; current-an: root.active-align; picked(a) => { root.set-align(a); root.open-tray = 0; } }
+                AlignCell { an: 9; label: "↗ 9"; current-an: root.active-align; picked(a) => { root.set-align(a); root.open-tray = 0; } }
+            }
+            HorizontalLayout {
+                spacing: 4px;
+                AlignCell { an: 4; label: "← 4"; current-an: root.active-align; picked(a) => { root.set-align(a); root.open-tray = 0; } }
+                AlignCell { an: 5; label: "· 5"; current-an: root.active-align; picked(a) => { root.set-align(a); root.open-tray = 0; } }
+                AlignCell { an: 6; label: "→ 6"; current-an: root.active-align; picked(a) => { root.set-align(a); root.open-tray = 0; } }
+            }
+            HorizontalLayout {
+                spacing: 4px;
+                AlignCell { an: 1; label: "↙ 1"; current-an: root.active-align; picked(a) => { root.set-align(a); root.open-tray = 0; } }
+                AlignCell { an: 2; label: root.is-persian ? "↓ 2 (پیش‌فرض)" : "↓ 2 (Default)"; current-an: root.active-align; picked(a) => { root.set-align(a); root.open-tray = 0; } }
+                AlignCell { an: 3; label: "↘ 3"; current-an: root.active-align; picked(a) => { root.set-align(a); root.open-tray = 0; } }
+            }
+        }
+    }
+}
