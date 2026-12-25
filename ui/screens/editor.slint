@@ -19,9 +19,14 @@ export component EditorScreen inherits Rectangle {
     in property <string> file-meta: "";
     in-out property <bool> top-bar-collapsed: false;
     in-out property <bool> drawer-open: false;
+    in-out property <bool> qc-sheet-open: false;
+    in-out property <bool> video-collapsed: false;
     in property <[CueRowData]> cues;
     in property <[QcIssueItemData]> qc-issues;
     in property <int> issue-count: 0;
+    in property <int> untranslated-count: 0;
+    in property <int> browse-filter: 0;
+    in property <int> total-cue-count: 0;
     in property <bool> can-undo: false;
     in property <bool> can-redo: false;
     in property <bool> lock-timing: false;
@@ -46,6 +51,8 @@ export component EditorScreen inherits Rectangle {
     in property <string> next-cue-label: "";
     in property <string> next-cue-text: "";
     in property <string> active-cps-label: "CPS 0.0/17 · 0/42";
+    in property <string> active-line-stats: "L1: 0/42";
+    in property <bool> active-line-over: false;
     in property <float> active-vu-percent: 0;
     in property <int> active-severity: 0;
 
@@ -88,6 +95,7 @@ export component EditorScreen inherits Rectangle {
     callback cycle-speed();
     callback cycle-sub-dir();
     callback select-mobile-tab(int);
+    callback set-browse-filter(int);
     callback select-cue(int);
     callback edit-cue(int);
     callback text-edited(string);
@@ -782,23 +790,24 @@ export component EditorScreen inherits Rectangle {
         if !root.is-desktop: VerticalLayout {
             vertical-stretch: 1;
 
-            // Tab 0: Browse (Video -> Inline Subtitle Edit Waveform -> Virtual Cue List)
+            // Tab 0: Browse (Collapsible Video -> Inline Subtitle Edit Waveform -> Filter Bar -> Virtual Cue List)
             if root.mobile-tab == 0: VerticalLayout {
                 vertical-stretch: 1;
                 if root.has-video-frame: Rectangle {
-                    height: 176px;
+                    height: root.video-collapsed ? 0px : 176px;
                     background: #070708;
                     clip: true;
+                    animate height { duration: 200ms; easing: ease-out; }
                     Image {
                         width: parent.width;
-                        height: parent.height;
+                        height: 176px;
                         source: root.video-frame-image;
                         image-fit: contain;
                     }
                     VerticalLayout {
                         alignment: end;
                         padding: 10px;
-                        if root.active-text != "": Rectangle {
+                        if root.active-text != "" && !root.video-collapsed: Rectangle {
                             border-radius: Tokens.radius-xs;
                             background: #000000bf;
                             VerticalLayout {
@@ -818,7 +827,7 @@ export component EditorScreen inherits Rectangle {
                         }
                     }
                 }
-                if root.has-video-frame: Rectangle { height: 1px; background: Tokens.border-hairline; }
+                if root.has-video-frame && !root.video-collapsed: Rectangle { height: 1px; background: Tokens.border-hairline; }
                 // Compact Video + Audio Transport Bar (Rewind 2s | Play/Pause | Play Cue | Speed | Live TC)
                 if root.has-video-frame: Rectangle {
                     height: 32px;
@@ -902,6 +911,23 @@ export component EditorScreen inherits Rectangle {
                             horizontal-alignment: right;
                             vertical-alignment: center;
                         }
+
+                        // Collapse/Expand Video to Audio-Only Strip Toggle
+                        Rectangle {
+                            width: 26px; height: 24px; y: 4px;
+                            border-radius: Tokens.radius-xs;
+                            background: root.video-collapsed ? Tokens.bg-active : Tokens.bg-raised;
+                            border-width: 1px;
+                            border-color: root.video-collapsed ? Tokens.qc-ok : Tokens.border-hairline;
+                            ChevronIcon {
+                                width: 13px; height: 13px;
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                up: !root.video-collapsed;
+                                icon-color: root.video-collapsed ? Tokens.qc-ok : Tokens.text-secondary;
+                            }
+                            TouchArea { clicked => { root.video-collapsed = !root.video-collapsed; } }
+                        }
                     }
                 }
                 if root.has-video-frame: Rectangle { height: 1px; background: Tokens.border-hairline; }
@@ -929,7 +955,81 @@ export component EditorScreen inherits Rectangle {
                     waveform-up => { root.waveform-up(); }
                 }
                 Rectangle { height: 1px; background: Tokens.border-hairline; }
-                if root.cues.length == 0: Rectangle {
+
+                // Compact Browse Filter Strip: All | Untranslated | QC Issues
+                if root.total-cue-count > 0: Rectangle {
+                    height: 34px;
+                    background: Tokens.bg-deep;
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        padding-top: 4px;
+                        padding-bottom: 4px;
+                        spacing: 6px;
+
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            border-radius: Tokens.radius-sm;
+                            background: root.browse-filter == 0 ? Tokens.bg-active : Tokens.bg-card;
+                            border-width: 1px;
+                            border-color: root.browse-filter == 0 ? Tokens.qc-ok : Tokens.border-hairline;
+                            animate background, border-color { duration: 130ms; easing: ease-out; }
+                            Text {
+                                text: (root.is-persian ? "همه (" : "All (") + root.total-cue-count + ")";
+                                font-family: root.ui-font-family;
+                                font-size: 10px;
+                                font-weight: root.browse-filter == 0 ? 600 : 400;
+                                color: root.browse-filter == 0 ? Tokens.text-primary : Tokens.text-secondary;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            TouchArea { clicked => { root.set-browse-filter(0); } }
+                        }
+
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            border-radius: Tokens.radius-sm;
+                            background: root.browse-filter == 1 ? Tokens.bg-active : Tokens.bg-card;
+                            border-width: 1px;
+                            border-color: root.browse-filter == 1 ? Tokens.qc-ok : Tokens.border-hairline;
+                            animate background, border-color { duration: 130ms; easing: ease-out; }
+                            Text {
+                                text: (root.is-persian ? "ترجمه‌نشده (" : "Empty (") + root.untranslated-count + ")";
+                                font-family: root.ui-font-family;
+                                font-size: 10px;
+                                font-weight: root.browse-filter == 1 ? 600 : 400;
+                                color: root.browse-filter == 1 ? Tokens.text-primary : Tokens.text-secondary;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            TouchArea { clicked => { root.set-browse-filter(1); } }
+                        }
+
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            border-radius: Tokens.radius-sm;
+                            background: root.browse-filter == 2 ? Tokens.bg-active : Tokens.bg-card;
+                            border-width: 1px;
+                            border-color: root.browse-filter == 2
+                                ? (root.issue-count > 0 ? Tokens.qc-warn : Tokens.qc-ok)
+                                : Tokens.border-hairline;
+                            animate background, border-color { duration: 130ms; easing: ease-out; }
+                            Text {
+                                text: (root.is-persian ? "خطاها (" : "QC (") + root.issue-count + ")";
+                                font-family: root.ui-font-family;
+                                font-size: 10px;
+                                font-weight: root.browse-filter == 2 ? 600 : 400;
+                                color: root.issue-count > 0 ? Tokens.qc-warn : (root.browse-filter == 2 ? Tokens.qc-ok : Tokens.text-secondary);
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            TouchArea { clicked => { root.set-browse-filter(2); } }
+                        }
+                    }
+                }
+                if root.total-cue-count > 0: Rectangle { height: 1px; background: Tokens.border-hairline; }
+
+                if root.total-cue-count == 0: Rectangle {
                     vertical-stretch: 1;
                     background: Tokens.bg-base;
                     VerticalLayout {
@@ -975,6 +1075,46 @@ export component EditorScreen inherits Rectangle {
                                     }
                                 }
                                 TouchArea { clicked => { root.open-import(); } }
+                            }
+                        }
+                    }
+                }
+                if root.total-cue-count > 0 && root.cues.length == 0: Rectangle {
+                    vertical-stretch: 1;
+                    background: Tokens.bg-base;
+                    VerticalLayout {
+                        alignment: center;
+                        padding: 24px;
+                        spacing: 10px;
+                        Text {
+                            text: root.browse-filter == 2
+                                ? (root.is-persian ? "همه خطوط از نظر کنترل کیفیت سالم هستند ✓" : "All lines pass QC checks ✓")
+                                : (root.is-persian ? "هیچ خط ترجمه‌نشده‌ای باقی نمانده است ✓" : "All lines are translated ✓");
+                            font-family: root.ui-font-family;
+                            font-size: 13px;
+                            font-weight: 500;
+                            color: Tokens.qc-ok;
+                            horizontal-alignment: center;
+                        }
+                        HorizontalLayout {
+                            alignment: center;
+                            Rectangle {
+                                height: 34px;
+                                border-radius: Tokens.radius-md;
+                                background: Tokens.bg-raised;
+                                border-width: 1px;
+                                border-color: Tokens.border-strong;
+                                HorizontalLayout {
+                                    padding-left: 14px; padding-right: 14px;
+                                    Text {
+                                        text: root.is-persian ? "نمایش همه خطوط" : "Show All Lines";
+                                        font-family: root.ui-font-family;
+                                        font-size: 12px;
+                                        color: Tokens.text-primary;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                                TouchArea { clicked => { root.set-browse-filter(0); } }
                             }
                         }
                     }
@@ -1026,7 +1166,7 @@ export component EditorScreen inherits Rectangle {
                                         }
                                         Text {
                                             text: c.text != "" ? c.text : (root.is-persian ? "— در انتظار ترجمه —" : "— awaiting translation —");
-                                            font-family: c.font-family;
+                                            font-family: c.text != "" ? c.font-family : root.ui-font-family;
                                             font-size: 13px;
                                             color: c.text != "" ? Tokens.text-primary : Tokens.text-muted;
                                             overflow: elide;
@@ -1318,17 +1458,45 @@ export component EditorScreen inherits Rectangle {
 
                             CpsVuMeter { vu-percent: root.active-vu-percent; severity: root.active-severity; }
 
-                            // Framed TextInput + Vertical Prev/Next Stepper
+                            // Per-line live character-count telemetry (L1 / L2 vs Netflix 42 CPL limit)
+                            HorizontalLayout {
+                                spacing: 6px;
+                                Text {
+                                    text: root.active-line-stats;
+                                    font-family: root.ui-font-family;
+                                    font-size: 10px;
+                                    font-weight: root.active-line-over ? 600 : 400;
+                                    color: root.active-line-over ? Tokens.qc-warn : Tokens.text-muted;
+                                    horizontal-stretch: 1;
+                                    horizontal-alignment: root.is-persian ? right : left;
+                                }
+                            }
+
+                            // Framed TextInput (with clean Placeholder) + Vertical Prev/Next Stepper
                             HorizontalLayout {
                                 spacing: 8px;
 
                                 Rectangle {
                                     horizontal-stretch: 1;
-                                    height: 132px;
+                                    height: 128px;
                                     border-radius: 12px;
                                     background: Tokens.bg-base;
                                     border-width: 1px;
-                                    border-color: Tokens.border-strong;
+                                    border-color: root.active-line-over ? Tokens.qc-warn : Tokens.border-strong;
+
+                                    if root.active-text == "": Text {
+                                        x: 12px;
+                                        y: 12px;
+                                        width: parent.width - 24px;
+                                        text: root.is-persian
+                                            ? "متن ترجمه فارسی را اینجا بنویسید..."
+                                            : "Type subtitle translation here...";
+                                        font-family: root.ui-font-family;
+                                        color: Tokens.text-muted;
+                                        font-size: 14px;
+                                        wrap: word-wrap;
+                                        horizontal-alignment: root.active-is-rtl ? right : left;
+                                    }
 
                                     TextInput {
                                         x: 10px;
@@ -1380,55 +1548,68 @@ export component EditorScreen inherits Rectangle {
                                 }
                             }
 
-                            // Rich Translator Formatting Toolbar (Row 1: ZWNJ, Dash, Italic, Bold, Music)
-                            HorizontalLayout {
+                            // Clean 2-Row Balanced Translator Toolbar (zero squished buttons on narrow phones)
+                            VerticalLayout {
                                 spacing: 5px;
-                                Rectangle {
-                                    height: 32px; horizontal-stretch: 1; border-radius: Tokens.radius-xs; background: Tokens.bg-raised;
-                                    Text { text: "ZWNJ"; font-size: 10px; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; }
-                                    TouchArea { clicked => { root.insert-zwnj(); } }
-                                }
-                                Rectangle {
-                                    width: 36px; height: 32px; border-radius: Tokens.radius-xs; background: Tokens.bg-raised;
-                                    Text { text: "- "; font-size: 12px; font-weight: 600; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
-                                    TouchArea { clicked => { root.format-active("dash"); } }
-                                }
-                                Rectangle {
-                                    width: 34px; height: 32px; border-radius: Tokens.radius-xs; background: Tokens.bg-raised;
-                                    Text { text: "I"; font-size: 12px; font-italic: true; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
-                                    TouchArea { clicked => { root.format-active("italic"); } }
-                                }
-                                Rectangle {
-                                    width: 34px; height: 32px; border-radius: Tokens.radius-xs; background: Tokens.bg-raised;
-                                    Text { text: "B"; font-size: 12px; font-weight: 700; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
-                                    TouchArea { clicked => { root.format-active("bold"); } }
-                                }
-                                Rectangle {
-                                    width: 34px; height: 32px; border-radius: Tokens.radius-xs; background: Tokens.bg-raised;
-                                    Text { text: "♪"; font-size: 13px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
-                                    TouchArea { clicked => { root.format-active("music"); } }
-                                }
-                                Rectangle {
-                                    height: 32px; horizontal-stretch: 1; border-radius: Tokens.radius-xs; background: Tokens.bg-raised;
-                                    Text { text: root.is-persian ? "تراز" : "Balance"; font-family: root.ui-font-family; font-size: 10px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
-                                    TouchArea { clicked => { root.auto-balance(); } }
-                                }
-                                Rectangle {
-                                    height: 32px; horizontal-stretch: 1; border-radius: Tokens.radius-xs; background: Tokens.bg-raised;
-                                    Text { text: root.is-persian ? "تقسیم" : "Split"; font-family: root.ui-font-family; font-size: 10px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
-                                    TouchArea { clicked => { root.split-cue(); } }
-                                }
-                                Rectangle {
-                                    width: 44px; height: 32px; border-radius: Tokens.radius-xs; background: Tokens.bg-base;
-                                    border-width: 1px; border-color: Tokens.border-hairline;
-                                    Text {
-                                        text: root.sub-dir-mode == 1 ? "RTL" : root.sub-dir-mode == 2 ? "LTR" : "Auto";
-                                        font-size: 10px;
-                                        color: Tokens.qc-ok;
-                                        horizontal-alignment: center;
-                                        vertical-alignment: center;
+
+                                // Row 1: Typography & Persian Symbols (5 even pills)
+                                HorizontalLayout {
+                                    spacing: 5px;
+                                    Rectangle {
+                                        height: 34px; horizontal-stretch: 2; border-radius: Tokens.radius-sm; background: Tokens.bg-raised;
+                                        Text { text: root.is-persian ? "نیم‌فاصله" : "ZWNJ"; font-family: root.ui-font-family; font-size: 11px; font-weight: 500; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; }
+                                        TouchArea { clicked => { root.insert-zwnj(); } }
                                     }
-                                    TouchArea { clicked => { root.cycle-sub-dir(); } }
+                                    Rectangle {
+                                        height: 34px; horizontal-stretch: 1; border-radius: Tokens.radius-sm; background: Tokens.bg-raised;
+                                        Text { text: "- "; font-size: 13px; font-weight: 600; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
+                                        TouchArea { clicked => { root.format-active("dash"); } }
+                                    }
+                                    Rectangle {
+                                        height: 34px; horizontal-stretch: 1; border-radius: Tokens.radius-sm; background: Tokens.bg-raised;
+                                        Text { text: "I"; font-size: 13px; font-italic: true; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
+                                        TouchArea { clicked => { root.format-active("italic"); } }
+                                    }
+                                    Rectangle {
+                                        height: 34px; horizontal-stretch: 1; border-radius: Tokens.radius-sm; background: Tokens.bg-raised;
+                                        Text { text: "B"; font-size: 13px; font-weight: 700; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
+                                        TouchArea { clicked => { root.format-active("bold"); } }
+                                    }
+                                    Rectangle {
+                                        height: 34px; horizontal-stretch: 1; border-radius: Tokens.radius-sm; background: Tokens.bg-raised;
+                                        Text { text: "♪"; font-size: 14px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
+                                        TouchArea { clicked => { root.format-active("music"); } }
+                                    }
+                                }
+
+                                // Row 2: Structure & BiDi Direction (3 spacious equal pills)
+                                HorizontalLayout {
+                                    spacing: 5px;
+                                    Rectangle {
+                                        height: 34px; horizontal-stretch: 1; border-radius: Tokens.radius-sm; background: Tokens.bg-raised;
+                                        Text { text: root.is-persian ? "تراز ۲ سطر" : "Balance 2L"; font-family: root.ui-font-family; font-size: 11px; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; }
+                                        TouchArea { clicked => { root.auto-balance(); } }
+                                    }
+                                    Rectangle {
+                                        height: 34px; horizontal-stretch: 1; border-radius: Tokens.radius-sm; background: Tokens.bg-raised;
+                                        Text { text: root.is-persian ? "تقسیم خط" : "Split Line"; font-family: root.ui-font-family; font-size: 11px; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; }
+                                        TouchArea { clicked => { root.split-cue(); } }
+                                    }
+                                    Rectangle {
+                                        height: 34px; horizontal-stretch: 1; border-radius: Tokens.radius-sm; background: Tokens.bg-base;
+                                        border-width: 1px; border-color: Tokens.border-hairline;
+                                        Text {
+                                            text: (root.is-persian ? "جهت: " : "Dir: ")
+                                                + (root.sub-dir-mode == 1 ? "RTL" : root.sub-dir-mode == 2 ? "LTR" : "Auto");
+                                            font-family: root.ui-font-family;
+                                            font-size: 11px;
+                                            font-weight: 500;
+                                            color: Tokens.qc-ok;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                        }
+                                        TouchArea { clicked => { root.cycle-sub-dir(); } }
+                                    }
                                 }
                             }
                         }
@@ -1511,23 +1692,24 @@ export component EditorScreen inherits Rectangle {
                 }
             }
 
-            // Tab 2: Timing (Zero-dead-space video preview + Full Waveform + Start/End Adjuster)
+            // Tab 2: Timing (Zero-dead-space collapsible video preview + Full Waveform + Start/End Adjuster)
             if root.mobile-tab == 2: VerticalLayout {
                 vertical-stretch: 1;
                 if root.has-video-frame: Rectangle {
-                    height: 180px;
+                    height: root.video-collapsed ? 0px : 180px;
                     background: #070708;
                     clip: true;
+                    animate height { duration: 200ms; easing: ease-out; }
                     Image {
                         width: parent.width;
-                        height: parent.height;
+                        height: 180px;
                         source: root.video-frame-image;
                         image-fit: contain;
                     }
                     VerticalLayout {
                         alignment: end;
                         padding: 12px;
-                        if root.active-text != "": Rectangle {
+                        if root.active-text != "" && !root.video-collapsed: Rectangle {
                             border-radius: Tokens.radius-xs;
                             background: #000000b8;
                             VerticalLayout {
@@ -1618,6 +1800,21 @@ export component EditorScreen inherits Rectangle {
                             color: root.is-playing ? Tokens.qc-ok : Tokens.text-muted;
                             horizontal-alignment: right;
                             vertical-alignment: center;
+                        }
+                        Rectangle {
+                            width: 26px; height: 24px; y: 4px;
+                            border-radius: Tokens.radius-xs;
+                            background: root.video-collapsed ? Tokens.bg-active : Tokens.bg-raised;
+                            border-width: 1px;
+                            border-color: root.video-collapsed ? Tokens.qc-ok : Tokens.border-hairline;
+                            ChevronIcon {
+                                width: 13px; height: 13px;
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                up: !root.video-collapsed;
+                                icon-color: root.video-collapsed ? Tokens.qc-ok : Tokens.text-secondary;
+                            }
+                            TouchArea { clicked => { root.video-collapsed = !root.video-collapsed; } }
                         }
                     }
                 }
@@ -1897,23 +2094,25 @@ export component EditorScreen inherits Rectangle {
                     Rectangle {
                         width: 46px;
                         height: 44px;
+                        border-radius: Tokens.radius-sm;
+                        background: root.qc-sheet-open ? Tokens.bg-active : transparent;
                         HorizontalLayout {
                             alignment: center;
                             spacing: 3px;
                             QcFlagIcon {
                                 width: 14px; height: 14px;
                                 y: (parent.height - self.height) / 2;
-                                icon-color: root.issue-count > 0 ? Tokens.qc-warn : Tokens.text-muted;
+                                icon-color: root.issue-count > 0 ? Tokens.qc-warn : Tokens.qc-ok;
                             }
                             Text {
                                 text: root.issue-count;
                                 font-size: 11px;
                                 font-weight: 500;
-                                color: root.issue-count > 0 ? Tokens.qc-warn : Tokens.text-muted;
+                                color: root.issue-count > 0 ? Tokens.qc-warn : Tokens.qc-ok;
                                 vertical-alignment: center;
                             }
                         }
-                        TouchArea { clicked => { root.next-qc(); } }
+                        TouchArea { clicked => { root.qc-sheet-open = true; } }
                     }
                 }
             }
@@ -2235,26 +2434,32 @@ export component EditorScreen inherits Rectangle {
                             d-lock := TouchArea { clicked => { root.toggle-lock(); } }
                         }
 
-                        // 8. Jump to Next QC Issue
+                        // 8. Open QC Issues List
                         Rectangle {
                             height: 46px;
                             border-radius: Tokens.radius-md;
                             background: d-qc.pressed ? Tokens.bg-active : transparent;
                             HorizontalLayout {
                                 padding-left: 10px; padding-right: 10px; spacing: 10px;
-                                if !root.is-persian: QcFlagIcon { width: 17px; height: 17px; y: (parent.height - self.height) / 2; icon-color: root.issue-count > 0 ? Tokens.qc-warn : Tokens.text-secondary; }
-                                if root.is-persian && root.issue-count > 0: Rectangle {
+                                if !root.is-persian: QcFlagIcon { width: 17px; height: 17px; y: (parent.height - self.height) / 2; icon-color: root.issue-count > 0 ? Tokens.qc-warn : Tokens.qc-ok; }
+                                if root.is-persian: Rectangle {
                                     height: 22px;
                                     y: 12px;
                                     border-radius: 11px;
                                     background: Tokens.bg-raised;
                                     HorizontalLayout {
                                         padding-left: 8px; padding-right: 8px;
-                                        Text { text: root.issue-count; font-size: 10px; font-weight: 600; color: Tokens.qc-warn; vertical-alignment: center; }
+                                        Text {
+                                            text: root.issue-count;
+                                            font-size: 10px;
+                                            font-weight: 600;
+                                            color: root.issue-count > 0 ? Tokens.qc-warn : Tokens.qc-ok;
+                                            vertical-alignment: center;
+                                        }
                                     }
                                 }
                                 Text {
-                                    text: root.is-persian ? "پرش به خطای بعدی QC" : "Next QC Issue";
+                                    text: root.is-persian ? "فهرست خطاهای کنترل کیفیت (QC)" : "Quality Control Issues (QC)";
                                     font-family: root.ui-font-family;
                                     font-size: 13px;
                                     color: Tokens.text-primary;
@@ -2262,19 +2467,34 @@ export component EditorScreen inherits Rectangle {
                                     vertical-alignment: center;
                                     horizontal-alignment: root.is-persian ? right : left;
                                 }
-                                if !root.is-persian && root.issue-count > 0: Rectangle {
+                                if !root.is-persian: Rectangle {
                                     height: 22px;
                                     y: 12px;
                                     border-radius: 11px;
                                     background: Tokens.bg-raised;
                                     HorizontalLayout {
                                         padding-left: 8px; padding-right: 8px;
-                                        Text { text: root.issue-count; font-size: 10px; font-weight: 600; color: Tokens.qc-warn; vertical-alignment: center; }
+                                        Text {
+                                            text: root.issue-count;
+                                            font-size: 10px;
+                                            font-weight: 600;
+                                            color: root.issue-count > 0 ? Tokens.qc-warn : Tokens.qc-ok;
+                                            vertical-alignment: center;
+                                        }
                                     }
                                 }
-                                if root.is-persian: QcFlagIcon { width: 17px; height: 17px; y: (parent.height - self.height) / 2; icon-color: root.issue-count > 0 ? Tokens.qc-warn : Tokens.text-secondary; }
+                                if root.is-persian: QcFlagIcon { width: 17px; height: 17px; y: (parent.height - self.height) / 2; icon-color: root.issue-count > 0 ? Tokens.qc-warn : Tokens.qc-ok; }
                             }
-                            d-qc := TouchArea { clicked => { root.drawer-open = false; root.next-qc(); } }
+                            d-qc := TouchArea {
+                                clicked => {
+                                    root.drawer-open = false;
+                                    if (root.is-desktop) {
+                                        root.toggle-inspector();
+                                    } else {
+                                        root.qc-sheet-open = true;
+                                    }
+                                }
+                            }
                         }
 
                         Rectangle { height: 1px; background: Tokens.border-hairline; }
@@ -2309,6 +2529,241 @@ export component EditorScreen inherits Rectangle {
                                 if root.is-persian: SettingsIcon { width: 18px; height: 18px; y: (parent.height - self.height) / 2; icon-color: Tokens.text-secondary; }
                             }
                             d-set := TouchArea { clicked => { root.drawer-open = false; root.open-settings(); } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Mobile QC Issues Modal Sheet (separates real CPS/overlap/CPL QC issues from untranslated lines)
+    if root.qc-sheet-open: Rectangle {
+        width: 100%;
+        height: 100%;
+        background: #000000b4;
+        TouchArea { clicked => { root.qc-sheet-open = false; } }
+
+        Rectangle {
+            width: Math.min(parent.width - 20px, 500px);
+            height: Math.min(parent.height - 56px, 580px);
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            border-radius: Tokens.radius-xl;
+            background: Tokens.bg-card;
+            border-width: 1px;
+            border-color: Tokens.border-strong;
+            clip: true;
+
+            TouchArea {}
+
+            VerticalLayout {
+                // Header
+                Rectangle {
+                    height: 52px;
+                    background: Tokens.bg-deep;
+                    HorizontalLayout {
+                        padding-left: 14px;
+                        padding-right: 4px;
+                        spacing: 8px;
+
+                        QcFlagIcon {
+                            width: 16px; height: 16px;
+                            y: (parent.height - self.height) / 2;
+                            icon-color: root.issue-count > 0 ? Tokens.qc-warn : Tokens.qc-ok;
+                        }
+                        Text {
+                            text: root.is-persian ? "بررسی کنترل کیفیت (QC)" : "Quality Control (QC)";
+                            font-family: root.ui-font-family;
+                            font-size: 14px;
+                            font-weight: 600;
+                            color: Tokens.text-primary;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            horizontal-alignment: root.is-persian ? right : left;
+                        }
+                        Rectangle {
+                            width: 48px; height: 48px;
+                            CloseIcon {
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                icon-color: Tokens.text-secondary;
+                            }
+                            TouchArea { clicked => { root.qc-sheet-open = false; } }
+                        }
+                    }
+                }
+
+                Rectangle { height: 1px; background: Tokens.border-hairline; }
+
+                // Summary Strip (Real QC Count + Untranslated Count with 1-tap filter jump)
+                Rectangle {
+                    height: 44px;
+                    background: Tokens.bg-base;
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 8px;
+
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            height: 28px;
+                            y: 8px;
+                            border-radius: Tokens.radius-sm;
+                            background: Tokens.bg-raised;
+                            border-width: 1px;
+                            border-color: root.issue-count > 0 ? Tokens.qc-warn : Tokens.qc-ok;
+                            Text {
+                                text: (root.is-persian ? "خطاهای QC: " : "QC Issues: ") + root.issue-count;
+                                font-family: root.ui-font-family;
+                                font-size: 11px;
+                                font-weight: 600;
+                                color: root.issue-count > 0 ? Tokens.qc-warn : Tokens.qc-ok;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            height: 28px;
+                            y: 8px;
+                            border-radius: Tokens.radius-sm;
+                            background: Tokens.bg-raised;
+                            border-width: 1px;
+                            border-color: Tokens.border-hairline;
+                            Text {
+                                text: (root.is-persian ? "ترجمه‌نشده: " : "Untranslated: ") + root.untranslated-count;
+                                font-family: root.ui-font-family;
+                                font-size: 11px;
+                                color: Tokens.text-secondary;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            TouchArea {
+                                clicked => {
+                                    root.qc-sheet-open = false;
+                                    root.set-browse-filter(1);
+                                    root.select-mobile-tab(0);
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Rectangle { height: 1px; background: Tokens.border-hairline; }
+
+                // Empty Clean State
+                if root.qc-issues.length == 0: Rectangle {
+                    vertical-stretch: 1;
+                    background: Tokens.bg-card;
+                    VerticalLayout {
+                        alignment: center;
+                        padding: 24px;
+                        spacing: 8px;
+                        Text {
+                            text: root.is-persian
+                                ? "همه خطوط از نظر کنترل کیفیت سالم هستند ✓"
+                                : "All translated lines pass QC checks ✓";
+                            font-family: root.ui-font-family;
+                            font-size: 14px;
+                            font-weight: 600;
+                            color: Tokens.qc-ok;
+                            horizontal-alignment: center;
+                        }
+                        Text {
+                            text: root.is-persian
+                                ? "خطوط خالیِ «در انتظار ترجمه» جدا از خطاهای واقعی (CPS، هم‌پوشانی، طول سطر) شمارش می‌شوند."
+                                : "Empty untranslated lines are tracked separately from real CPS, overlap, and CPL issues.";
+                            font-family: root.ui-font-family;
+                            font-size: 11px;
+                            color: Tokens.text-muted;
+                            wrap: word-wrap;
+                            horizontal-alignment: center;
+                        }
+                    }
+                }
+
+                // Real QC Issues List
+                if root.qc-issues.length > 0: Flickable {
+                    vertical-stretch: 1;
+                    content-width: self.width;
+                    VerticalLayout {
+                        alignment: start;
+                        for iss in root.qc-issues: Rectangle {
+                            height: 56px;
+                            background: iss-ta.pressed ? Tokens.bg-active : Tokens.bg-card;
+                            HorizontalLayout {
+                                Rectangle {
+                                    width: 3px;
+                                    background: iss.severity >= 3 ? Tokens.qc-err :
+                                                iss.severity == 2 ? Tokens.qc-warn : Tokens.text-muted;
+                                }
+                                VerticalLayout {
+                                    padding-left: 12px;
+                                    padding-right: 12px;
+                                    alignment: center;
+                                    spacing: 3px;
+                                    horizontal-stretch: 1;
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        Text {
+                                            text: "#" + iss.cue-number;
+                                            font-size: 11px;
+                                            font-weight: 600;
+                                            color: iss.severity >= 3 ? Tokens.qc-err-text :
+                                                   iss.severity == 2 ? Tokens.qc-warn : Tokens.text-secondary;
+                                        }
+                                        Text {
+                                            text: iss.start-tc;
+                                            font-size: 10px;
+                                            color: Tokens.text-muted;
+                                            horizontal-stretch: 1;
+                                        }
+                                    }
+                                    Text {
+                                        text: iss.message;
+                                        font-size: 12px;
+                                        color: Tokens.text-primary;
+                                        overflow: elide;
+                                    }
+                                }
+                            }
+                            Rectangle { y: parent.height - 1px; height: 1px; background: Tokens.border-hairline; }
+                            iss-ta := TouchArea {
+                                clicked => {
+                                    root.qc-sheet-open = false;
+                                    root.jump-to-cue(iss.cue-id);
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if root.qc-issues.length > 0: Rectangle { height: 1px; background: Tokens.border-hairline; }
+                if root.qc-issues.length > 0: Rectangle {
+                    height: 58px;
+                    background: Tokens.bg-deep;
+                    HorizontalLayout {
+                        padding: 10px;
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            border-radius: Tokens.radius-md;
+                            background: Tokens.text-primary;
+                            Text {
+                                text: root.is-persian ? "پرش به خطای بعدی" : "Jump to Next Issue";
+                                font-family: root.ui-font-family;
+                                font-size: 13px;
+                                font-weight: 600;
+                                color: Tokens.text-on-primary;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            TouchArea {
+                                clicked => {
+                                    root.qc-sheet-open = false;
+                                    root.next-qc();
+                                }
+                            }
                         }
                     }
                 }

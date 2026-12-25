@@ -57,7 +57,7 @@ export component AppWindow inherits Window {
     in property <int> sub-font-en-idx: 0;
 
     // Auto-update state
-    in property <string> current-version: "0.2.3";
+    in property <string> current-version: "0.2.4";
     in property <bool> auto-check-updates: true;
     in property <bool> update-available: false;
     in property <string> update-tag: "";
@@ -143,6 +143,8 @@ export component AppWindow inherits Window {
     in property <[CueRowData]> cues;
     in property <[QcIssueItemData]> qc-issues;
     in property <int> issue-count: 0;
+    in property <int> untranslated-count: 0;
+    in property <int> browse-filter: 0; // 0=All, 1=Untranslated, 2=QC Issues
     in property <bool> can-undo: false;
     in property <bool> can-redo: false;
     in property <bool> lock-timing: false;
@@ -165,6 +167,8 @@ export component AppWindow inherits Window {
     in property <string> next-cue-label: "";
     in property <string> next-cue-text: "";
     in property <string> active-cps-label: "CPS 0.0/17 · 0/42";
+    in property <string> active-line-stats: "L1: 0/42";
+    in property <bool> active-line-over: false;
     in property <float> active-vu-percent: 0;
     in property <int> active-severity: 0;
     in property <image> waveform-image;
@@ -269,6 +273,7 @@ export component AppWindow inherits Window {
     callback toggle-inspector();
     callback cycle-preset();
     callback select-mobile-tab(int);
+    callback set-browse-filter(int);
     callback select-cue(int);
     callback edit-cue(int);
     callback text-edited(string);
@@ -344,6 +349,9 @@ export component AppWindow inherits Window {
                 cues: root.cues;
                 qc-issues: root.qc-issues;
                 issue-count: root.issue-count;
+                untranslated-count: root.untranslated-count;
+                browse-filter: root.browse-filter;
+                total-cue-count: root.total-cue-count;
                 can-undo: root.can-undo;
                 can-redo: root.can-redo;
                 lock-timing: root.lock-timing;
@@ -366,6 +374,8 @@ export component AppWindow inherits Window {
                 next-cue-label: root.next-cue-label;
                 next-cue-text: root.next-cue-text;
                 active-cps-label: root.active-cps-label;
+                active-line-stats: root.active-line-stats;
+                active-line-over: root.active-line-over;
                 active-vu-percent: root.active-vu-percent;
                 active-severity: root.active-severity;
                 waveform-image: root.waveform-image;
@@ -405,6 +415,7 @@ export component AppWindow inherits Window {
                 cycle-speed => { root.cycle-speed(); }
                 cycle-sub-dir => { root.cycle-sub-dir(); }
                 select-mobile-tab(t) => { root.select-mobile-tab(t); }
+                set-browse-filter(f) => { root.set-browse-filter(f); }
                 select-cue(id) => { root.select-cue(id); }
                 edit-cue(id) => { root.edit-cue(id); }
                 text-edited(s) => { root.text-edited(s); }

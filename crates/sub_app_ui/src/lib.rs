@@ -88,6 +88,7 @@ struct UiState {
     lock_timing: bool,
     inspector_open: bool,
     mobile_tab: i32,
+    browse_filter: i32,
     studio_preset: i32,
     shot_changes_ms: Vec<i64>,
     file_name: String,
@@ -155,6 +156,7 @@ impl UiState {
             lock_timing: false,
             inspector_open: false,
             mobile_tab: 0,
+            browse_filter: 0,
             studio_preset: 0,
             shot_changes_ms: Vec::new(),
             file_name: String::new(),
@@ -813,10 +815,44 @@ fn refresh_search_ui(ui: &AppWindow, state: &UiState) {
     }
 }
 
+fn compute_line_stats(plain: &str, max_cpl: usize, max_lines: usize, is_persian: bool) -> (String, bool) {
+    let trimmed = plain.trim();
+    if trimmed.is_empty() {
+        let lbl = if is_persian {
+            format!("سطر ۱: 0/{max_cpl}")
+        } else {
+            format!("L1: 0/{max_cpl}")
+        };
+        return (lbl, false);
+    }
+    let lines: Vec<&str> = plain.split('\n').collect();
+    let mut over = lines.len() > max_lines;
+    let mut parts = Vec::with_capacity(lines.len().min(3));
+    for (i, line) in lines.iter().take(3).enumerate() {
+        let count = line.chars().count();
+        if count > max_cpl {
+            over = true;
+        }
+        if is_persian {
+            parts.push(format!("سطر {}: {count}/{max_cpl}", i + 1));
+        } else {
+            parts.push(format!("L{}: {count}/{max_cpl}", i + 1));
+        }
+    }
+    if lines.len() > 3 {
+        parts.push(if is_persian {
+            format!("+{} سطر", lines.len() - 3)
+        } else {
+            format!("+{}L", lines.len() - 3)
+        });
+    }
+    (parts.join(" · "), over)
+}
+
 fn sync_to_window(ui: &AppWindow, state: &UiState) {
     let qc = state.ctrl.run_qc();
     let mut sev_map: BTreeMap<usize, QcSeverity> = BTreeMap::new();
-    for iss in &qc.issues {
+    for iss in qc.issues.iter().filter(|i| i.code != "qc.empty_cue") {
         sev_map
             .entry(iss.cue_number)
             .and_modify(|s| {
@@ -839,15 +875,21 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
         .cues
         .iter()
         .enumerate()
-        .map(|(idx, cue)| {
+        .filter_map(|(idx, cue)| {
             let num = idx + 1;
+            let is_untranslated = cue.text.trim().is_empty();
+            let sev = sev_map.get(&num).map(|&s| severity_to_int(s)).unwrap_or(0);
+            match state.browse_filter {
+                1 if !is_untranslated => return None,
+                2 if sev == 0 => return None,
+                _ => {}
+            }
             let prev = if idx > 0 { state.ctrl.subtitle.cues.get(idx - 1) } else { None };
             let tel = compute_cue_telemetry(cue, prev, &state.ctrl.qc_profile);
-            let sev = sev_map.get(&num).map(|&s| severity_to_int(s)).unwrap_or(0);
             let font_family = state.settings.resolve_cue_font(&cue.text);
             let is_rtl = state.settings.resolve_cue_rtl(&cue.text);
             let ref_txt = aligned_refs.get(idx).map(|s| s.as_str()).unwrap_or("");
-            CueRowData {
+            Some(CueRowData {
                 id: cue.id as i32,
                 number: num as i32,
                 start_tc: SharedString::from(fmt_tc(cue.start.as_millis_rounded())),
@@ -860,7 +902,7 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
                 severity: sev,
                 selected: cue.id == state.active_cue_id,
                 align: 2,
-            }
+            })
         })
         .collect();
 
@@ -887,6 +929,7 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
         .iter()
         .filter(|c| !c.text.trim().is_empty())
         .count();
+    let untranslated = total_cues.saturating_sub(non_empty);
     let pct = (non_empty * 100).checked_div(total_cues).unwrap_or(0) as i32;
     ui.set_active_project_progress(pct);
     ui.set_projects(ModelRc::new(VecModel::from(state.recent_projects.clone())));
@@ -894,22 +937,27 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
     ui.set_selected_ref_track(state.selected_ref_track);
     ui.set_shift_scope(state.shift_scope);
     ui.set_total_cue_count(total_cues as i32);
+    ui.set_untranslated_count(untranslated as i32);
+    ui.set_browse_filter(state.browse_filter);
     ui.set_cues(ModelRc::new(VecModel::from(rows)));
     let qc_items: Vec<QcIssueItemData> = qc
         .issues
         .iter()
+        .filter(|iss| iss.code != "qc.empty_cue")
         .filter_map(|iss| {
             let cue = state.ctrl.subtitle.cues.get(iss.cue_number.saturating_sub(1))?;
             Some(QcIssueItemData {
                 cue_id: cue.id as i32,
                 cue_number: iss.cue_number as i32,
+                start_tc: SharedString::from(fmt_tc(cue.start.as_millis_rounded())),
                 severity: severity_to_int(iss.severity),
                 message: SharedString::from(iss.message.as_str()),
             })
         })
         .collect();
+    let real_issue_count = qc_items.len() as i32;
     ui.set_qc_issues(ModelRc::new(VecModel::from(qc_items)));
-    ui.set_issue_count((qc.error_count + qc.warning_count) as i32);
+    ui.set_issue_count(real_issue_count);
     ui.set_can_undo(state.ctrl.history.can_undo());
     ui.set_can_redo(state.ctrl.history.can_redo());
     ui.set_lock_timing(state.lock_timing);
@@ -1064,10 +1112,18 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
             ui.set_next_cue_label(SharedString::from(""));
             ui.set_next_cue_text(SharedString::from(""));
         }
+        let (line_stats, line_over) = compute_line_stats(
+            &cue.plain_text(),
+            state.ctrl.qc_profile.max_cpl,
+            state.ctrl.qc_profile.max_lines,
+            state.settings.ui_persian,
+        );
         ui.set_active_cps_label(SharedString::from(format!(
             "CPS {:.1}/{:.0} · {}/{}",
             tel.cps, state.ctrl.qc_profile.max_cps, tel.max_cpl, state.ctrl.qc_profile.max_cpl
         )));
+        ui.set_active_line_stats(SharedString::from(line_stats));
+        ui.set_active_line_over(line_over);
         ui.set_active_vu_percent(tel.vu_percent);
         ui.set_active_severity(sev);
     } else {
@@ -1086,6 +1142,12 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
         ui.set_next_cue_label(SharedString::from(""));
         ui.set_next_cue_text(SharedString::from(""));
         ui.set_active_cps_label(SharedString::from("CPS 0.0/17 · 0/42"));
+        ui.set_active_line_stats(SharedString::from(if state.settings.ui_persian {
+            "سطر ۱: 0/42"
+        } else {
+            "L1: 0/42"
+        }));
+        ui.set_active_line_over(false);
         ui.set_active_vu_percent(0.0);
         ui.set_active_severity(0);
     }
@@ -1361,6 +1423,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             s.active_cue_id = id;
             s.playhead_ms = 0;
             s.center_ms = 0;
+            s.browse_filter = 0;
             s.ref_sub = None;
             s.ref_sub_path.clear();
             s.trans_sub_path.clear();
@@ -2876,6 +2939,9 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
     wire!(on_select_mobile_tab, |s: &mut UiState, tab: i32| {
         s.mobile_tab = tab;
     });
+    wire!(on_set_browse_filter, |s: &mut UiState, filter: i32| {
+        s.browse_filter = filter.clamp(0, 2);
+    });
     {
         let st = Rc::clone(&state);
         let uw = ui_weak.clone();
@@ -3063,13 +3129,24 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         let total_dur_ms = s.video_duration_ms.max(last_cue_ms).max(span_ms).max(60_000);
         s.center_ms = ((ratio.clamp(0.0, 1.0) as f64) * (total_dur_ms as f64)) as i64;
     });
-    wire!(on_jump_to_cue, |s: &mut UiState, id: i32| {
-        s.active_cue_id = id as u64;
-        if let Some(c) = s.ctrl.subtitle.cues.iter().find(|c| c.id == s.active_cue_id) {
-            s.playhead_ms = c.start.as_millis_rounded();
-            s.center_ms = s.playhead_ms;
-        }
-    });
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_jump_to_cue(move |id| {
+            let mut s = st.borrow_mut();
+            s.active_cue_id = id as u64;
+            if let Some(c) = s.ctrl.subtitle.cues.iter().find(|c| c.id == s.active_cue_id) {
+                s.playhead_ms = c.start.as_millis_rounded();
+                s.center_ms = s.playhead_ms;
+            }
+            if let Some(ref vp) = s.video_path {
+                spawn_video_frame_fetch(uw.clone(), vp.clone(), s.playhead_ms, s.video_w, s.video_h);
+            }
+            if let Some(u) = uw.upgrade() {
+                sync_to_window(&u, &s);
+            }
+        });
+    }
 
     macro_rules! wire0 {
         ($cb:ident, $body:expr) => {{
@@ -3268,7 +3345,17 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
     });
     wire0!(on_next_qc, |s: &mut UiState| {
         let qc = s.ctrl.run_qc();
-        if qc.issues.is_empty() {
+        let real_issues: Vec<_> = qc
+            .issues
+            .iter()
+            .filter(|iss| iss.code != "qc.empty_cue")
+            .collect();
+        let pool: Vec<_> = if !real_issues.is_empty() {
+            real_issues
+        } else {
+            qc.issues.iter().collect()
+        };
+        if pool.is_empty() {
             return;
         }
         let cur_idx = s
@@ -3279,11 +3366,10 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             .position(|c| c.id == s.active_cue_id)
             .map(|i| i + 1)
             .unwrap_or(0);
-        let picked = qc
-            .issues
+        let picked = pool
             .iter()
             .find(|iss| iss.cue_number > cur_idx)
-            .unwrap_or(&qc.issues[0]);
+            .unwrap_or(&pool[0]);
         if let Some(cue) = s.ctrl.subtitle.cues.get(picked.cue_number.saturating_sub(1)) {
             s.active_cue_id = cue.id;
             s.playhead_ms = cue.start.as_millis_rounded();
