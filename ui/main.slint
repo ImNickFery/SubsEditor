@@ -59,7 +59,7 @@ export component AppWindow inherits Window {
     in property <int> sub-font-en-idx: 0;
 
     // Auto-update state
-    in property <string> current-version: "V0.1.0-t1";
+    in property <string> current-version: "V0.1.0-t2";
     in property <bool> auto-check-updates: true;
     in property <bool> update-available: false;
     in property <string> update-tag: "";
@@ -212,7 +212,7 @@ export component AppWindow inherits Window {
     in property <bool> is-playing: false;
     in property <string> playback-speed-label: "1.0x";
     in property <string> playhead-tc: "00:00.000";
-    in property <float> playhead-ratio: 0.45;
+    in property <float> playhead-ratio: 0.5;
     in property <float> waveform-scroll-ratio: 0.0;
     in property <float> waveform-thumb-ratio: 0.12;
     in property <string> zoom-label: "1.0x";
@@ -349,7 +349,7 @@ export component AppWindow inherits Window {
     callback toggle-snap-vad();
     callback scrub-ratio(float);
     callback scroll-timeline(float);
-    callback waveform-down(float);
+    callback waveform-down(float, float);
     callback waveform-move(float);
     callback waveform-up();
     callback waveform-resized(int, int);
@@ -523,7 +523,7 @@ export component AppWindow inherits Window {
                 toggle-snap-vad => { root.toggle-snap-vad(); }
                 scrub-ratio(r) => { root.scrub-ratio(r); }
                 scroll-timeline(r) => { root.scroll-timeline(r); }
-                waveform-down(r) => { root.waveform-down(r); }
+                waveform-down(rx, ry) => { root.waveform-down(rx, ry); }
                 waveform-move(r) => { root.waveform-move(r); }
                 waveform-up => { root.waveform-up(); }
                 waveform-resized(w, h) => { root.waveform-resized(w, h); }

@@ -7,7 +7,7 @@ export component WaveformTimeline inherits Rectangle {
     in property <[RulerTickData]> ruler-ticks;
     in property <[WaveformBlockLabel]> block-labels;
     in property <string> playhead-tc: "00:00.000";
-    in property <float> playhead-ratio: 0.45; // 0..1 across visible window
+    in property <float> playhead-ratio: 0.5; // Fixed dead-center playhead (waveform glides underneath)
     in property <string> zoom-label: "1.0x";
     in property <bool> snap-cut: true;
     in property <bool> snap-vad: true;
@@ -22,7 +22,7 @@ export component WaveformTimeline inherits Rectangle {
     callback toggle-snap-vad();
     callback scrub-ratio(float);
     callback scroll-timeline(float);
-    callback waveform-down(float);
+    callback waveform-down(float, float);
     callback waveform-move(float);
     callback waveform-up();
     callback waveform-resized(int, int);
@@ -221,19 +221,19 @@ export component WaveformTimeline inherits Rectangle {
                 }
             }
 
-            // Crisp coral-red Subtitle Edit playhead needle (hidden when scrolled off-screen; zero drag lag)
-            if root.playhead-ratio >= 0.0 && root.playhead-ratio <= 1.0: Rectangle {
-                x: parent.width * root.playhead-ratio;
+            // Fixed dead-center coral-red playhead needle (waveform glides smoothly underneath)
+            Rectangle {
+                x: parent.width * 0.5 - 1px;
                 y: 0;
                 width: 2px;
                 height: parent.height;
                 background: #f43f5e;
             }
 
-            // Playhead cap pill on the native ruler bar (snug pill sized to exact text width for 00:45.621 / 1:02:14.350)
-            if root.playhead-ratio >= 0.0 && root.playhead-ratio <= 1.0: Rectangle {
+            // Fixed dead-center playhead timecode pill on the native ruler bar (00:45.621 / 1:02:14.350)
+            Rectangle {
                 width: Math.max(64px, playhead-pill-txt.preferred-width + 12px);
-                x: Math.clamp(parent.width * root.playhead-ratio - self.width / 2, 4px, Math.max(4px, parent.width - self.width - 4px));
+                x: Math.clamp(parent.width * 0.5 - self.width / 2, 4px, Math.max(4px, parent.width - self.width - 4px));
                 y: 2px;
                 height: 16px;
                 border-radius: 3px;
@@ -253,7 +253,10 @@ export component WaveformTimeline inherits Rectangle {
             TouchArea {
                 pointer-event(ev) => {
                     if (ev.kind == PointerEventKind.down) {
-                        root.waveform-down(Math.clamp(self.mouse-x / Math.max(1px, parent.width), 0.0, 1.0));
+                        root.waveform-down(
+                            Math.clamp(self.mouse-x / Math.max(1px, parent.width), 0.0, 1.0),
+                            (self.mouse-y - 20px) / Math.max(1px, parent.height - 20px)
+                        );
                     } else if (ev.kind == PointerEventKind.up || ev.kind == PointerEventKind.cancel) {
                         root.waveform-up();
                     }

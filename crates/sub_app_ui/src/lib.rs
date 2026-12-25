@@ -62,7 +62,8 @@ pub use ui_generated::*;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum WaveformDragMode {
     None,
-    Scrub,
+    Pan,
+    MoveCue,
     ResizeStart,
     ResizeEnd,
 }
@@ -88,7 +89,6 @@ struct UiState {
     settings: AppSettings,
     active_cue_id: u64,
     playhead_ms: i64,
-    center_ms: i64,
     zoom: f32,
     snap_cut: bool,
     snap_vad: bool,
@@ -138,6 +138,14 @@ struct UiState {
     playback_speed: f32,
     waveform_drag: WaveformDragMode,
     waveform_drag_dirty: bool,
+    drag_start_ratio: f32,
+    drag_origin_playhead_ms: i64,
+    drag_origin_cue_start_ms: i64,
+    drag_origin_cue_end_ms: i64,
+    drag_was_playing: bool,
+    waveform_pan_moved: bool,
+    pending_tap_cue_id: Option<u64>,
+    last_pan_fetch: std::time::Instant,
     wf_canvas_w: u32,
     wf_canvas_h: u32,
     wf_pixel_scale: f32,
@@ -172,7 +180,6 @@ impl UiState {
             settings,
             active_cue_id: 0,
             playhead_ms: 0,
-            center_ms: 0,
             zoom: 1.0,
             snap_cut: true,
             snap_vad: true,
@@ -220,6 +227,14 @@ impl UiState {
             playback_speed: 1.0,
             waveform_drag: WaveformDragMode::None,
             waveform_drag_dirty: false,
+            drag_start_ratio: 0.0,
+            drag_origin_playhead_ms: 0,
+            drag_origin_cue_start_ms: 0,
+            drag_origin_cue_end_ms: 0,
+            drag_was_playing: false,
+            waveform_pan_moved: false,
+            pending_tap_cue_id: None,
+            last_pan_fetch: std::time::Instant::now(),
             wf_canvas_w: 800,
             wf_canvas_h: 160,
             wf_pixel_scale: 2.0,
@@ -589,11 +604,108 @@ fn fmt_ruler_label(ms: i64) -> String {
     }
 }
 
-/// Computes native vector time-ruler tick positions (`0..1` ratios) aligned with the waveform grid.
-fn compute_ruler_ticks(state: &UiState) -> Vec<RulerTickData> {
+/// Single source of truth for the centered waveform viewport (`playhead_ms` is ALWAYS dead-center 0.5).
+fn waveform_window(state: &UiState) -> (i64, i64, i64) {
     let span_ms = (14_000.0 / state.zoom.clamp(0.5, 8.0)) as i64;
-    let start_ms = state.center_ms - (span_ms as f64 * 0.45) as i64;
+    let start_ms = state.playhead_ms - span_ms / 2;
     let end_ms = start_ms + span_ms;
+    (span_ms, start_ms, end_ms)
+}
+
+fn total_timeline_duration_ms(state: &UiState, span_ms: i64) -> i64 {
+    let last_cue_ms = state
+        .ctrl
+        .subtitle
+        .cues
+        .last()
+        .map(|c| c.end.as_millis_rounded())
+        .unwrap_or(0);
+    state
+        .video_duration_ms
+        .max(last_cue_ms)
+        .max(span_ms)
+        .max(60_000)
+}
+
+fn max_pan_playhead_ms(state: &UiState) -> i64 {
+    let last_cue_ms = state
+        .ctrl
+        .subtitle
+        .cues
+        .last()
+        .map(|c| c.end.as_millis_rounded())
+        .unwrap_or(0);
+    if state.video_duration_ms > 0 {
+        state.video_duration_ms.max(last_cue_ms + 5_000)
+    } else {
+        (last_cue_ms + 30_000).max(60_000)
+    }
+}
+
+struct VisibleCueSlot {
+    id: u64,
+    num: usize,
+    start_ms: i64,
+    end_ms: i64,
+    lane: u8,
+    in_overlap: bool,
+}
+
+/// Computes visible cues in `[start_ms, end_ms]` with exact per-cue overlap detection:
+/// non-overlapping cues span full waveform height (`in_overlap == false`), while ONLY
+/// cues that actually overlap another visible cue split locally into lane 0 (top) / lane 1 (bottom).
+fn layout_visible_cues(state: &UiState, start_ms: i64, end_ms: i64) -> Vec<VisibleCueSlot> {
+    let mut visible: Vec<VisibleCueSlot> = Vec::with_capacity(24);
+    let mut lane0_end = i64::MIN;
+    for (idx, c) in state.ctrl.subtitle.cues.iter().enumerate() {
+        let cs = c.start.as_millis_rounded();
+        let ce = c.end.as_millis_rounded();
+        if ce < start_ms || cs > end_ms {
+            continue;
+        }
+        let lane = if cs < lane0_end {
+            1u8
+        } else {
+            lane0_end = lane0_end.max(ce);
+            0u8
+        };
+        visible.push(VisibleCueSlot {
+            id: c.id,
+            num: idx + 1,
+            start_ms: cs,
+            end_ms: ce,
+            lane,
+            in_overlap: false,
+        });
+    }
+    let vis_len = visible.len();
+    for i in 0..vis_len {
+        for j in (i + 1)..vis_len {
+            if visible[i].start_ms < visible[j].end_ms && visible[j].start_ms < visible[i].end_ms {
+                visible[i].in_overlap = true;
+                visible[j].in_overlap = true;
+            }
+        }
+    }
+    visible
+}
+
+fn cue_slot_matches_y(slot: &VisibleCueSlot, ry: f32) -> bool {
+    if !(0.0..=1.0).contains(&ry) {
+        return false;
+    }
+    if !slot.in_overlap {
+        true
+    } else if slot.lane == 0 {
+        ry < 0.5
+    } else {
+        ry >= 0.5
+    }
+}
+
+/// Computes native vector time-ruler tick positions (`0..1` ratios) aligned with the centered waveform grid.
+fn compute_ruler_ticks(state: &UiState) -> Vec<RulerTickData> {
+    let (span_ms, start_ms, end_ms) = waveform_window(state);
     let major = if span_ms > 18_000 {
         5_000
     } else if span_ms > 7_000 {
@@ -602,7 +714,7 @@ fn compute_ruler_ticks(state: &UiState) -> Vec<RulerTickData> {
         1_000
     };
     let minor = major / 4;
-    let mut tick = (start_ms / minor) * minor;
+    let mut tick = (start_ms.max(0) / minor) * minor;
     let mut out = Vec::new();
     let mut last_label_ratio = -1.0f32;
     while tick <= end_ms {
@@ -669,9 +781,7 @@ fn render_waveform_image(
         *p = Rgba8Pixel { r: 11, g: 14, b: 18, a: 255 };
     }
 
-    let span_ms = (14_000.0 / state.zoom.clamp(0.5, 8.0)) as i64;
-    let start_ms = state.center_ms - (span_ms as f64 * 0.45) as i64;
-    let end_ms = start_ms + span_ms;
+    let (span_ms, start_ms, end_ms) = waveform_window(state);
     let ms_to_x =
         |ms: i64| -> i32 { (((ms - start_ms) as f64 / span_ms as f64) * width as f64) as i32 };
 
@@ -694,7 +804,7 @@ fn render_waveform_image(
         1_000
     };
     let minor = major / 4;
-    let mut tick = (start_ms / minor) * minor;
+    let mut tick = (start_ms.max(0) / minor) * minor;
     while tick <= end_ms {
         let tx = ms_to_x(tick);
         let is_major = tick % major == 0;
@@ -709,9 +819,18 @@ fn render_waveform_image(
     }
 
     // 2. Subtitle Edit-style full-height HiDPI auto-gained emerald Peak + RMS waveform
-    // Subtle horizontal zero-crossing baseline
-    for x in 0..width as i32 {
+    // Subtle horizontal zero-crossing baseline (starts cleanly at t = 00:00)
+    let zero_x = ms_to_x(0).max(0);
+    for x in zero_x..width as i32 {
         set_px(pixels, x, mid_y, 26, 46, 38);
+    }
+    if (start_ms..=end_ms).contains(&0) {
+        let ox = ms_to_x(0);
+        for y in 0..wave_bot {
+            for dx in 0..d1 {
+                set_px(pixels, ox + dx, y, 42, 50, 62);
+            }
+        }
     }
 
     if let Some(ref wf) = state.real_waveform {
@@ -804,48 +923,7 @@ fn render_waveform_image(
     // 3. Viewport-culled translucent Subtitle Edit cue blocks (O(visible cues), zero duplicate QC!)
     // Normal non-overlapping cues always span the FULL waveform height; ONLY cues that actually
     // overlap another visible cue split locally into top (lane 0) and bottom (lane 1) halves.
-    struct VisCue {
-        id: u64,
-        num: usize,
-        start_ms: i64,
-        end_ms: i64,
-        lane: u8,
-        in_overlap: bool,
-        sev: Option<QcSeverity>,
-    }
-    let mut visible: Vec<VisCue> = Vec::with_capacity(24);
-    let mut lane0_end = i64::MIN;
-    for (idx, c) in state.ctrl.subtitle.cues.iter().enumerate() {
-        let cs = c.start.as_millis_rounded();
-        let ce = c.end.as_millis_rounded();
-        if ce < start_ms || cs > end_ms {
-            continue;
-        }
-        let lane = if cs < lane0_end {
-            1u8
-        } else {
-            lane0_end = lane0_end.max(ce);
-            0u8
-        };
-        visible.push(VisCue {
-            id: c.id,
-            num: idx + 1,
-            start_ms: cs,
-            end_ms: ce,
-            lane,
-            in_overlap: false,
-            sev: sev_map.get(&(idx + 1)).copied(),
-        });
-    }
-    let vis_len = visible.len();
-    for i in 0..vis_len {
-        for j in (i + 1)..vis_len {
-            if visible[i].start_ms < visible[j].end_ms && visible[j].start_ms < visible[i].end_ms {
-                visible[i].in_overlap = true;
-                visible[j].in_overlap = true;
-            }
-        }
-    }
+    let mut visible = layout_visible_cues(state, start_ms, end_ms);
     // Paint selected cue last so its amber borders stay cleanly above neighbors
     visible.sort_by_key(|b| b.id == state.active_cue_id);
 
@@ -853,6 +931,7 @@ fn render_waveform_image(
     let mut overlap_spans: Vec<(i32, i32)> = Vec::new();
 
     for blk in visible {
+        let sev = sev_map.get(&blk.num).copied();
         let x1 = ms_to_x(blk.start_ms).max(0);
         let x2 = ms_to_x(blk.end_ms).min(width as i32 - 1);
         if x2 <= x1 + 1 {
@@ -887,9 +966,9 @@ fn render_waveform_image(
         let is_odd = (blk.num & 1) == 1;
         let (fr, fg, fb, fa) = if is_sel {
             (251, 191, 36, 56) // Warm luminous amber overlay for active cue
-        } else if blk.sev == Some(QcSeverity::Error) {
+        } else if sev == Some(QcSeverity::Error) {
             (229, 72, 77, 48)
-        } else if blk.sev == Some(QcSeverity::Warning) {
+        } else if sev == Some(QcSeverity::Warning) {
             (217, 164, 65, 42)
         } else if is_odd {
             (108, 102, 238, 42) // Subtle deep indigo-slate for odd cues
@@ -900,9 +979,9 @@ fn render_waveform_image(
         // Distinct Start (brighter) vs End (slightly softer) vertical boundary colors
         let (sr, sg, sb, er, eg, eb) = if is_sel {
             (251, 191, 36, 251, 191, 36)
-        } else if blk.sev == Some(QcSeverity::Error) {
+        } else if sev == Some(QcSeverity::Error) {
             (244, 104, 108, 210, 68, 72)
-        } else if blk.sev == Some(QcSeverity::Warning) {
+        } else if sev == Some(QcSeverity::Warning) {
             (238, 184, 78, 196, 146, 56)
         } else if is_odd {
             (165, 160, 255, 118, 114, 216)
@@ -971,6 +1050,22 @@ fn render_waveform_image(
                 for x in r_start..=gx2 {
                     blend_px(pixels, x, y1 + dy, er, eg, eb, a_r);
                     blend_px(pixels, x, y2 - dy, er, eg, eb, a_r);
+                }
+            }
+        }
+
+        // Subtle centered 3-bar Move Grip at bottom-center of active cue (drag body to slide whole cue)
+        if is_sel && !state.lock_timing && gx2 - gx1 >= 24 * d1 && y2 - y1 >= 18 * d1 {
+            let cx = (gx1 + gx2) / 2;
+            let bar_h = (5.0 * scale).round().max(4.0) as i32;
+            let bar_y2 = y2 - 2 * d1;
+            let bar_y1 = (bar_y2 - bar_h).max(y1 + 2 * d1);
+            let step = (3.0 * scale).round().max(3.0) as i32;
+            for offset in [-step, 0, step] {
+                for dx in 0..d1 {
+                    for y in bar_y1..=bar_y2 {
+                        blend_px(pixels, cx + offset + dx, y, 254, 240, 138, 175);
+                    }
                 }
             }
         }
@@ -1077,7 +1172,7 @@ fn stop_playback_session(s: &mut UiState, pb: &PlaybackEngine) {
     frame_fetcher().set_playing(false);
 }
 
-/// Magnetic snapping for waveform cue edge drags (VAD speech boundaries, shot cuts, neighbor gap).
+/// Magnetic snapping for waveform cue edge drags (center playhead, VAD speech boundaries, shot cuts, neighbor gap).
 fn snap_drag_edge_ms(
     state: &UiState,
     raw_ms: i64,
@@ -1088,6 +1183,13 @@ fn snap_drag_edge_ms(
     let tol = ((span_ms as f64) * 0.022).clamp(55.0, 220.0) as i64;
     let mut best = raw_ms;
     let mut best_dist = tol + 1;
+
+    // 1. Fixed center red playhead needle
+    let d_ph = (raw_ms - state.playhead_ms).abs();
+    if d_ph < best_dist {
+        best_dist = d_ph;
+        best = state.playhead_ms;
+    }
 
     if state.snap_vad {
         for seg in &state.real_vad {
@@ -1129,6 +1231,62 @@ fn snap_drag_edge_ms(
     }
 
     best.max(0)
+}
+
+/// Magnetic snapping when dragging an entire cue block forward/backward (preserves exact cue duration).
+fn snap_move_cue_ms(
+    state: &UiState,
+    raw_start_ms: i64,
+    dur_ms: i64,
+    span_ms: i64,
+    active_idx: usize,
+) -> i64 {
+    let tol = ((span_ms as f64) * 0.022).clamp(55.0, 220.0) as i64;
+    let raw_end_ms = raw_start_ms + dur_ms;
+    let mut best_start = raw_start_ms;
+    let mut best_dist = tol + 1;
+
+    let mut consider = |candidate_start: i64, dist: i64| {
+        if candidate_start >= 0 && dist < best_dist {
+            best_dist = dist;
+            best_start = candidate_start;
+        }
+    };
+
+    // 1. Fixed center red playhead needle (snap either Start or End to center line)
+    consider(state.playhead_ms, (raw_start_ms - state.playhead_ms).abs());
+    consider(state.playhead_ms - dur_ms, (raw_end_ms - state.playhead_ms).abs());
+
+    // 2. Speech VAD segment boundaries
+    if state.snap_vad {
+        for seg in &state.real_vad {
+            let ss = seg.start.as_millis_rounded();
+            let se = seg.end.as_millis_rounded();
+            consider(ss, (raw_start_ms - ss).abs());
+            consider(se - dur_ms, (raw_end_ms - se).abs());
+        }
+    }
+
+    // 3. Shot-change cuts
+    if state.snap_cut {
+        for &sc in &state.shot_changes_ms {
+            consider(sc, (raw_start_ms - sc).abs());
+            consider(sc - dur_ms, (raw_end_ms - sc).abs());
+        }
+    }
+
+    // 4. Neighbor cue boundaries + min_gap
+    let min_gap = state.ctrl.qc_profile.min_gap_ms.max(0);
+    if active_idx > 0 {
+        let prev_end = state.ctrl.subtitle.cues[active_idx - 1].end.as_millis_rounded() + min_gap;
+        consider(prev_end, (raw_start_ms - prev_end).abs());
+    }
+    if active_idx + 1 < state.ctrl.subtitle.cues.len() {
+        let next_start = (state.ctrl.subtitle.cues[active_idx + 1].start.as_millis_rounded() - min_gap).max(0);
+        consider(next_start - dur_ms, (raw_end_ms - next_start).abs());
+    }
+
+    best_start.max(0)
 }
 
 fn subcore_color_to_slint(c: subcore::model::Color) -> slint::Color {
@@ -1347,23 +1505,9 @@ fn sync_video_overlay(ui: &AppWindow, state: &UiState) {
 
 /// Ultra-fast 60 FPS waveform/timeline refresh (zero full QC, zero 937-row cue list rebuild).
 fn sync_waveform_fast(ui: &AppWindow, state: &UiState) {
-    let span_ms = (14_000.0 / state.zoom.clamp(0.5, 8.0)) as i64;
-    let start_ms = state.center_ms - (span_ms as f64 * 0.45) as i64;
-    // Unclamped ratio lets WaveformTimeline hide off-screen playhead needle & cap cleanly
-    let ratio = (state.playhead_ms - start_ms) as f32 / span_ms as f32;
-    let last_cue_ms = state
-        .ctrl
-        .subtitle
-        .cues
-        .last()
-        .map(|c| c.end.as_millis_rounded())
-        .unwrap_or(0);
-    let total_dur_ms = state
-        .video_duration_ms
-        .max(last_cue_ms)
-        .max(span_ms)
-        .max(60_000);
-    let scroll_ratio = (state.center_ms as f32 / total_dur_ms as f32).clamp(0.0, 1.0);
+    let (span_ms, _start_ms, _end_ms) = waveform_window(state);
+    let total_dur_ms = total_timeline_duration_ms(state, span_ms);
+    let scroll_ratio = (state.playhead_ms as f32 / total_dur_ms as f32).clamp(0.0, 1.0);
     let thumb_ratio = (span_ms as f32 / total_dur_ms as f32).clamp(0.05, 1.0);
 
     if let Some(cue) = state.ctrl.subtitle.cues.iter().find(|c| c.id == state.active_cue_id) {
@@ -1377,7 +1521,7 @@ fn sync_waveform_fast(ui: &AppWindow, state: &UiState) {
     }
 
     ui.set_zoom_label(SharedString::from(format!("{:.1}x", state.zoom)));
-    ui.set_playhead_ratio(ratio);
+    ui.set_playhead_ratio(0.5);
     ui.set_waveform_scroll_ratio(scroll_ratio);
     ui.set_waveform_thumb_ratio(thumb_ratio);
     ui.set_playhead_tc(SharedString::from(fmt_tc_short(state.playhead_ms)));
@@ -1956,22 +2100,13 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
         ui.set_active_severity(0);
     }
 
-    let span_ms = (14_000.0 / state.zoom.clamp(0.5, 8.0)) as i64;
-    let start_ms = state.center_ms - (span_ms as f64 * 0.45) as i64;
-    let ratio = (state.playhead_ms - start_ms) as f32 / span_ms as f32;
-    let last_cue_ms = state
-        .ctrl
-        .subtitle
-        .cues
-        .last()
-        .map(|c| c.end.as_millis_rounded())
-        .unwrap_or(0);
-    let total_dur_ms = state.video_duration_ms.max(last_cue_ms).max(span_ms).max(60_000);
-    let scroll_ratio = (state.center_ms as f32 / total_dur_ms as f32).clamp(0.0, 1.0);
+    let (span_ms, _start_ms, _end_ms) = waveform_window(state);
+    let total_dur_ms = total_timeline_duration_ms(state, span_ms);
+    let scroll_ratio = (state.playhead_ms as f32 / total_dur_ms as f32).clamp(0.0, 1.0);
     let thumb_ratio = (span_ms as f32 / total_dur_ms as f32).clamp(0.05, 1.0);
     ui.set_is_playing(state.is_playing);
     ui.set_playback_speed_label(SharedString::from(format!("{:.2}x", state.playback_speed).replace(".00x", ".0x")));
-    ui.set_playhead_ratio(ratio);
+    ui.set_playhead_ratio(0.5);
     ui.set_waveform_scroll_ratio(scroll_ratio);
     ui.set_waveform_thumb_ratio(thumb_ratio);
     ui.set_playhead_tc(SharedString::from(fmt_tc_short(state.playhead_ms)));
@@ -2234,16 +2369,6 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                     u.set_has_video_frame(true);
                 }
 
-                // Auto-page waveform smoothly when playhead approaches right edge
-                let span_ms = (14_000.0 / s.zoom.clamp(0.5, 8.0)) as i64;
-                let start_ms = s.center_ms - (span_ms as f64 * 0.45) as i64;
-                let ratio = (s.playhead_ms - start_ms) as f32 / span_ms as f32;
-                let mut paged_waveform = false;
-                if !(0.0..=0.84).contains(&ratio) {
-                    s.center_ms = s.playhead_ms + (span_ms as f64 * 0.25) as i64;
-                    paged_waveform = true;
-                }
-
                 // Track active cue ID in Browse/Timing (without wiping editor active-text!)
                 if s.mobile_tab != 1
                     && let Some(hit) = s.ctrl.subtitle.cues.iter().find(|c| {
@@ -2254,17 +2379,14 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                     && hit.id != s.active_cue_id
                 {
                     s.active_cue_id = hit.id;
-                    paged_waveform = true;
+                    u.set_active_cue_id(hit.id as i32);
                 }
 
                 if stopped_at_end {
                     sync_to_window(&u, &s);
-                } else if paged_waveform {
-                    sync_waveform_fast(&u, &s);
                 } else {
-                    u.set_playhead_ratio(ratio);
-                    u.set_playhead_tc(SharedString::from(fmt_tc_short(s.playhead_ms)));
-                    sync_video_overlay(&u, &s);
+                    // Continuously glide waveform underneath the fixed dead-center playhead needle
+                    sync_waveform_fast(&u, &s);
                 }
             },
         );
@@ -2456,7 +2578,6 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 .get(target_idx)
                 .map(|c| c.start.as_millis_rounded())
                 .unwrap_or(0);
-            s.center_ms = s.playhead_ms;
             s.browse_filter = 0;
             s.active_project_id = rec.id.clone();
             s.file_name = rec.name.clone();
@@ -2573,7 +2694,6 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 .push_cue(Timestamp::from_millis(0), Timestamp::from_millis(3000), "");
             s.active_cue_id = id;
             s.playhead_ms = 0;
-            s.center_ms = 0;
             s.browse_filter = 0;
             s.ref_sub = None;
             s.ref_sub_path.clear();
@@ -2656,7 +2776,6 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         ui.on_rewind_2s(move || {
             let mut s = st.borrow_mut();
             s.playhead_ms = (s.playhead_ms - 2000).max(0);
-            s.center_ms = s.playhead_ms;
             if s.is_playing {
                 if let Some(vp) = s.video_path.clone() {
                     let ph = s.playhead_ms;
@@ -2685,7 +2804,6 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             let start_ms = c.start.as_millis_rounded().max(0);
             let end_ms = c.end.as_millis_rounded().max(start_ms + 300);
             s.playhead_ms = start_ms;
-            s.center_ms = start_ms;
             start_playback_session(&mut s, &pb, vp, start_ms, Some(end_ms));
             if let Some(u) = uw.upgrade() {
                 u.set_is_playing(true);
@@ -2896,7 +3014,6 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             s.active_cue_id = cue_id as u64;
             if let Some(c) = s.ctrl.subtitle.cues.iter().find(|c| c.id == s.active_cue_id) {
                 s.playhead_ms = c.start.as_millis_rounded();
-                s.center_ms = s.playhead_ms;
             }
             if let Some(ref vp) = s.video_path {
                 spawn_video_frame_fetch(uw.clone(), vp.clone(), s.playhead_ms, s.video_w, s.video_h);
@@ -2931,7 +3048,6 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             }
             if let Some(c) = s.ctrl.subtitle.cues.iter().find(|c| c.id == s.active_cue_id) {
                 s.playhead_ms = c.start.as_millis_rounded();
-                s.center_ms = s.playhead_ms;
             }
             if let Some(ref vp) = s.video_path {
                 spawn_video_frame_fetch(uw.clone(), vp.clone(), s.playhead_ms, s.video_w, s.video_h);
@@ -2981,7 +3097,6 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             }
             if let Some(c) = s.ctrl.subtitle.cues.iter().find(|c| c.id == s.active_cue_id) {
                 s.playhead_ms = c.start.as_millis_rounded();
-                s.center_ms = s.playhead_ms;
             }
             if let Some(ref vp) = s.video_path {
                 spawn_video_frame_fetch(uw.clone(), vp.clone(), s.playhead_ms, s.video_w, s.video_h);
@@ -3033,7 +3148,6 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             };
             if let Some(c) = s.ctrl.subtitle.cues.iter().find(|c| c.id == s.active_cue_id) {
                 s.playhead_ms = c.start.as_millis_rounded();
-                s.center_ms = s.playhead_ms;
             }
             if let Some(u) = uw.upgrade() {
                 u.set_sync_status(SharedString::from(msg));
@@ -3182,7 +3296,6 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 s.mark_dirty();
                 if let Some(c) = s.ctrl.subtitle.cues.iter().find(|c| c.id == id) {
                     s.playhead_ms = c.start.as_millis_rounded();
-                    s.center_ms = s.playhead_ms;
                 }
                 if let Some(ref vp) = s.video_path {
                     spawn_video_frame_fetch(uw.clone(), vp.clone(), s.playhead_ms, s.video_w, s.video_h);
@@ -3873,7 +3986,6 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                                     .first()
                                     .map(|c| c.start.as_millis_rounded())
                                     .unwrap_or(0);
-                                s.center_ms = s.playhead_ms;
                                 let stem = path.file_stem().and_then(|f| f.to_str()).unwrap_or("translated");
                                 let name = format!("{stem}.fa.srt");
                                 s.file_name = name.clone();
@@ -3941,7 +4053,6 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                                 .first()
                                 .map(|c| c.start.as_millis_rounded())
                                 .unwrap_or(0);
-                            s.center_ms = s.playhead_ms;
                             s.file_name = name.clone();
                             s.file_meta = format!(
                                 "{} · {} · {n} cues",
@@ -4036,7 +4147,6 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                         .first()
                         .map(|c| c.start.as_millis_rounded())
                         .unwrap_or(0);
-                    s.center_ms = s.playhead_ms;
                     s.file_name = name.clone();
                     s.file_meta = format!("SRT · UTF-8 · {n} cues");
                     s.disk_sub_path = None;
@@ -4112,7 +4222,6 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                             .first()
                             .map(|c| c.start.as_millis_rounded())
                             .unwrap_or(0);
-                        s.center_ms = s.playhead_ms;
                         let stem = vpath.file_stem().and_then(|f| f.to_str()).unwrap_or("video");
                         let name = format!("{stem}.fa.srt");
                         s.file_name = name.clone();
@@ -4418,7 +4527,6 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             s.active_cue_id = id as u64;
             if let Some(c) = s.ctrl.subtitle.cues.iter().find(|c| c.id == s.active_cue_id) {
                 s.playhead_ms = c.start.as_millis_rounded();
-                s.center_ms = s.playhead_ms;
             }
             if let Some(ref vp) = s.video_path {
                 spawn_video_frame_fetch(uw.clone(), vp.clone(), s.playhead_ms, s.video_w, s.video_h);
@@ -4487,13 +4595,12 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         let uw = ui_weak.clone();
         ui.on_scrub_ratio(move |ratio| {
             let mut s = st.borrow_mut();
-            let span_ms = (14_000.0 / s.zoom.clamp(0.5, 8.0)) as i64;
-            let start_ms = s.center_ms - (span_ms as f64 * 0.45) as i64;
-            s.playhead_ms = (start_ms + (ratio.clamp(0.0, 1.0) * span_ms as f32) as i64).max(0);
+            let (span_ms, start_ms, _end_ms) = waveform_window(&s);
+            let next_ph = (start_ms + (ratio.clamp(0.0, 1.0) * span_ms as f32) as i64).max(0);
+            s.playhead_ms = next_ph;
             if s.is_playing {
                 if let Some(vp) = s.video_path.clone() {
-                    let ph = s.playhead_ms;
-                    start_playback_session(&mut s, &pb, vp, ph, None);
+                    start_playback_session(&mut s, &pb, vp, next_ph, None);
                 }
             } else if let Some(ref vp) = s.video_path {
                 spawn_video_frame_fetch(uw.clone(), vp.clone(), s.playhead_ms, s.video_w, s.video_h);
@@ -4506,27 +4613,59 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
     {
         let st = Rc::clone(&state);
         let pb = Rc::clone(&playback);
-        let uw = ui_weak.clone();
-        ui.on_waveform_down(move |ratio| {
+        ui.on_waveform_down(move |rx, ry| {
             let mut s = st.borrow_mut();
-            let span_ms = (14_000.0 / s.zoom.clamp(0.5, 8.0)) as i64;
-            let start_ms = s.center_ms - (span_ms as f64 * 0.45) as i64;
-            let click_ms = (start_ms + (ratio.clamp(0.0, 1.0) * span_ms as f32) as i64).max(0);
-            let tol_ms = ((span_ms as f64) * 0.048).max(180.0) as i64;
+            let rx = rx.clamp(0.0, 1.0);
+            let (span_ms, start_ms, end_ms) = waveform_window(&s);
+            let click_ms = start_ms + (rx as f64 * span_ms as f64).round() as i64;
+            let visible = layout_visible_cues(&s, start_ms, end_ms);
 
-            let edge_hit = if !s.lock_timing {
-                s.ctrl
-                    .subtitle
-                    .cues
+            // 1. Active cue handles (ResizeStart / ResizeEnd) and body (MoveCue) below Time Ruler
+            let active_hit = if !s.lock_timing && ry >= 0.0 {
+                visible
                     .iter()
-                    .find(|c| c.id == s.active_cue_id)
-                    .and_then(|c| {
-                        let cs = c.start.as_millis_rounded();
-                        let ce = c.end.as_millis_rounded();
-                        if (click_ms - cs).abs() <= tol_ms {
-                            Some(WaveformDragMode::ResizeStart)
-                        } else if (click_ms - ce).abs() <= tol_ms {
-                            Some(WaveformDragMode::ResizeEnd)
+                    .find(|slot| slot.id == s.active_cue_id && cue_slot_matches_y(slot, ry))
+                    .and_then(|slot| {
+                        let cs = slot.start_ms;
+                        let ce = slot.end_ms;
+                        let dur = (ce - cs).max(150);
+                        let outer_tol = ((span_ms as f64) * 0.045).clamp(140.0, 380.0) as i64;
+                        let inner_tol = (((span_ms as f64) * 0.040).clamp(120.0, 340.0))
+                            .min((dur as f64) * 0.24) as i64;
+                        // Clamp outer handle reach to Voronoi midpoint so adjacent cues are never stolen
+                        let prev_end = visible
+                            .iter()
+                            .filter(|o| {
+                                o.id != slot.id
+                                    && o.end_ms <= cs
+                                    && (!o.in_overlap || !slot.in_overlap || o.lane == slot.lane)
+                            })
+                            .map(|o| o.end_ms)
+                            .max();
+                        let next_start = visible
+                            .iter()
+                            .filter(|o| {
+                                o.id != slot.id
+                                    && o.start_ms >= ce
+                                    && (!o.in_overlap || !slot.in_overlap || o.lane == slot.lane)
+                            })
+                            .map(|o| o.start_ms)
+                            .min();
+                        let left_outer = match prev_end {
+                            Some(pe) => ((cs - pe) / 2).clamp(0, outer_tol),
+                            None => outer_tol,
+                        };
+                        let right_outer = match next_start {
+                            Some(ns) => ((ns - ce) / 2).clamp(0, outer_tol),
+                            None => outer_tol,
+                        };
+
+                        if (cs - left_outer..=cs + inner_tol).contains(&click_ms) {
+                            Some((WaveformDragMode::ResizeStart, cs, ce))
+                        } else if (ce - inner_tol..=ce + right_outer).contains(&click_ms) {
+                            Some((WaveformDragMode::ResizeEnd, cs, ce))
+                        } else if (cs..=ce).contains(&click_ms) {
+                            Some((WaveformDragMode::MoveCue, cs, ce))
                         } else {
                             None
                         }
@@ -4535,69 +4674,116 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 None
             };
 
-            if let Some(mode) = edge_hit {
-                // Lazy undo checkpoint: committed on first actual timestamp move inside `on_waveform_move`
+            if let Some((mode, cs, ce)) = active_hit {
                 s.waveform_drag = mode;
                 s.waveform_drag_dirty = false;
-                if let Some(u) = uw.upgrade() {
-                    sync_waveform_fast(&u, &s);
-                }
+                s.drag_start_ratio = rx;
+                s.drag_origin_cue_start_ms = cs;
+                s.drag_origin_cue_end_ms = ce;
+                s.drag_was_playing = false;
+                s.waveform_pan_moved = false;
+                s.pending_tap_cue_id = None;
             } else {
-                s.waveform_drag = WaveformDragMode::Scrub;
+                // 2. Default gesture: Pan the waveform smoothly under the fixed center playhead!
+                let was_playing = s.is_playing;
+                if was_playing {
+                    stop_playback_session(&mut s, &pb);
+                }
+                let tap_cue_id = if ry >= 0.0 {
+                    visible
+                        .iter()
+                        .find(|slot| {
+                            slot.id != s.active_cue_id
+                                && (slot.start_ms..=slot.end_ms).contains(&click_ms)
+                                && cue_slot_matches_y(slot, ry)
+                        })
+                        .map(|slot| slot.id)
+                } else {
+                    None
+                };
+                s.waveform_drag = WaveformDragMode::Pan;
                 s.waveform_drag_dirty = false;
-                s.playhead_ms = click_ms;
-
-                // Smart tap-to-select: clicking inside an inactive cue block selects it cleanly
-                let tapped_other_id = s
-                    .ctrl
-                    .subtitle
-                    .cues
-                    .iter()
-                    .find(|c| {
-                        c.id != s.active_cue_id
-                            && click_ms >= c.start.as_millis_rounded()
-                            && click_ms <= c.end.as_millis_rounded()
-                    })
-                    .map(|c| c.id);
-
-                if s.is_playing {
-                    if let Some(vp) = s.video_path.clone() {
-                        let ph = s.playhead_ms;
-                        start_playback_session(&mut s, &pb, vp, ph, None);
-                    }
-                } else if let Some(ref vp) = s.video_path {
-                    spawn_video_frame_fetch(uw.clone(), vp.clone(), s.playhead_ms, s.video_w, s.video_h);
-                }
-
-                if let Some(u) = uw.upgrade() {
-                    if let Some(new_id) = tapped_other_id {
-                        s.active_cue_id = new_id;
-                        sync_to_window(&u, &s);
-                        request_browse_scroll_to_active(&u, &mut s);
-                    } else {
-                        sync_waveform_fast(&u, &s);
-                    }
-                }
+                s.drag_start_ratio = rx;
+                s.drag_origin_playhead_ms = s.playhead_ms;
+                s.drag_was_playing = was_playing;
+                s.waveform_pan_moved = false;
+                s.pending_tap_cue_id = tap_cue_id;
+                s.last_pan_fetch = std::time::Instant::now();
             }
         });
     }
     {
         let st = Rc::clone(&state);
         let uw = ui_weak.clone();
-        ui.on_waveform_move(move |ratio| {
+        ui.on_waveform_move(move |rx| {
             let mut s = st.borrow_mut();
-            let span_ms = (14_000.0 / s.zoom.clamp(0.5, 8.0)) as i64;
-            let start_ms = s.center_ms - (span_ms as f64 * 0.45) as i64;
-            let drag_ms = (start_ms + (ratio.clamp(0.0, 1.0) * span_ms as f32) as i64).max(0);
+            let rx = rx.clamp(0.0, 1.0);
+            let (span_ms, _start_ms, _end_ms) = waveform_window(&s);
+            let delta_rx = rx - s.drag_start_ratio;
+            let delta_ms = (delta_rx as f64 * span_ms as f64).round() as i64;
             let active_id = s.active_cue_id;
+
             match s.waveform_drag {
+                WaveformDragMode::Pan => {
+                    if !s.waveform_pan_moved && delta_rx.abs() < 0.012 {
+                        return;
+                    }
+                    s.waveform_pan_moved = true;
+                    let max_ms = max_pan_playhead_ms(&s).max(s.drag_origin_playhead_ms);
+                    // Dragging finger RIGHT pulls waveform right (earlier time -> lower playhead_ms);
+                    // dragging finger LEFT pushes waveform left (later time -> higher playhead_ms).
+                    let next_ph = (s.drag_origin_playhead_ms - delta_ms).clamp(0, max_ms);
+                    if next_ph == s.playhead_ms {
+                        return;
+                    }
+                    s.playhead_ms = next_ph;
+                    if s.last_pan_fetch.elapsed() >= std::time::Duration::from_millis(140)
+                        && let Some(ref vp) = s.video_path
+                    {
+                        s.last_pan_fetch = std::time::Instant::now();
+                        spawn_video_frame_fetch(
+                            uw.clone(),
+                            vp.clone(),
+                            s.playhead_ms,
+                            s.video_w,
+                            s.video_h,
+                        );
+                    }
+                }
+                WaveformDragMode::MoveCue => {
+                    if !s.waveform_drag_dirty && delta_rx.abs() < 0.006 {
+                        return;
+                    }
+                    let Some(idx) = s.ctrl.subtitle.cues.iter().position(|c| c.id == active_id) else {
+                        return;
+                    };
+                    let dur = (s.drag_origin_cue_end_ms - s.drag_origin_cue_start_ms).max(150);
+                    let cur_s = s.ctrl.subtitle.cues[idx].start.as_millis_rounded();
+                    let cur_e = s.ctrl.subtitle.cues[idx].end.as_millis_rounded();
+                    let raw_start = (s.drag_origin_cue_start_ms + delta_ms).max(0);
+                    let ns = snap_move_cue_ms(&s, raw_start, dur, span_ms, idx);
+                    let ne = ns + dur;
+                    if ns != cur_s || ne != cur_e {
+                        if !s.waveform_drag_dirty {
+                            let ctrl = &mut s.ctrl;
+                            ctrl.history.checkpoint("Move cue", &ctrl.subtitle);
+                            s.waveform_drag_dirty = true;
+                        }
+                        s.ctrl.subtitle.cues[idx].start = Timestamp::from_millis(ns);
+                        s.ctrl.subtitle.cues[idx].end = Timestamp::from_millis(ne);
+                    }
+                }
                 WaveformDragMode::ResizeStart => {
+                    if !s.waveform_drag_dirty && delta_rx.abs() < 0.006 {
+                        return;
+                    }
                     let Some(idx) = s.ctrl.subtitle.cues.iter().position(|c| c.id == active_id) else {
                         return;
                     };
                     let ce = s.ctrl.subtitle.cues[idx].end.as_millis_rounded();
                     let cur_s = s.ctrl.subtitle.cues[idx].start.as_millis_rounded();
-                    let snapped = snap_drag_edge_ms(&s, drag_ms, true, span_ms, idx);
+                    let raw_start = (s.drag_origin_cue_start_ms + delta_ms).max(0);
+                    let snapped = snap_drag_edge_ms(&s, raw_start, true, span_ms, idx);
                     let ns = snapped.clamp(0, (ce - 150).max(0));
                     if ns != cur_s {
                         if !s.waveform_drag_dirty {
@@ -4606,16 +4792,19 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                             s.waveform_drag_dirty = true;
                         }
                         s.ctrl.subtitle.cues[idx].start = Timestamp::from_millis(ns);
-                        s.playhead_ms = ns;
                     }
                 }
                 WaveformDragMode::ResizeEnd => {
+                    if !s.waveform_drag_dirty && delta_rx.abs() < 0.006 {
+                        return;
+                    }
                     let Some(idx) = s.ctrl.subtitle.cues.iter().position(|c| c.id == active_id) else {
                         return;
                     };
                     let cs = s.ctrl.subtitle.cues[idx].start.as_millis_rounded();
                     let cur_e = s.ctrl.subtitle.cues[idx].end.as_millis_rounded();
-                    let snapped = snap_drag_edge_ms(&s, drag_ms, false, span_ms, idx);
+                    let raw_end = (s.drag_origin_cue_end_ms + delta_ms).max(cs + 150);
+                    let snapped = snap_drag_edge_ms(&s, raw_end, false, span_ms, idx);
                     let ne = snapped.max(cs + 150);
                     if ne != cur_e {
                         if !s.waveform_drag_dirty {
@@ -4624,11 +4813,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                             s.waveform_drag_dirty = true;
                         }
                         s.ctrl.subtitle.cues[idx].end = Timestamp::from_millis(ne);
-                        s.playhead_ms = ne;
                     }
-                }
-                WaveformDragMode::Scrub => {
-                    s.playhead_ms = drag_ms;
                 }
                 WaveformDragMode::None => return,
             }
@@ -4639,24 +4824,55 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
     }
     {
         let st = Rc::clone(&state);
+        let pb = Rc::clone(&playback);
         let uw = ui_weak.clone();
         ui.on_waveform_up(move || {
             let mut s = st.borrow_mut();
             let prev_drag = s.waveform_drag;
             let was_dirty = s.waveform_drag_dirty;
+            let was_playing = s.drag_was_playing;
+            let pan_moved = s.waveform_pan_moved;
+            let tap_cue_id = s.pending_tap_cue_id.take();
+
             s.waveform_drag = WaveformDragMode::None;
             s.waveform_drag_dirty = false;
+            s.drag_was_playing = false;
+            s.waveform_pan_moved = false;
+
             if was_dirty {
                 s.ctrl.subtitle.sort_by_time();
                 s.mark_dirty();
                 if let Some(u) = uw.upgrade() {
                     sync_to_window(&u, &s);
                 }
-            }
-            if prev_drag != WaveformDragMode::None && !s.is_playing
-                && let Some(ref vp) = s.video_path
-            {
-                spawn_video_frame_fetch(uw.clone(), vp.clone(), s.playhead_ms, s.video_w, s.video_h);
+            } else if prev_drag == WaveformDragMode::Pan {
+                if was_playing {
+                    if let Some(vp) = s.video_path.clone() {
+                        let ph = s.playhead_ms;
+                        start_playback_session(&mut s, &pb, vp, ph, None);
+                    }
+                    if let Some(u) = uw.upgrade() {
+                        u.set_is_playing(s.is_playing);
+                        sync_waveform_fast(&u, &s);
+                    }
+                } else if pan_moved {
+                    if let Some(ref vp) = s.video_path {
+                        spawn_video_frame_fetch(
+                            uw.clone(),
+                            vp.clone(),
+                            s.playhead_ms,
+                            s.video_w,
+                            s.video_h,
+                        );
+                    }
+                } else if let Some(cid) = tap_cue_id {
+                    // Clean short tap on an inactive cue block -> select it right in place (no viewport jump)
+                    s.active_cue_id = cid;
+                    if let Some(u) = uw.upgrade() {
+                        sync_to_window(&u, &s);
+                        request_browse_scroll_to_active(&u, &mut s);
+                    }
+                }
             }
         });
     }
@@ -4693,19 +4909,24 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
     }
     {
         let st = Rc::clone(&state);
+        let pb = Rc::clone(&playback);
         let uw = ui_weak.clone();
         ui.on_scroll_timeline(move |ratio| {
             let mut s = st.borrow_mut();
-            let span_ms = (14_000.0 / s.zoom.clamp(0.5, 8.0)) as i64;
-            let last_cue_ms = s
-                .ctrl
-                .subtitle
-                .cues
-                .last()
-                .map(|c| c.end.as_millis_rounded())
-                .unwrap_or(0);
-            let total_dur_ms = s.video_duration_ms.max(last_cue_ms).max(span_ms).max(60_000);
-            s.center_ms = ((ratio.clamp(0.0, 1.0) as f64) * (total_dur_ms as f64)) as i64;
+            let (span_ms, _start_ms, _end_ms) = waveform_window(&s);
+            let total_dur_ms = total_timeline_duration_ms(&s, span_ms);
+            let next_ph = ((ratio.clamp(0.0, 1.0) as f64) * (total_dur_ms as f64)) as i64;
+            s.playhead_ms = next_ph;
+            if s.is_playing {
+                if let Some(vp) = s.video_path.clone() {
+                    start_playback_session(&mut s, &pb, vp, next_ph, None);
+                }
+            } else if s.last_pan_fetch.elapsed() >= std::time::Duration::from_millis(120)
+                && let Some(ref vp) = s.video_path
+            {
+                s.last_pan_fetch = std::time::Instant::now();
+                spawn_video_frame_fetch(uw.clone(), vp.clone(), s.playhead_ms, s.video_w, s.video_h);
+            }
             if let Some(u) = uw.upgrade() {
                 sync_waveform_fast(&u, &s);
             }
@@ -4719,7 +4940,6 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             s.active_cue_id = id as u64;
             if let Some(c) = s.ctrl.subtitle.cues.iter().find(|c| c.id == s.active_cue_id) {
                 s.playhead_ms = c.start.as_millis_rounded();
-                s.center_ms = s.playhead_ms;
             }
             if let Some(ref vp) = s.video_path {
                 spawn_video_frame_fetch(uw.clone(), vp.clone(), s.playhead_ms, s.video_w, s.video_h);
@@ -4939,7 +5159,6 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 };
                 s.active_cue_id = prev_id;
                 s.playhead_ms = prev_start;
-                s.center_ms = s.playhead_ms;
                 if let Some(ref vp) = s.video_path {
                     spawn_video_frame_fetch(uw.clone(), vp.clone(), s.playhead_ms, s.video_w, s.video_h);
                 }
@@ -4963,7 +5182,6 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 };
                 s.active_cue_id = next_id;
                 s.playhead_ms = next_start;
-                s.center_ms = s.playhead_ms;
                 if let Some(ref vp) = s.video_path {
                     spawn_video_frame_fetch(uw.clone(), vp.clone(), s.playhead_ms, s.video_w, s.video_h);
                 }
@@ -4989,7 +5207,6 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             let id = s.ctrl.commit_spotted_cue(start_ms, start_ms + 2500, 0, "");
             s.active_cue_id = id;
             s.playhead_ms = start_ms;
-            s.center_ms = start_ms;
             s.mark_dirty();
             let is_fa = s.settings.ui_persian;
             if let Some(ref vp) = s.video_path {
@@ -5632,7 +5849,6 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             if let Some((cid, start_ms)) = target {
                 s.active_cue_id = cid;
                 s.playhead_ms = start_ms;
-                s.center_ms = start_ms;
             }
             if let Some(ref vp) = s.video_path {
                 spawn_video_frame_fetch(uw.clone(), vp.clone(), s.playhead_ms, s.video_w, s.video_h);
