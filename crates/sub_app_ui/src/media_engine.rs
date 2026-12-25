@@ -8,7 +8,7 @@ use std::process::{Command, Stdio};
 use sub_media::{VadSegment, WaveformMipmap, detect_vad_segments};
 
 /// Embedded subtitle track discovered inside a video container (MKV / MP4 / etc.).
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SubtitleTrackInfo {
     /// 0-based subtitle stream index (`-map 0:s:<index>`).
     pub sub_index: usize,
@@ -18,18 +18,91 @@ pub struct SubtitleTrackInfo {
     pub codec: String,
 }
 
+impl SubtitleTrackInfo {
+    /// Returns `true` when this subtitle stream is text-based and convertible to `mov_text` / `srt`.
+    pub fn is_text_codec(&self) -> bool {
+        matches!(
+            self.codec.to_ascii_lowercase().as_str(),
+            "subrip" | "srt" | "ass" | "ssa" | "webvtt" | "mov_text" | "text" | "utf8"
+        )
+    }
+}
+
 /// Basic metadata returned by [`probe_video`].
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct VideoProbe {
+    /// Container format name reported by FFmpeg (e.g. `matroska`, `mov,mp4`).
+    pub container: String,
     /// Total duration in milliseconds.
-    #[allow(dead_code)]
     pub duration_ms: i64,
     /// Video frame width in pixels.
     pub width: u32,
     /// Video frame height in pixels.
     pub height: u32,
+    /// Primary video stream codec name (e.g. `h264`, `hevc`, `vp9`).
+    pub video_codec: String,
+    /// Audio stream codec names (e.g. `["aac", "eac3"]`).
+    pub audio_codecs: Vec<String>,
+    /// File size on disk in bytes.
+    pub file_size_bytes: u64,
     /// Embedded subtitle tracks inside the container.
     pub sub_tracks: Vec<SubtitleTrackInfo>,
+}
+
+impl VideoProbe {
+    /// Formats a compact one-line technical summary for the UI.
+    pub fn summary_label(&self) -> String {
+        let mut parts = Vec::new();
+        if !self.container.is_empty() {
+            let fmt = if self.container.contains("matroska") {
+                "MKV"
+            } else if self.container.contains("mp4") {
+                "MP4/MOV"
+            } else if self.container.contains("mpegts") {
+                "TS"
+            } else if self.container.contains("avi") {
+                "AVI"
+            } else if self.container.contains("flv") {
+                "FLV"
+            } else {
+                self.container.split(',').next().unwrap_or("")
+            };
+            if !fmt.is_empty() {
+                parts.push(fmt.to_ascii_uppercase());
+            }
+        }
+        if self.width > 0 && self.height > 0 {
+            parts.push(format!("{}×{}", self.width, self.height));
+        }
+        if !self.video_codec.is_empty() {
+            parts.push(self.video_codec.to_ascii_uppercase());
+        }
+        if let Some(ac) = self.audio_codecs.first() {
+            if self.audio_codecs.len() > 1 {
+                parts.push(format!("{} (+{})", ac.to_ascii_uppercase(), self.audio_codecs.len() - 1));
+            } else {
+                parts.push(ac.to_ascii_uppercase());
+            }
+        }
+        if !self.sub_tracks.is_empty() {
+            parts.push(format!("{} sub", self.sub_tracks.len()));
+        }
+        if self.duration_ms > 0 {
+            let secs = (self.duration_ms / 1000) as u64;
+            let h = secs / 3600;
+            let m = (secs % 3600) / 60;
+            let s = secs % 60;
+            if h > 0 {
+                parts.push(format!("{h:02}:{m:02}:{s:02}"));
+            } else {
+                parts.push(format!("{m:02}:{s:02}"));
+            }
+        }
+        if self.file_size_bytes > 0 {
+            parts.push(crate::file_io::fmt_size(self.file_size_bytes));
+        }
+        parts.join(" · ")
+    }
 }
 
 /// Resolves the path to the bundled ultra-lightweight `ffmpeg` executable.
@@ -101,14 +174,22 @@ pub fn probe_video(video_path: &Path) -> Result<VideoProbe, String> {
         .map_err(|e| format!("ffmpeg probe failed: {e}"))?;
     let stderr = String::from_utf8_lossy(&out.stderr);
 
+    let mut container = String::new();
     let mut duration_ms = 0i64;
     let mut width = 1280u32;
     let mut height = 720u32;
+    let mut video_codec = String::new();
+    let mut audio_codecs = Vec::new();
     let mut sub_tracks = Vec::new();
     let mut sub_idx = 0usize;
 
     for line in stderr.lines() {
         let trim = line.trim();
+        if let Some(rest) = trim.strip_prefix("Input #0, ")
+            && let Some(fmt_part) = rest.split(", from ").next()
+        {
+            container = fmt_part.trim().to_string();
+        }
         if let Some(rest) = trim.strip_prefix("Duration: ")
             && let Some(ts) = rest.split(',').next()
             && let Some(ms) = parse_hms_ms(ts)
@@ -116,6 +197,12 @@ pub fn probe_video(video_path: &Path) -> Result<VideoProbe, String> {
             duration_ms = ms;
         }
         if trim.contains("Video:") {
+            if video_codec.is_empty()
+                && let Some(after) = trim.split("Video:").nth(1)
+                && let Some(codec) = after.split([',', ' ', '(']).find(|t| !t.is_empty())
+            {
+                video_codec = codec.to_string();
+            }
             for token in trim.split([',', ' ']) {
                 if let Some((w_s, h_s)) = token.split_once('x')
                     && let (Ok(w), Ok(h)) = (w_s.parse::<u32>(), h_s.parse::<u32>())
@@ -128,6 +215,12 @@ pub fn probe_video(video_path: &Path) -> Result<VideoProbe, String> {
                 }
             }
         }
+        if trim.contains("Audio:")
+            && let Some(after) = trim.split("Audio:").nth(1)
+            && let Some(codec) = after.split([',', ' ', '(']).find(|t| !t.is_empty())
+        {
+            audio_codecs.push(codec.to_string());
+        }
         if trim.contains("Subtitle:") {
             let lang = trim
                 .split('(')
@@ -138,7 +231,7 @@ pub fn probe_video(video_path: &Path) -> Result<VideoProbe, String> {
             let codec = trim
                 .split("Subtitle:")
                 .nth(1)
-                .and_then(|s| s.split([',', ' ']).find(|t| !t.is_empty()))
+                .and_then(|s| s.split([',', ' ', '(']).find(|t| !t.is_empty()))
                 .unwrap_or("sub")
                 .to_string();
             sub_tracks.push(SubtitleTrackInfo {
@@ -150,10 +243,16 @@ pub fn probe_video(video_path: &Path) -> Result<VideoProbe, String> {
         }
     }
 
+    let file_size_bytes = std::fs::metadata(video_path).map(|m| m.len()).unwrap_or(0);
+
     Ok(VideoProbe {
+        container,
         duration_ms,
         width,
         height,
+        video_codec,
+        audio_codecs,
+        file_size_bytes,
         sub_tracks,
     })
 }

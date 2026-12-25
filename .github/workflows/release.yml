@@ -198,7 +198,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: crates/sub_app_ui/runtime_libs/${{ matrix.abi }}/libffmpeg_bin.so
-          key: ffmpeg-${{ env.FFMPEG_VERSION }}-min-v3-${{ matrix.target }}
+          key: ffmpeg-${{ env.FFMPEG_VERSION }}-min-v4-${{ matrix.target }}
 
       - name: Cross-compile ultra-lightweight FFmpeg (${{ matrix.abi }})
         if: steps.ff-bin-cache.outputs.cache-hit != 'true'
@@ -237,12 +237,12 @@ jobs:
             --enable-swscale --enable-swresample \
             --enable-protocol=file,pipe \
             --enable-demuxer=matroska,mov,avi,mpegts,ogg,wav,flv,asf,srt,ass,webvtt \
-            --enable-muxer=rawvideo,pcm_s16le,null,srt,ass,webvtt \
-            --enable-encoder=rawvideo,pcm_s16le,srt,subrip,ass,ssa,webvtt \
-            --enable-decoder=h264,hevc,vp8,vp9,av1,mpeg4,mpeg2video,aac,mp3,opus,vorbis,flac,ac3,eac3,pcm_s16le,pcm_f32le,srt,subrip,ass,ssa,webvtt \
+            --enable-muxer=rawvideo,pcm_s16le,null,srt,ass,webvtt,matroska,mp4,mov,mpegts,webm \
+            --enable-encoder=rawvideo,pcm_s16le,srt,subrip,ass,ssa,webvtt,mov_text \
+            --enable-decoder=h264,hevc,vp8,vp9,av1,mpeg4,mpeg2video,aac,mp3,opus,vorbis,flac,ac3,eac3,pcm_s16le,pcm_f32le,srt,subrip,ass,ssa,webvtt,mov_text,text \
             --enable-parser=h264,hevc,vp8,vp9,av1,mpeg4video,aac,mpegaudio,opus,vorbis,flac,ac3 \
             --enable-filter=scale,format,aresample,aformat,null,anull \
-            --enable-bsf=h264_mp4toannexb,hevc_mp4toannexb
+            --enable-bsf=h264_mp4toannexb,hevc_mp4toannexb,aac_adtstoasc,extract_extradata,null
           make -j"$(nproc)" ffmpeg
           "$TOOLCHAIN/bin/llvm-strip" ffmpeg
           cp ffmpeg "$GITHUB_WORKSPACE/crates/sub_app_ui/runtime_libs/${{ matrix.abi }}/libffmpeg_bin.so"
@@ -475,7 +475,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ffmpeg-${{ matrix.target }}
-          key: ffmpeg-${{ env.FFMPEG_VERSION }}-min-v3-${{ matrix.target }}
+          key: ffmpeg-${{ env.FFMPEG_VERSION }}-min-v4-${{ matrix.target }}
 
       - name: Build minimal FFmpeg sidecar (Linux/macOS)
         if: runner.os != 'Windows' && steps.ff-desk-cache.outputs.cache-hit != 'true'
@@ -494,12 +494,12 @@ jobs:
             --enable-swscale --enable-swresample \
             --enable-protocol=file,pipe \
             --enable-demuxer=matroska,mov,avi,mpegts,ogg,wav,flv,asf,srt,ass,webvtt \
-            --enable-muxer=rawvideo,pcm_s16le,null,srt,ass,webvtt \
-            --enable-encoder=rawvideo,pcm_s16le,srt,subrip,ass,ssa,webvtt \
-            --enable-decoder=h264,hevc,vp8,vp9,av1,mpeg4,mpeg2video,aac,mp3,opus,vorbis,flac,ac3,eac3,pcm_s16le,pcm_f32le,srt,subrip,ass,ssa,webvtt \
+            --enable-muxer=rawvideo,pcm_s16le,null,srt,ass,webvtt,matroska,mp4,mov,mpegts,webm \
+            --enable-encoder=rawvideo,pcm_s16le,srt,subrip,ass,ssa,webvtt,mov_text \
+            --enable-decoder=h264,hevc,vp8,vp9,av1,mpeg4,mpeg2video,aac,mp3,opus,vorbis,flac,ac3,eac3,pcm_s16le,pcm_f32le,srt,subrip,ass,ssa,webvtt,mov_text,text \
             --enable-parser=h264,hevc,vp8,vp9,av1,mpeg4video,aac,mpegaudio,opus,vorbis,flac,ac3 \
             --enable-filter=scale,format,aresample,aformat,null,anull \
-            --enable-bsf=h264_mp4toannexb,hevc_mp4toannexb
+            --enable-bsf=h264_mp4toannexb,hevc_mp4toannexb,aac_adtstoasc,extract_extradata,null
           make -j"$(getconf _NPROCESSORS_ONLN)" ffmpeg
           strip ffmpeg || true
           cp ffmpeg "$GITHUB_WORKSPACE/ffmpeg-${{ matrix.target }}"

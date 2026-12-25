@@ -7,14 +7,15 @@ mod file_io;
 mod media_engine;
 mod playback_engine;
 mod updater_client;
+mod video_tools;
 
 use file_io::{
     BrowsePurpose, align_reference_texts, default_start_dir, export_subtitle_file,
     import_subtitle_bytes, import_subtitle_file, list_directory, quick_folders,
 };
 use media_engine::{
-    extract_audio_waveform, extract_embedded_subtitle, extract_frame_rgba_raw, ffmpeg_status_label,
-    probe_video, raw_frame_to_image,
+    VideoProbe, extract_audio_waveform, extract_embedded_subtitle, extract_frame_rgba_raw,
+    ffmpeg_status_label, probe_video, raw_frame_to_image,
 };
 use playback_engine::PlaybackEngine;
 use slint::{Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, VecModel, Weak};
@@ -22,6 +23,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use sub_app_core::{
@@ -33,8 +35,14 @@ use subcore::model::Subtitle;
 use subcore::qc::{QcProfile, QcSeverity};
 use subcore::time::{FrameRate, Timestamp};
 use updater_client::{
-    UpdateCheckOutcome, check_for_update_blocking, current_version, download_asset_blocking,
-    ensure_android_storage_access, install_downloaded_package, load_settings, save_settings,
+    UpdateCheckOutcome, app_temp_dir, check_for_update_blocking, current_version,
+    download_asset_blocking, ensure_android_storage_access, install_downloaded_package,
+    load_settings, save_settings,
+};
+use video_tools::{
+    OutputContainer, SoftsubSource, SoftsubTrackSpec, VideoJobCancelHandle, VideoJobOutcome,
+    VideoMuxRequest, detect_subtitle_lang_idx, detect_text_lang_idx, format_success_summary,
+    lang_preset, run_video_mux_blocking, suggest_output_filename,
 };
 
 mod ui_generated {
@@ -49,6 +57,22 @@ enum WaveformDragMode {
     Scrub,
     ResizeStart,
     ResizeEnd,
+}
+
+#[derive(Debug, Clone)]
+enum QueuedSubOrigin {
+    Disk(PathBuf),
+    ActiveProject,
+}
+
+#[derive(Debug, Clone)]
+struct QueuedSubTrack {
+    origin: QueuedSubOrigin,
+    name: String,
+    detail: String,
+    lang_idx: i32,
+    title: String,
+    is_default: bool,
 }
 
 struct UiState {
@@ -97,6 +121,15 @@ struct UiState {
     play_stop_at_ms: Option<i64>,
     playback_speed: f32,
     waveform_drag: WaveformDragMode,
+    // Video Tools (FFmpeg Remux, Multi-Softsub & Combined) state
+    vt_mode: i32,
+    vt_video_path: Option<PathBuf>,
+    vt_video_probe: Option<VideoProbe>,
+    vt_sub_tracks: Vec<QueuedSubTrack>,
+    vt_output_container: i32,
+    vt_keep_existing_subs: bool,
+    vt_output_filename: String,
+    vt_output_folder: PathBuf,
 }
 
 impl UiState {
@@ -137,7 +170,7 @@ impl UiState {
             trans_sub_path: String::new(),
             browse_purpose: BrowsePurpose::Video,
             browser_dir: start_dir.clone(),
-            export_folder: start_dir,
+            export_folder: start_dir.clone(),
             export_format_idx: 0,
             export_encoding_idx: 0,
             export_rtl_mode_idx: 0,
@@ -153,6 +186,184 @@ impl UiState {
             play_stop_at_ms: None,
             playback_speed: 1.0,
             waveform_drag: WaveformDragMode::None,
+            vt_mode: 0,
+            vt_video_path: None,
+            vt_video_probe: None,
+            vt_sub_tracks: Vec::new(),
+            vt_output_container: 1, // Default MP4 (most common remux target from MKV)
+            vt_keep_existing_subs: true,
+            vt_output_filename: String::new(),
+            vt_output_folder: start_dir,
+        }
+    }
+
+    fn refresh_vt_suggested_filename(&mut self) {
+        let Some(ref vp) = self.vt_video_path else {
+            return;
+        };
+        let container = OutputContainer::from_idx(self.vt_output_container);
+        let langs: Vec<&str> = self
+            .vt_sub_tracks
+            .iter()
+            .map(|t| lang_preset(t.lang_idx).code)
+            .collect();
+        self.vt_output_filename =
+            suggest_output_filename(vp, self.vt_mode, container.ext(), &langs);
+    }
+
+    fn set_vt_input_video(&mut self, path: PathBuf) {
+        if let Some(parent) = path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            self.vt_output_folder = parent.to_path_buf();
+        }
+        let src_ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        self.vt_output_container = match self.vt_mode {
+            1 => OutputContainer::from_source_ext_for_softsub(&path).to_idx(),
+            _ => {
+                if src_ext == "mkv" {
+                    OutputContainer::Mp4.to_idx()
+                } else {
+                    OutputContainer::Mkv.to_idx()
+                }
+            }
+        };
+        self.vt_video_probe = probe_video(&path).ok();
+        self.vt_video_path = Some(path);
+        self.refresh_vt_suggested_filename();
+    }
+
+    fn add_vt_disk_sub(&mut self, path: PathBuf) {
+        // Avoid adding an exact duplicate disk path twice
+        if self.vt_sub_tracks.iter().any(|t| matches!(&t.origin, QueuedSubOrigin::Disk(p) if p == &path)) {
+            return;
+        }
+        let name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("subtitle.srt")
+            .to_string();
+        let ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("SRT")
+            .to_ascii_uppercase();
+        let size_s = std::fs::metadata(&path)
+            .map(|m| file_io::fmt_size(m.len()))
+            .unwrap_or_default();
+        let detail = if size_s.is_empty() {
+            ext
+        } else {
+            format!("{ext} · {size_s}")
+        };
+        let lang_idx = detect_subtitle_lang_idx(&path, self.settings.ui_persian);
+        let preset = lang_preset(lang_idx);
+        let title = if self.settings.ui_persian {
+            preset.default_title_fa.to_string()
+        } else {
+            preset.default_title_en.to_string()
+        };
+        let is_default = self.vt_sub_tracks.is_empty();
+        self.vt_sub_tracks.push(QueuedSubTrack {
+            origin: QueuedSubOrigin::Disk(path),
+            name,
+            detail,
+            lang_idx,
+            title,
+            is_default,
+        });
+        self.refresh_vt_suggested_filename();
+    }
+
+    fn add_vt_project_sub(&mut self) {
+        if self.ctrl.subtitle.cues.is_empty() {
+            return;
+        }
+        if self
+            .vt_sub_tracks
+            .iter()
+            .any(|t| matches!(t.origin, QueuedSubOrigin::ActiveProject))
+        {
+            return;
+        }
+        let sample: String = self
+            .ctrl
+            .subtitle
+            .cues
+            .iter()
+            .take(24)
+            .map(|c| c.text.as_str())
+            .collect::<Vec<_>>()
+            .join(" ");
+        let lang_idx = detect_text_lang_idx(&sample, self.settings.ui_persian);
+        let preset = lang_preset(lang_idx);
+        let title = if self.settings.ui_persian {
+            preset.default_title_fa.to_string()
+        } else {
+            preset.default_title_en.to_string()
+        };
+        let name = if self.file_name.is_empty() {
+            "untitled.srt".to_string()
+        } else {
+            self.file_name.clone()
+        };
+        let detail = format!("Live Project · {} cues", self.ctrl.subtitle.cues.len());
+        let is_default = self.vt_sub_tracks.is_empty();
+        self.vt_sub_tracks.push(QueuedSubTrack {
+            origin: QueuedSubOrigin::ActiveProject,
+            name,
+            detail,
+            lang_idx,
+            title,
+            is_default,
+        });
+        self.refresh_vt_suggested_filename();
+    }
+
+    fn vt_pipeline_summary(&self) -> String {
+        let Some(ref vp) = self.vt_video_path else {
+            return String::new();
+        };
+        let src_ext = vp
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("VIDEO")
+            .to_ascii_uppercase();
+        let dst = OutputContainer::from_idx(self.vt_output_container);
+        let dst_ext = dst.ext().to_ascii_uppercase();
+        let n_subs = if self.vt_mode == 0 {
+            0
+        } else {
+            self.vt_sub_tracks.len()
+        };
+        let faststart = matches!(dst, OutputContainer::Mp4 | OutputContainer::Mov);
+        let is_fa = self.settings.ui_persian;
+        if n_subs > 0 {
+            if src_ext != dst_ext {
+                if is_fa {
+                    format!("{src_ext} → {dst_ext} + {n_subs} زیرنویس · تک‌مرحله‌ای بدون افت کیفیت")
+                } else {
+                    format!("{src_ext} → {dst_ext} + {n_subs} sub(s) · Single-pass lossless")
+                }
+            } else if is_fa {
+                format!("{dst_ext} + {n_subs} زیرنویس سافت‌ساب · کپی مستقیم بدون افت کیفیت")
+            } else {
+                format!("{dst_ext} + {n_subs} softsub(s) · Lossless stream copy")
+            }
+        } else if is_fa {
+            if faststart {
+                format!("{src_ext} → {dst_ext} · ریماکس بدون افت کیفیت (+faststart)")
+            } else {
+                format!("{src_ext} → {dst_ext} · ریماکس بدون افت کیفیت (-c copy)")
+            }
+        } else if faststart {
+            format!("{src_ext} → {dst_ext} · Lossless remux (+faststart)")
+        } else {
+            format!("{src_ext} → {dst_ext} · Lossless remux (-c copy)")
         }
     }
 
@@ -530,9 +741,18 @@ fn refresh_browser_ui(ui: &AppWindow, state: &UiState) {
         BrowsePurpose::ExportFolder => {
             if state.settings.ui_persian { "انتخاب پوشه خروجی" } else { "Select destination folder" }
         }
+        BrowsePurpose::VideoToolInputVideo => {
+            if state.settings.ui_persian { "انتخاب ویدیو برای ابزار ویدیو" } else { "Select video for Video Tools" }
+        }
+        BrowsePurpose::VideoToolInputSub => {
+            if state.settings.ui_persian { "انتخاب زیرنویس برای سافت‌ساب" } else { "Select subtitle for Softsub" }
+        }
+        BrowsePurpose::VideoToolOutputFolder => {
+            if state.settings.ui_persian { "انتخاب پوشه ذخیره خروجی ویدیو" } else { "Select video output folder" }
+        }
     };
     ui.set_browser_title(SharedString::from(title));
-    ui.set_browser_folder_mode(state.browse_purpose == BrowsePurpose::ExportFolder);
+    ui.set_browser_folder_mode(state.browse_purpose.is_folder_mode());
     ui.set_browser_dir(SharedString::from(state.browser_dir.to_string_lossy().as_ref()));
 
     let sc: Vec<ShortcutData> = quick_folders()
@@ -734,6 +954,57 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
     ui.set_ref_sub_path(SharedString::from(state.ref_sub_path.as_str()));
     ui.set_trans_sub_path(SharedString::from(state.trans_sub_path.as_str()));
 
+    // Video Tools read-only display properties (user-edited TextInputs are synced explicitly on change)
+    ui.set_vt_mode(state.vt_mode);
+    ui.set_vt_video_path(SharedString::from(
+        state
+            .vt_video_path
+            .as_ref()
+            .map(|p| p.to_string_lossy().to_string())
+            .unwrap_or_default(),
+    ));
+    ui.set_vt_video_info(SharedString::from(
+        state
+            .vt_video_probe
+            .as_ref()
+            .map(|p| p.summary_label())
+            .unwrap_or_default(),
+    ));
+    ui.set_vt_pipeline_summary(SharedString::from(state.vt_pipeline_summary()));
+    ui.set_vt_has_project_video(state.video_path.is_some());
+    ui.set_vt_has_project_sub(!state.ctrl.subtitle.cues.is_empty());
+    let proj_sub_lbl = if !state.ctrl.subtitle.cues.is_empty() {
+        let name = if state.file_name.is_empty() {
+            "untitled.srt"
+        } else {
+            state.file_name.as_str()
+        };
+        format!("{name} · {} cues", state.ctrl.subtitle.cues.len())
+    } else {
+        String::new()
+    };
+    ui.set_vt_project_sub_label(SharedString::from(proj_sub_lbl));
+    let sub_rows: Vec<AttachedSubData> = state
+        .vt_sub_tracks
+        .iter()
+        .enumerate()
+        .map(|(i, t)| AttachedSubData {
+            index: i as i32,
+            name: SharedString::from(t.name.as_str()),
+            detail: SharedString::from(t.detail.as_str()),
+            lang_idx: t.lang_idx,
+            title: SharedString::from(t.title.as_str()),
+            is_default: t.is_default,
+            is_project: matches!(t.origin, QueuedSubOrigin::ActiveProject),
+        })
+        .collect();
+    ui.set_vt_attached_subs(ModelRc::new(VecModel::from(sub_rows)));
+    ui.set_vt_output_container(state.vt_output_container);
+    ui.set_vt_keep_existing_subs(state.vt_keep_existing_subs);
+    ui.set_vt_output_folder(SharedString::from(
+        state.vt_output_folder.to_string_lossy().as_ref(),
+    ));
+
     if let Some((idx, cue)) = state
         .ctrl
         .subtitle
@@ -918,6 +1189,8 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
     let playback = Rc::new(PlaybackEngine::new());
     let latest_release: Arc<Mutex<Option<ReleaseInfo>>> = Arc::new(Mutex::new(None));
     let shared_waveform: SharedWaveform = Arc::new(Mutex::new(None));
+    let vt_running_flag: Arc<AtomicBool> = Arc::new(AtomicBool::new(false));
+    let vt_cancel_handle: Arc<Mutex<Option<VideoJobCancelHandle>>> = Arc::new(Mutex::new(None));
 
     let fa_items: Vec<FontOptionData> = PERSIAN_FONTS
         .iter()
@@ -1670,6 +1943,382 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
     open_browser_for!(on_pick_ref_sub, BrowsePurpose::ReferenceSub);
     open_browser_for!(on_pick_trans_sub, BrowsePurpose::TranslatedSub);
     open_browser_for!(on_export_pick_folder, BrowsePurpose::ExportFolder);
+    open_browser_for!(on_vt_pick_video, BrowsePurpose::VideoToolInputVideo);
+    open_browser_for!(on_vt_add_sub_file, BrowsePurpose::VideoToolInputSub);
+    open_browser_for!(on_vt_pick_output_folder, BrowsePurpose::VideoToolOutputFolder);
+
+    // Video Tools (FFmpeg Remux, Multi-Softsub & Combined) handlers
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_open_video_tools(move || {
+            let mut s = st.borrow_mut();
+            let mut updated_fname = false;
+            if s.vt_video_path.is_none()
+                && let Some(vp) = s.video_path.clone()
+            {
+                s.set_vt_input_video(vp);
+                updated_fname = true;
+            }
+            if let Some(u) = uw.upgrade() {
+                u.set_ffmpeg_status(SharedString::from(ffmpeg_status_label()));
+                if updated_fname || u.get_vt_output_filename().is_empty() {
+                    u.set_vt_output_filename(SharedString::from(s.vt_output_filename.as_str()));
+                }
+                sync_to_window(&u, &s);
+                u.set_video_tools_open(true);
+            }
+        });
+    }
+    {
+        let uw = ui_weak.clone();
+        ui.on_close_video_tools(move || {
+            if let Some(u) = uw.upgrade() {
+                u.set_video_tools_open(false);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_vt_set_mode(move |mode| {
+            let mut s = st.borrow_mut();
+            s.vt_mode = mode.clamp(0, 2);
+            if s.vt_mode != 0 && s.vt_output_container == OutputContainer::Ts.to_idx() {
+                s.vt_output_container = OutputContainer::Mkv.to_idx();
+            }
+            if let Some(ref vp) = s.vt_video_path {
+                let src_ext = vp
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
+                if s.vt_mode == 1 {
+                    // Softsub mode defaults to keeping the same container when MKV/MP4/MOV
+                    s.vt_output_container =
+                        OutputContainer::from_source_ext_for_softsub(vp).to_idx();
+                } else if s.vt_mode == 2 {
+                    // Combined mode defaults to switching MKV <-> MP4 while keeping subtitles
+                    let cur_ext = OutputContainer::from_idx(s.vt_output_container).ext();
+                    if cur_ext == src_ext {
+                        s.vt_output_container = if src_ext == "mkv" {
+                            OutputContainer::Mp4.to_idx()
+                        } else {
+                            OutputContainer::Mkv.to_idx()
+                        };
+                    }
+                }
+            }
+            s.refresh_vt_suggested_filename();
+            if let Some(u) = uw.upgrade() {
+                u.set_vt_output_filename(SharedString::from(s.vt_output_filename.as_str()));
+                u.set_vt_result_status(SharedString::from(""));
+                u.set_vt_result_ok(false);
+                u.set_vt_result_is_error(false);
+                sync_to_window(&u, &s);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_vt_use_project_video(move || {
+            let mut s = st.borrow_mut();
+            if let Some(vp) = s.video_path.clone() {
+                s.set_vt_input_video(vp);
+                if let Some(u) = uw.upgrade() {
+                    u.set_vt_output_filename(SharedString::from(s.vt_output_filename.as_str()));
+                    u.set_vt_result_status(SharedString::from(""));
+                    u.set_vt_result_ok(false);
+                    u.set_vt_result_is_error(false);
+                    sync_to_window(&u, &s);
+                }
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_vt_add_project_sub(move || {
+            let mut s = st.borrow_mut();
+            s.add_vt_project_sub();
+            if let Some(u) = uw.upgrade() {
+                u.set_vt_output_filename(SharedString::from(s.vt_output_filename.as_str()));
+                u.set_vt_result_status(SharedString::from(""));
+                u.set_vt_result_ok(false);
+                u.set_vt_result_is_error(false);
+                sync_to_window(&u, &s);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_vt_remove_sub(move |idx| {
+            let mut s = st.borrow_mut();
+            let i = idx as usize;
+            if i < s.vt_sub_tracks.len() {
+                let was_default = s.vt_sub_tracks[i].is_default;
+                s.vt_sub_tracks.remove(i);
+                if was_default && let Some(first) = s.vt_sub_tracks.first_mut() {
+                    first.is_default = true;
+                }
+                s.refresh_vt_suggested_filename();
+                if let Some(u) = uw.upgrade() {
+                    u.set_vt_output_filename(SharedString::from(s.vt_output_filename.as_str()));
+                    sync_to_window(&u, &s);
+                }
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_vt_set_sub_lang(move |idx, lang_idx| {
+            let mut s = st.borrow_mut();
+            let i = idx as usize;
+            let is_fa = s.settings.ui_persian;
+            if let Some(track) = s.vt_sub_tracks.get_mut(i) {
+                track.lang_idx = lang_idx.clamp(0, 4);
+                let preset = lang_preset(track.lang_idx);
+                track.title = if is_fa {
+                    preset.default_title_fa.to_string()
+                } else {
+                    preset.default_title_en.to_string()
+                };
+                s.refresh_vt_suggested_filename();
+                if let Some(u) = uw.upgrade() {
+                    u.set_vt_output_filename(SharedString::from(s.vt_output_filename.as_str()));
+                    sync_to_window(&u, &s);
+                }
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        ui.on_vt_set_sub_title(move |idx, next_title| {
+            let mut s = st.borrow_mut();
+            if let Some(track) = s.vt_sub_tracks.get_mut(idx as usize) {
+                track.title = next_title.to_string();
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_vt_toggle_sub_default(move |idx| {
+            let mut s = st.borrow_mut();
+            let i = idx as usize;
+            if i < s.vt_sub_tracks.len() {
+                let next_val = !s.vt_sub_tracks[i].is_default;
+                for (k, t) in s.vt_sub_tracks.iter_mut().enumerate() {
+                    t.is_default = k == i && next_val;
+                }
+                if let Some(u) = uw.upgrade() {
+                    sync_to_window(&u, &s);
+                }
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_vt_set_output_container(move |idx| {
+            let mut s = st.borrow_mut();
+            let max_idx = if s.vt_mode == 0 { 3 } else { 2 };
+            s.vt_output_container = idx.clamp(0, max_idx);
+            s.refresh_vt_suggested_filename();
+            if let Some(u) = uw.upgrade() {
+                u.set_vt_output_filename(SharedString::from(s.vt_output_filename.as_str()));
+                u.set_vt_result_status(SharedString::from(""));
+                u.set_vt_result_ok(false);
+                u.set_vt_result_is_error(false);
+                sync_to_window(&u, &s);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_vt_toggle_keep_existing_subs(move || {
+            let mut s = st.borrow_mut();
+            s.vt_keep_existing_subs = !s.vt_keep_existing_subs;
+            if let Some(u) = uw.upgrade() {
+                sync_to_window(&u, &s);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        let running = Arc::clone(&vt_running_flag);
+        let cancel_slot = Arc::clone(&vt_cancel_handle);
+        ui.on_vt_start_job(move |raw_fname| {
+            if running.load(Ordering::SeqCst) {
+                return;
+            }
+            let mut s = st.borrow_mut();
+            let Some(input_video) = s.vt_video_path.clone() else {
+                return;
+            };
+            let is_persian = s.settings.ui_persian;
+            s.vt_output_filename = raw_fname.to_string();
+
+            let container = OutputContainer::from_idx(s.vt_output_container);
+            let attach_tracks: Vec<SoftsubTrackSpec> = if s.vt_mode == 0 {
+                Vec::new()
+            } else {
+                let prefer_ass = s.file_name.to_ascii_lowercase().ends_with(".ass")
+                    || s.file_name.to_ascii_lowercase().ends_with(".ssa");
+                s.vt_sub_tracks
+                    .iter()
+                    .filter_map(|t| {
+                        let source = match &t.origin {
+                            QueuedSubOrigin::Disk(p) => SoftsubSource::File(p.clone()),
+                            QueuedSubOrigin::ActiveProject => {
+                                if s.ctrl.subtitle.cues.is_empty() {
+                                    return None;
+                                }
+                                SoftsubSource::InMemory {
+                                    subtitle: s.ctrl.subtitle.clone(),
+                                    prefer_ass,
+                                }
+                            }
+                        };
+                        Some(SoftsubTrackSpec {
+                            source,
+                            lang_code: lang_preset(t.lang_idx).code.to_string(),
+                            title: t.title.clone(),
+                            is_default: t.is_default,
+                        })
+                    })
+                    .collect()
+            };
+
+            if s.vt_mode == 1 && attach_tracks.is_empty() {
+                if let Some(u) = uw.upgrade() {
+                    u.set_vt_result_ok(false);
+                    u.set_vt_result_is_error(true);
+                    u.set_vt_result_status(SharedString::from(if is_persian {
+                        "لطفاً حداقل یک فایل زیرنویس اضافه کنید"
+                    } else {
+                        "Please add at least one subtitle file"
+                    }));
+                }
+                return;
+            }
+
+            let req = VideoMuxRequest {
+                input_video,
+                output_dir: s.vt_output_folder.clone(),
+                output_filename: s.vt_output_filename.clone(),
+                container,
+                keep_existing_subs: s.vt_keep_existing_subs,
+                attach_tracks,
+                probe: s.vt_video_probe.clone(),
+            };
+
+            let cancel = VideoJobCancelHandle::new();
+            if let Ok(mut guard) = cancel_slot.lock() {
+                *guard = Some(cancel.clone());
+            }
+            running.store(true, Ordering::SeqCst);
+
+            if let Some(u) = uw.upgrade() {
+                u.set_vt_is_running(true);
+                u.set_vt_progress(0);
+                u.set_vt_progress_detail(SharedString::from(if is_persian {
+                    "در حال آماده‌سازی FFmpeg..."
+                } else {
+                    "Starting FFmpeg..."
+                }));
+                u.set_vt_result_status(SharedString::from(""));
+                u.set_vt_result_ok(false);
+                u.set_vt_result_is_error(false);
+            }
+
+            let uw_bg = uw.clone();
+            let running_bg = Arc::clone(&running);
+            let cancel_slot_bg = Arc::clone(&cancel_slot);
+            let temp_dir = app_temp_dir();
+
+            std::thread::spawn(move || {
+                let uw_prog = uw_bg.clone();
+                let mut on_prog = move |p: video_tools::VideoJobProgress| {
+                    let uw_inner = uw_prog.clone();
+                    let detail = if p.speed_label.is_empty() {
+                        p.time_label
+                    } else {
+                        format!("{} · {}", p.time_label, p.speed_label)
+                    };
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(u) = uw_inner.upgrade() {
+                            u.set_vt_progress(p.percent);
+                            u.set_vt_progress_detail(SharedString::from(detail));
+                        }
+                    });
+                };
+
+                let outcome = run_video_mux_blocking(&req, &temp_dir, &cancel, &mut on_prog);
+
+                running_bg.store(false, Ordering::SeqCst);
+                if let Ok(mut guard) = cancel_slot_bg.lock() {
+                    *guard = None;
+                }
+
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(u) = uw_bg.upgrade() {
+                        u.set_vt_is_running(false);
+                        match outcome {
+                            VideoJobOutcome::Success {
+                                output_path,
+                                bytes,
+                                elapsed_ms,
+                                attached_sub_count,
+                                skipped_bitmap_subs,
+                            } => {
+                                u.set_vt_progress(100);
+                                u.set_vt_result_ok(true);
+                                u.set_vt_result_is_error(false);
+                                u.set_vt_result_status(SharedString::from(format_success_summary(
+                                    &output_path,
+                                    bytes,
+                                    elapsed_ms,
+                                    attached_sub_count,
+                                    skipped_bitmap_subs,
+                                    is_persian,
+                                )));
+                            }
+                            VideoJobOutcome::Cancelled => {
+                                u.set_vt_result_ok(false);
+                                u.set_vt_result_is_error(false);
+                                u.set_vt_result_status(SharedString::from(if is_persian {
+                                    "عملیات لغو شد و فایل ناقص پاک گردید"
+                                } else {
+                                    "Operation cancelled and partial file cleaned up"
+                                }));
+                            }
+                            VideoJobOutcome::Failed(err) => {
+                                u.set_vt_result_ok(false);
+                                u.set_vt_result_is_error(true);
+                                u.set_vt_result_status(SharedString::from(err));
+                            }
+                        }
+                    }
+                });
+            });
+        });
+    }
+    {
+        let cancel_slot = Arc::clone(&vt_cancel_handle);
+        ui.on_vt_cancel_job(move || {
+            if let Ok(guard) = cancel_slot.lock()
+                && let Some(ref handle) = *guard
+            {
+                handle.cancel();
+            }
+        });
+    }
 
     {
         let uw = ui_weak.clone();
@@ -1708,7 +2357,14 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         let uw = ui_weak.clone();
         ui.on_browser_confirm_folder(move |folder| {
             let mut s = st.borrow_mut();
-            s.export_folder = PathBuf::from(folder.as_str());
+            match s.browse_purpose {
+                BrowsePurpose::VideoToolOutputFolder => {
+                    s.vt_output_folder = PathBuf::from(folder.as_str());
+                }
+                _ => {
+                    s.export_folder = PathBuf::from(folder.as_str());
+                }
+            }
             if let Some(u) = uw.upgrade() {
                 u.set_browser_open(false);
                 sync_to_window(&u, &s);
@@ -1893,7 +2549,31 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                         }
                     }
                 }
-                BrowsePurpose::ExportFolder => {}
+                BrowsePurpose::VideoToolInputVideo => {
+                    let mut s = st.borrow_mut();
+                    s.set_vt_input_video(path);
+                    if let Some(u) = uw.upgrade() {
+                        u.set_browser_open(false);
+                        u.set_vt_output_filename(SharedString::from(s.vt_output_filename.as_str()));
+                        u.set_vt_result_status(SharedString::from(""));
+                        u.set_vt_result_ok(false);
+                        u.set_vt_result_is_error(false);
+                        sync_to_window(&u, &s);
+                    }
+                }
+                BrowsePurpose::VideoToolInputSub => {
+                    let mut s = st.borrow_mut();
+                    s.add_vt_disk_sub(path);
+                    if let Some(u) = uw.upgrade() {
+                        u.set_browser_open(false);
+                        u.set_vt_output_filename(SharedString::from(s.vt_output_filename.as_str()));
+                        u.set_vt_result_status(SharedString::from(""));
+                        u.set_vt_result_ok(false);
+                        u.set_vt_result_is_error(false);
+                        sync_to_window(&u, &s);
+                    }
+                }
+                BrowsePurpose::ExportFolder | BrowsePurpose::VideoToolOutputFolder => {}
             }
         });
     }

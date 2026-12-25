@@ -19,6 +19,19 @@ pub enum BrowsePurpose {
     TranslatedSub,
     /// Pick any destination directory for exporting.
     ExportFolder,
+    /// Pick an input video file for Video Tools (Remux / Softsub).
+    VideoToolInputVideo,
+    /// Pick an input subtitle file for Video Tools Softsub Mux.
+    VideoToolInputSub,
+    /// Pick a destination folder for Video Tools output.
+    VideoToolOutputFolder,
+}
+
+impl BrowsePurpose {
+    /// Returns `true` when the browser is selecting a directory rather than a file.
+    pub fn is_folder_mode(self) -> bool {
+        matches!(self, Self::ExportFolder | Self::VideoToolOutputFolder)
+    }
 }
 
 /// One row shown inside the built-in directory browser.
@@ -95,7 +108,8 @@ fn is_sub_ext(ext: &str) -> bool {
     matches!(ext, "srt" | "ass" | "ssa" | "vtt" | "sbv" | "sub" | "ttml" | "xml")
 }
 
-fn fmt_size(bytes: u64) -> String {
+/// Formats a byte count into a compact human-readable string (`B` / `KB` / `MB` / `GB`).
+pub fn fmt_size(bytes: u64) -> String {
     if bytes >= 1_073_741_824 {
         format!("{:.1} GB", bytes as f64 / 1_073_741_824.0)
     } else if bytes >= 1_048_576 {
@@ -129,16 +143,18 @@ pub fn list_directory(dir: &Path, purpose: BrowsePurpose) -> Result<Vec<DirEntry
                 is_dir: true,
                 size_label: "Folder".to_string(),
             });
-        } else if purpose != BrowsePurpose::ExportFolder {
+        } else if !purpose.is_folder_mode() {
             let ext = path
                 .extension()
                 .and_then(|e| e.to_str())
                 .unwrap_or("")
                 .to_ascii_lowercase();
             let keep = match purpose {
-                BrowsePurpose::Video => is_video_ext(&ext),
-                BrowsePurpose::ReferenceSub | BrowsePurpose::TranslatedSub => is_sub_ext(&ext),
-                BrowsePurpose::ExportFolder => false,
+                BrowsePurpose::Video | BrowsePurpose::VideoToolInputVideo => is_video_ext(&ext),
+                BrowsePurpose::ReferenceSub
+                | BrowsePurpose::TranslatedSub
+                | BrowsePurpose::VideoToolInputSub => is_sub_ext(&ext),
+                BrowsePurpose::ExportFolder | BrowsePurpose::VideoToolOutputFolder => false,
             };
             if keep {
                 files.push(DirEntryItem {

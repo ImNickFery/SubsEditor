@@ -105,6 +105,13 @@ fn data_dir() -> PathBuf {
     dir
 }
 
+/// Returns a writable application-scoped temporary directory (safe on Android 15 & Desktop).
+pub fn app_temp_dir() -> PathBuf {
+    let dir = data_dir().join("tmp");
+    let _ = fs::create_dir_all(&dir);
+    dir
+}
+
 /// Loads persisted user settings (fonts, BiDi mode, updater preferences).
 pub fn load_settings() -> AppSettings {
     let path = data_dir().join("settings.cfg");

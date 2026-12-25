@@ -11,7 +11,7 @@ import "./fonts/Ravi-Regular.ttf";
 import "./fonts/Ravi-Bold.ttf";
 import "./fonts/FarKhodkar-Regular.ttf";
 
-import { Tokens, CueRowData, ProjectItemData, QcIssueItemData, FontOptionData, DirEntryData, ShortcutData, SubTrackData, SearchHitData } from "tokens.slint";
+import { Tokens, CueRowData, ProjectItemData, QcIssueItemData, FontOptionData, DirEntryData, ShortcutData, SubTrackData, SearchHitData, AttachedSubData } from "tokens.slint";
 import { ProjectHubScreen } from "screens/project_hub.slint";
 import { EditorScreen } from "screens/editor.slint";
 import { SettingsSheet } from "screens/settings_sheet.slint";
@@ -20,8 +20,9 @@ import { FileBrowserSheet } from "screens/file_browser_sheet.slint";
 import { ExportSheet } from "screens/export_sheet.slint";
 import { SyncSheet } from "screens/sync_sheet.slint";
 import { SearchSheet } from "screens/search_sheet.slint";
+import { VideoToolsSheet } from "screens/video_tools_sheet.slint";
 
-export { CueRowData, ProjectItemData, QcIssueItemData, FontOptionData, DirEntryData, ShortcutData, SubTrackData, SearchHitData }
+export { CueRowData, ProjectItemData, QcIssueItemData, FontOptionData, DirEntryData, ShortcutData, SubTrackData, SearchHitData, AttachedSubData }
 
 export component AppWindow inherits Window {
     title: "Subs Editor";
@@ -40,6 +41,7 @@ export component AppWindow inherits Window {
     in-out property <bool> export-open: false;
     in-out property <bool> sync-open: false;
     in-out property <bool> search-open: false;
+    in-out property <bool> video-tools-open: false;
     in-out property <bool> is-persian: false;
     in property <string> ui-font-family: "";
     in property <string> active-font-family: "Vazirmatn";
@@ -55,7 +57,7 @@ export component AppWindow inherits Window {
     in property <int> sub-font-en-idx: 0;
 
     // Auto-update state
-    in property <string> current-version: "0.1.0";
+    in property <string> current-version: "0.1.1";
     in property <bool> auto-check-updates: true;
     in property <bool> update-available: false;
     in property <string> update-tag: "";
@@ -111,6 +113,26 @@ export component AppWindow inherits Window {
     in property <string> sync-status: "";
     in property <int> total-cue-count: 0;
 
+    // Video Tools (Remux, Multi-Softsub & Combined) state
+    in property <int> vt-mode: 0;
+    in property <string> vt-video-path: "";
+    in property <string> vt-video-info: "";
+    in property <string> vt-pipeline-summary: "";
+    in property <bool> vt-has-project-video: false;
+    in property <bool> vt-has-project-sub: false;
+    in property <string> vt-project-sub-label: "";
+    in property <[AttachedSubData]> vt-attached-subs;
+    in property <int> vt-output-container: 1;
+    in property <bool> vt-keep-existing-subs: true;
+    in-out property <string> vt-output-filename: "";
+    in property <string> vt-output-folder: "";
+    in property <bool> vt-is-running: false;
+    in property <int> vt-progress: 0;
+    in property <string> vt-progress-detail: "";
+    in property <string> vt-result-status: "";
+    in property <bool> vt-result-ok: false;
+    in property <bool> vt-result-is-error: false;
+
     in property <bool> has-active-project: false;
     in property <string> active-project-name: "";
     in property <string> active-project-meta: "";
@@ -161,6 +183,22 @@ export component AppWindow inherits Window {
     callback open-editor();
     callback create-new-project();
     callback open-import();
+    callback open-video-tools();
+    callback close-video-tools();
+    callback vt-set-mode(int);
+    callback vt-pick-video();
+    callback vt-use-project-video();
+    callback vt-add-sub-file();
+    callback vt-add-project-sub();
+    callback vt-remove-sub(int);
+    callback vt-set-sub-lang(int, int);
+    callback vt-set-sub-title(int, string);
+    callback vt-toggle-sub-default(int);
+    callback vt-set-output-container(int);
+    callback vt-toggle-keep-existing-subs();
+    callback vt-pick-output-folder();
+    callback vt-start-job(string);
+    callback vt-cancel-job();
     callback close-import();
     callback pick-video();
     callback pick-ref-sub();
@@ -284,6 +322,7 @@ export component AppWindow inherits Window {
                 open-editor => { root.open-editor(); }
                 create-new-project => { root.create-new-project(); }
                 open-import => { root.open-import(); }
+                open-video-tools => { root.open-video-tools(); }
                 toggle-language => { root.toggle-language(); }
                 open-settings => { root.open-settings(); }
                 download-install-update => { root.download-install-update(); }
@@ -469,6 +508,46 @@ export component AppWindow inherits Window {
                 apply-preset(p) => { root.search-apply-preset(p); }
                 replace-all => { root.search-replace-all(); }
                 jump-to-hit(id) => { root.search-jump-to-hit(id); }
+            }
+
+            if root.video-tools-open: VideoToolsSheet {
+                width: 100%; height: 100%;
+                is-persian: root.is-persian;
+                ui-font-family: root.ui-font-family;
+                ffmpeg-status: root.ffmpeg-status;
+                mode: root.vt-mode;
+                input-video-path: root.vt-video-path;
+                input-video-info: root.vt-video-info;
+                pipeline-summary: root.vt-pipeline-summary;
+                has-project-video: root.vt-has-project-video;
+                has-project-sub: root.vt-has-project-sub;
+                project-sub-label: root.vt-project-sub-label;
+                attached-subs: root.vt-attached-subs;
+                output-container: root.vt-output-container;
+                keep-existing-subs: root.vt-keep-existing-subs;
+                output-filename <=> root.vt-output-filename;
+                output-folder: root.vt-output-folder;
+                is-running: root.vt-is-running;
+                progress: root.vt-progress;
+                progress-detail: root.vt-progress-detail;
+                result-status: root.vt-result-status;
+                result-ok: root.vt-result-ok;
+                result-is-error: root.vt-result-is-error;
+                close => { root.close-video-tools(); }
+                set-mode(m) => { root.vt-set-mode(m); }
+                pick-video => { root.vt-pick-video(); }
+                use-project-video => { root.vt-use-project-video(); }
+                add-sub-file => { root.vt-add-sub-file(); }
+                add-project-sub => { root.vt-add-project-sub(); }
+                remove-sub(i) => { root.vt-remove-sub(i); }
+                set-sub-lang(i, l) => { root.vt-set-sub-lang(i, l); }
+                set-sub-title(i, t) => { root.vt-set-sub-title(i, t); }
+                toggle-sub-default(i) => { root.vt-toggle-sub-default(i); }
+                set-output-container(c) => { root.vt-set-output-container(c); }
+                toggle-keep-existing-subs => { root.vt-toggle-keep-existing-subs(); }
+                pick-output-folder => { root.vt-pick-output-folder(); }
+                start-job(fname) => { root.vt-start-job(fname); }
+                cancel-job => { root.vt-cancel-job(); }
             }
 
             if root.browser-open: FileBrowserSheet {
