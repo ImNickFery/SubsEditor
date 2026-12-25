@@ -11,7 +11,7 @@ import "./fonts/Ravi-Regular.ttf";
 import "./fonts/Ravi-Bold.ttf";
 import "./fonts/FarKhodkar-Regular.ttf";
 
-import { Tokens, CueRowData, ProjectItemData, QcIssueItemData, FontOptionData, DirEntryData, ShortcutData, SubTrackData, SearchHitData, AttachedSubData, RulerTickData } from "tokens.slint";
+import { Tokens, CueRowData, ProjectItemData, QcIssueItemData, FontOptionData, DirEntryData, ShortcutData, SubTrackData, SearchHitData, AttachedSubData, RulerTickData, WaveformBlockLabel } from "tokens.slint";
 import { ProjectHubScreen } from "screens/project_hub.slint";
 import { EditorScreen } from "screens/editor.slint";
 import { SettingsSheet } from "screens/settings_sheet.slint";
@@ -22,7 +22,7 @@ import { SyncSheet } from "screens/sync_sheet.slint";
 import { SearchSheet } from "screens/search_sheet.slint";
 import { VideoToolsSheet } from "screens/video_tools_sheet.slint";
 
-export { CueRowData, ProjectItemData, QcIssueItemData, FontOptionData, DirEntryData, ShortcutData, SubTrackData, SearchHitData, AttachedSubData, RulerTickData }
+export { CueRowData, ProjectItemData, QcIssueItemData, FontOptionData, DirEntryData, ShortcutData, SubTrackData, SearchHitData, AttachedSubData, RulerTickData, WaveformBlockLabel }
 
 export component AppWindow inherits Window {
     title: "Subs Editor";
@@ -57,7 +57,7 @@ export component AppWindow inherits Window {
     in property <int> sub-font-en-idx: 0;
 
     // Auto-update state
-    in property <string> current-version: "0.2.7";
+    in property <string> current-version: "0.2.8";
     in property <bool> auto-check-updates: true;
     in property <bool> update-available: false;
     in property <string> update-tag: "";
@@ -180,6 +180,7 @@ export component AppWindow inherits Window {
     in property <int> active-severity: 0;
     in property <image> waveform-image;
     in property <[RulerTickData]> ruler-ticks;
+    in property <[WaveformBlockLabel]> block-labels;
     in property <image> video-frame-image;
     in property <bool> has-video-frame: false;
     in property <bool> is-playing: false;
@@ -404,6 +405,7 @@ export component AppWindow inherits Window {
                 active-severity: root.active-severity;
                 waveform-image: root.waveform-image;
                 ruler-ticks: root.ruler-ticks;
+                block-labels: root.block-labels;
                 video-frame-image: root.video-frame-image;
                 has-video-frame: root.has-video-frame;
                 is-playing: root.is-playing;

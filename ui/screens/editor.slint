@@ -1,4 +1,4 @@
-import { Tokens, CueRowData, QcIssueItemData, RulerTickData } from "../tokens.slint";
+import { Tokens, CueRowData, QcIssueItemData, RulerTickData, WaveformBlockLabel } from "../tokens.slint";
 import { CpsVuMeter } from "../components/cps_vu.slint";
 import { WaveformTimeline } from "../components/waveform.slint";
 import { UndoIcon, RedoIcon, QcFlagIcon, LockIcon, MenuIcon, GridPresetIcon, CloseIcon, SettingsIcon, ExportIcon, ChevronIcon, EditIcon, SyncIcon, SearchIcon, PlayIcon, PauseIcon, RewindIcon, HomeIcon, FolderIcon, FilmIcon } from "../components/icons.slint";
@@ -68,6 +68,7 @@ export component EditorScreen inherits Rectangle {
     // Waveform & video preview state
     in property <image> waveform-image;
     in property <[RulerTickData]> ruler-ticks;
+    in property <[WaveformBlockLabel]> block-labels;
     in property <image> video-frame-image;
     in property <bool> has-video-frame: false;
     in property <bool> is-playing: false;
@@ -733,6 +734,7 @@ export component EditorScreen inherits Rectangle {
                         height: root.studio-preset == 2 ? 220px : 156px;
                         waveform-image: root.waveform-image;
                         ruler-ticks: root.ruler-ticks;
+                        block-labels: root.block-labels;
                         playhead-tc: root.playhead-tc;
                         playhead-ratio: root.playhead-ratio;
                         scroll-ratio: root.waveform-scroll-ratio;
@@ -997,6 +999,7 @@ export component EditorScreen inherits Rectangle {
                     compact: true;
                     waveform-image: root.waveform-image;
                     ruler-ticks: root.ruler-ticks;
+                    block-labels: root.block-labels;
                     playhead-tc: root.playhead-tc;
                     playhead-ratio: root.playhead-ratio;
                     scroll-ratio: root.waveform-scroll-ratio;
@@ -1935,6 +1938,7 @@ export component EditorScreen inherits Rectangle {
                     vertical-stretch: 1;
                     waveform-image: root.waveform-image;
                     ruler-ticks: root.ruler-ticks;
+                    block-labels: root.block-labels;
                     playhead-tc: root.playhead-tc;
                     playhead-ratio: root.playhead-ratio;
                     scroll-ratio: root.waveform-scroll-ratio;

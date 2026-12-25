@@ -1,10 +1,11 @@
-import { Tokens, RulerTickData } from "../tokens.slint";
+import { Tokens, RulerTickData, WaveformBlockLabel } from "../tokens.slint";
 
 // Subtitle Edit-inspired studio waveform timeline backed by pure Rust RGBA buffer
 // from `crates/sub_media::WaveformMipmap`. Time axis is strictly LTR even in Persian RTL UI.
 export component WaveformTimeline inherits Rectangle {
     in property <image> waveform-image;
     in property <[RulerTickData]> ruler-ticks;
+    in property <[WaveformBlockLabel]> block-labels;
     in property <string> playhead-tc: "00:00.0";
     in property <float> playhead-ratio: 0.45; // 0..1 across visible window
     in property <string> zoom-label: "1.0x";
@@ -179,6 +180,36 @@ export component WaveformTimeline inherits Rectangle {
                 height: Math.max(1px, parent.height - 20px);
                 source: root.waveform-image;
                 image-fit: fill;
+            }
+
+            // Crisp native vector cue number badges (#1, #2, ...) tucked in each block's top-left corner
+            for blk in root.block-labels: Rectangle {
+                x: parent.width * blk.x-ratio + 4px;
+                y: 20px + (blk.two-lanes && blk.lane == 1 ? (parent.height - 20px) / 2 + 2px : 3px);
+                width: Math.max(0px, parent.width * blk.w-ratio - 8px);
+                height: 14px;
+                clip: true;
+
+                if blk.w-ratio >= 0.055: HorizontalLayout {
+                    alignment: start;
+                    Rectangle {
+                        height: 14px;
+                        border-radius: 3px;
+                        background: blk.is-selected ? #1c1505d8 : #090d14c4;
+                        HorizontalLayout {
+                            padding-left: 4px;
+                            padding-right: 4px;
+                            Text {
+                                text: blk.label;
+                                font-size: 8.5px;
+                                font-weight: blk.is-selected ? 700 : 600;
+                                color: blk.is-selected ? #fde68a : #dbe4f0;
+                                vertical-alignment: center;
+                                horizontal-alignment: left;
+                            }
+                        }
+                    }
+                }
             }
 
             // Crisp coral-red Subtitle Edit playhead needle (hidden when scrolled off-screen; zero drag lag)

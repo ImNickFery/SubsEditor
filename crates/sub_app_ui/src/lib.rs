@@ -607,16 +607,18 @@ fn compute_ruler_ticks(state: &UiState) -> Vec<RulerTickData> {
 }
 
 /// Subtitle Edit-inspired pure Rust viewport-culled waveform renderer:
-/// - Studio-dark canvas with 1s/5s vertical grid lines
-/// - Auto-gained emerald-green Peak + RMS audio envelope (supports full 4-hour movies via streaming SWFM)
-/// - Translucent Subtitle Edit slate-blue inactive blocks + luminous amber active block (uses cached QC severity)
+/// - Studio-dark canvas with whisper-quiet 1s/5s vertical grid lines
+/// - Auto-gained emerald-green Peak + RMS audio envelope
+/// - Unmistakable cue boundaries: 2px dark gutter seam, subtle alternating parity tint,
+///   distinct 2px Start/End edge bars with corner notches, 3px amber drag handles with grip tabs,
+///   and native vector `#N` block labels (NO harsh full-width horizontal lines)
 /// - Golden shot-change markers + bottom Speech VAD strip
 fn render_waveform_image(
     state: &UiState,
     sev_map: &BTreeMap<usize, QcSeverity>,
     width: u32,
     height: u32,
-) -> Image {
+) -> (Image, Vec<WaveformBlockLabel>) {
     let mut buf = SharedPixelBuffer::<Rgba8Pixel>::new(width, height);
     let pixels = buf.make_mut_slice();
     let set_px = |px: &mut [Rgba8Pixel], x: i32, y: i32, r: u8, g: u8, b: u8| {
@@ -663,7 +665,8 @@ fn render_waveform_image(
         let tx = ms_to_x(tick);
         let is_major = tick % major == 0;
         if is_major || minor >= 500 {
-            let (gr, gg, gb) = if is_major { (26, 33, 42) } else { (17, 22, 28) };
+            // Whisper-quiet grid so cue start/end boundaries always stand out unmistakably
+            let (gr, gg, gb) = if is_major { (20, 26, 33) } else { (14, 18, 24) };
             for y in 0..(height as i32 - 5) {
                 set_px(pixels, tx, y, gr, gg, gb);
             }
@@ -735,6 +738,7 @@ fn render_waveform_image(
     // 3. Viewport-culled translucent Subtitle Edit cue blocks (O(visible cues), zero duplicate QC!)
     struct VisCue {
         id: u64,
+        num: usize,
         start_ms: i64,
         end_ms: i64,
         lane: u8,
@@ -758,6 +762,7 @@ fn render_waveform_image(
         };
         visible.push(VisCue {
             id: c.id,
+            num: idx + 1,
             start_ms: cs,
             end_ms: ce,
             lane,
@@ -766,6 +771,8 @@ fn render_waveform_image(
     }
     // Paint selected cue last so its amber borders stay cleanly above neighbors
     visible.sort_by_key(|b| b.id == state.active_cue_id);
+
+    let mut block_labels: Vec<WaveformBlockLabel> = Vec::with_capacity(visible.len());
 
     for blk in visible {
         let x1 = ms_to_x(blk.start_ms).max(0);
@@ -777,53 +784,129 @@ fn render_waveform_image(
         let (y1, y2) = if !any_overlap {
             (wave_top + 2, wave_bot - 2)
         } else if blk.lane == 0 {
-            (wave_top + 2, mid_y - 1)
+            (wave_top + 2, mid_y - 2)
         } else {
-            (mid_y + 1, wave_bot - 2)
+            (mid_y + 2, wave_bot - 2)
         };
 
+        // Crisp 1px dark outer gutter slit separates touching/tightly-spaced consecutive cues cleanly
+        let (gx1, gx2) = if x2 - x1 >= 8 {
+            for y in y1..=y2 {
+                set_px(pixels, x1, y, 7, 9, 12);
+                set_px(pixels, x2, y, 7, 9, 12);
+            }
+            (x1 + 1, x2 - 1)
+        } else {
+            (x1, x2)
+        };
+
+        // Subtle alternating parity shade (cobalt vs indigo) makes adjacent cue boundaries pop effortlessly
+        let is_odd = (blk.num & 1) == 1;
         let (fr, fg, fb, fa) = if is_sel {
-            (251, 191, 36, 58) // Warm luminous amber overlay for active cue
+            (251, 191, 36, 60) // Warm luminous amber overlay for active cue
         } else if blk.sev == Some(QcSeverity::Error) {
-            (229, 72, 77, 48)
+            (229, 72, 77, 50)
         } else if blk.sev == Some(QcSeverity::Warning) {
-            (217, 164, 65, 42)
+            (217, 164, 65, 44)
+        } else if is_odd {
+            (108, 102, 238, 46) // Subtle deep indigo-slate for odd cues
         } else {
-            (59, 130, 246, 48) // Classic Subtitle Edit translucent slate-blue
+            (48, 126, 236, 46) // Classic Subtitle Edit cool cobalt for even cues
         };
 
-        let (br, bg, bb) = if is_sel {
-            (251, 191, 36)
+        // Distinct Start (brighter) vs End (slightly softer) vertical boundary colors
+        let (sr, sg, sb, er, eg, eb) = if is_sel {
+            (251, 191, 36, 251, 191, 36)
         } else if blk.sev == Some(QcSeverity::Error) {
-            (229, 72, 77)
+            (244, 104, 108, 210, 68, 72)
         } else if blk.sev == Some(QcSeverity::Warning) {
-            (217, 164, 65)
+            (238, 184, 78, 196, 146, 56)
+        } else if is_odd {
+            (165, 160, 255, 118, 114, 216)
         } else {
-            (96, 165, 250)
+            (128, 198, 255, 86, 146, 218)
         };
 
         for y in y1..=y2 {
-            for x in (x1 + 1)..x2 {
+            for x in (gx1 + 1)..gx2 {
                 blend_px(pixels, x, y, fr, fg, fb, fa);
             }
         }
 
+        // Crisp vertical Start & End boundary bars + tiny corner bracket notches (no full horizontal lines)
+        let notch = if is_sel { 6 } else { 5 };
+        let b_mid = (y1 + y2) / 2;
         for y in y1..=y2 {
             if is_sel {
-                set_px(pixels, x1, y, br, bg, bb);
-                set_px(pixels, x2, y, br, bg, bb);
-                if x1 + 1 < x2 {
-                    set_px(pixels, x1 + 1, y, br, bg, bb);
-                    set_px(pixels, x1 + 2, y, br, bg, bb);
+                set_px(pixels, gx1, y, sr, sg, sb);
+                set_px(pixels, gx2, y, er, eg, eb);
+                if gx1 + 1 < gx2 {
+                    set_px(pixels, gx1 + 1, y, sr, sg, sb);
                 }
-                if x2 - 1 > x1 {
-                    set_px(pixels, x2 - 1, y, br, bg, bb);
-                    set_px(pixels, x2 - 2, y, br, bg, bb);
+                if gx1 + 2 < gx2 {
+                    set_px(pixels, gx1 + 2, y, sr, sg, sb);
+                }
+                if gx2 - 1 > gx1 {
+                    set_px(pixels, gx2 - 1, y, er, eg, eb);
+                }
+                if gx2 - 2 > gx1 {
+                    set_px(pixels, gx2 - 2, y, er, eg, eb);
+                }
+                // Tactile centered bright-gold grip tabs on active Start & End handles
+                if (y - b_mid).abs() <= 9 && gx2 - gx1 >= 14 {
+                    set_px(pixels, gx1 + 1, y, 254, 240, 138);
+                    set_px(pixels, gx1 + 2, y, 254, 240, 138);
+                    set_px(pixels, gx1 + 3, y, 254, 240, 138);
+                    set_px(pixels, gx2 - 1, y, 254, 240, 138);
+                    set_px(pixels, gx2 - 2, y, 254, 240, 138);
+                    set_px(pixels, gx2 - 3, y, 254, 240, 138);
                 }
             } else {
-                blend_px(pixels, x1, y, br, bg, bb, 135);
-                blend_px(pixels, x2, y, br, bg, bb, 135);
+                blend_px(pixels, gx1, y, sr, sg, sb, 220);
+                if gx1 + 1 < gx2 {
+                    blend_px(pixels, gx1 + 1, y, sr, sg, sb, 170);
+                }
+                blend_px(pixels, gx2, y, er, eg, eb, 195);
+                if gx2 - 1 > gx1 {
+                    blend_px(pixels, gx2 - 1, y, er, eg, eb, 135);
+                }
             }
+        }
+
+        // Tiny inward corner bracket ticks (┌ └ and ┐ ┘) define exact block corners without horizontal lines
+        if gx2 - gx1 >= 12 {
+            let l_end = (gx1 + notch).min(gx2 - 1);
+            let r_start = (gx2 - notch).max(gx1 + 1);
+            let a_l = if is_sel { 255 } else { 205 };
+            let a_r = if is_sel { 255 } else { 180 };
+            for x in gx1..=l_end {
+                blend_px(pixels, x, y1, sr, sg, sb, a_l);
+                blend_px(pixels, x, y2, sr, sg, sb, a_l);
+            }
+            for x in r_start..=gx2 {
+                blend_px(pixels, x, y1, er, eg, eb, a_r);
+                blend_px(pixels, x, y2, er, eg, eb, a_r);
+            }
+        }
+
+        // Record native vector cue number badge (#N) for clean crisp rendering above bitmap
+        let w_ratio = (gx2 - gx1).max(0) as f32 / width as f32;
+        if w_ratio >= 0.055 {
+            block_labels.push(WaveformBlockLabel {
+                x_ratio: gx1 as f32 / width as f32,
+                w_ratio,
+                label: SharedString::from(format!("#{}", blk.num)),
+                is_selected: is_sel,
+                lane: blk.lane as i32,
+                two_lanes: any_overlap,
+            });
+        }
+    }
+
+    // Crisp horizontal lane separator when overlapping cues split into 2 vertical tracks
+    if any_overlap {
+        for x in 0..width as i32 {
+            set_px(pixels, x, mid_y, 7, 9, 12);
         }
     }
 
@@ -863,7 +946,7 @@ fn render_waveform_image(
         }
     }
 
-    Image::from_rgba8(buf)
+    (Image::from_rgba8(buf), block_labels)
 }
 
 static FRAME_FETCHER: OnceLock<FrameFetcher> = OnceLock::new();
@@ -1006,7 +1089,9 @@ fn sync_waveform_fast(ui: &AppWindow, state: &UiState) {
     ui.set_playhead_tc(SharedString::from(fmt_tc_short(state.playhead_ms)));
     ui.set_ruler_ticks(ModelRc::new(VecModel::from(compute_ruler_ticks(state))));
     let sev_guard = state.cached_sev_map.borrow();
-    ui.set_waveform_image(render_waveform_image(state, &sev_guard, 720, 140));
+    let (wf_img, wf_labels) = render_waveform_image(state, &sev_guard, 720, 140);
+    ui.set_waveform_image(wf_img);
+    ui.set_block_labels(ModelRc::new(VecModel::from(wf_labels)));
     sync_video_overlay(ui, state);
 }
 
@@ -1552,7 +1637,9 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
     ui.set_waveform_thumb_ratio(thumb_ratio);
     ui.set_playhead_tc(SharedString::from(fmt_tc_short(state.playhead_ms)));
     ui.set_ruler_ticks(ModelRc::new(VecModel::from(compute_ruler_ticks(state))));
-    ui.set_waveform_image(render_waveform_image(state, &sev_map, 720, 140));
+    let (wf_img, wf_labels) = render_waveform_image(state, &sev_map, 720, 140);
+    ui.set_waveform_image(wf_img);
+    ui.set_block_labels(ModelRc::new(VecModel::from(wf_labels)));
     sync_video_overlay(ui, state);
 }
 
