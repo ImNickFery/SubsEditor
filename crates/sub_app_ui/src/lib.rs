@@ -944,16 +944,13 @@ fn snap_drag_edge_ms(
     let min_gap = state.ctrl.qc_profile.min_gap_ms.max(0);
     if is_start && active_idx > 0 {
         let neighbor = state.ctrl.subtitle.cues[active_idx - 1].end.as_millis_rounded() + min_gap;
-        let d = (raw_ms - neighbor).abs();
-        if d < best_dist {
-            best_dist = d;
+        if (raw_ms - neighbor).abs() < best_dist {
             best = neighbor;
         }
     } else if !is_start && active_idx + 1 < state.ctrl.subtitle.cues.len() {
         let neighbor =
             (state.ctrl.subtitle.cues[active_idx + 1].start.as_millis_rounded() - min_gap).max(0);
-        let d = (raw_ms - neighbor).abs();
-        if d < best_dist {
+        if (raw_ms - neighbor).abs() < best_dist {
             best = neighbor;
         }
     }
@@ -3944,7 +3941,8 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         let uw = ui_weak.clone();
         ui.on_text_edited(move |next| {
             let mut s = st.borrow_mut();
-            if let Some(c) = s.ctrl.subtitle.cues.iter_mut().find(|c| c.id == s.active_cue_id)
+            let active_id = s.active_cue_id;
+            if let Some(c) = s.ctrl.subtitle.cues.iter_mut().find(|c| c.id == active_id)
                 && c.text != next.as_str()
             {
                 c.text = next.to_string();
@@ -4542,10 +4540,16 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 .iter()
                 .find(|iss| iss.cue_number > cur_idx)
                 .unwrap_or(&pool[0]);
-            if let Some(cue) = s.ctrl.subtitle.cues.get(picked.cue_number.saturating_sub(1)) {
-                s.active_cue_id = cue.id;
-                s.playhead_ms = cue.start.as_millis_rounded();
-                s.center_ms = s.playhead_ms;
+            let target = s
+                .ctrl
+                .subtitle
+                .cues
+                .get(picked.cue_number.saturating_sub(1))
+                .map(|cue| (cue.id, cue.start.as_millis_rounded()));
+            if let Some((cid, start_ms)) = target {
+                s.active_cue_id = cid;
+                s.playhead_ms = start_ms;
+                s.center_ms = start_ms;
             }
             if let Some(ref vp) = s.video_path {
                 spawn_video_frame_fetch(uw.clone(), vp.clone(), s.playhead_ms, s.video_w, s.video_h);
