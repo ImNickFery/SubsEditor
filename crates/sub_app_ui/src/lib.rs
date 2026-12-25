@@ -2387,9 +2387,12 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             if let Some(idx) = s.ctrl.subtitle.cues.iter().position(|c| c.id == s.active_cue_id)
                 && idx > 0
             {
-                let prev = &s.ctrl.subtitle.cues[idx - 1];
-                s.active_cue_id = prev.id;
-                s.playhead_ms = prev.start.as_millis_rounded();
+                let (prev_id, prev_start) = {
+                    let prev = &s.ctrl.subtitle.cues[idx - 1];
+                    (prev.id, prev.start.as_millis_rounded())
+                };
+                s.active_cue_id = prev_id;
+                s.playhead_ms = prev_start;
                 s.center_ms = s.playhead_ms;
                 if let Some(ref vp) = s.video_path {
                     spawn_video_frame_fetch(uw.clone(), vp.clone(), s.playhead_ms, s.video_w, s.video_h);
@@ -2408,9 +2411,12 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             if let Some(idx) = s.ctrl.subtitle.cues.iter().position(|c| c.id == s.active_cue_id)
                 && idx + 1 < s.ctrl.subtitle.cues.len()
             {
-                let next = &s.ctrl.subtitle.cues[idx + 1];
-                s.active_cue_id = next.id;
-                s.playhead_ms = next.start.as_millis_rounded();
+                let (next_id, next_start) = {
+                    let next = &s.ctrl.subtitle.cues[idx + 1];
+                    (next.id, next.start.as_millis_rounded())
+                };
+                s.active_cue_id = next_id;
+                s.playhead_ms = next_start;
                 s.center_ms = s.playhead_ms;
                 if let Some(ref vp) = s.video_path {
                     spawn_video_frame_fetch(uw.clone(), vp.clone(), s.playhead_ms, s.video_w, s.video_h);
