@@ -8,9 +8,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to publish (e.g. V0.1.0-t1)"
+        description: "Release tag to publish (e.g. V0.1.0-p1)"
         required: false
-        default: "V0.1.0-t1"
+        default: "V0.1.0-p1"
       build_desktop:
         description: "Also build Desktop binaries (Linux/Windows/macOS)"
         required: false
@@ -277,7 +277,7 @@ jobs:
           elif [[ "${{ github.ref }}" == refs/tags/* ]]; then
             TAG="${GITHUB_REF_NAME}"
           else
-            TAG="V0.1.0-t1"
+            TAG="V0.1.0-p1"
           fi
           VER="${TAG#[vV]}"
           CORE="${VER%%[-+]*}"
@@ -478,7 +478,7 @@ jobs:
           elif [[ "${{ github.ref }}" == refs/tags/* ]]; then
             TAG="${GITHUB_REF_NAME}"
           else
-            TAG="V0.1.0-t1"
+            TAG="V0.1.0-p1"
           fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "universal_name=SubsEditor-${TAG}-android-universal.apk" >> "$GITHUB_OUTPUT"
@@ -667,7 +667,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          TAG="${{ inputs.tag || 'V0.1.0-t1' }}"
+          TAG="${{ inputs.tag || 'V0.1.0-p1' }}"
           cargo build --release -p sub_app_ui --bin subs-editor --target ${{ matrix.target }}
           cp "target/${{ matrix.target }}/release/subs-editor${{ matrix.ext }}" "SubsEditor-${TAG}-${{ matrix.out_suffix }}${{ matrix.ext }}"
 
@@ -698,7 +698,7 @@ jobs:
           elif [[ "${{ github.ref }}" == refs/tags/* ]]; then
             echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
           else
-            echo "tag=V0.1.0-t1" >> "$GITHUB_OUTPUT"
+            echo "tag=V0.1.0-p1" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Collect release assets & generate update.json
@@ -747,6 +747,7 @@ jobs:
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
           name: "Subs Editor ${{ steps.meta.outputs.tag }}"
+          prerelease: ${{ contains(steps.meta.outputs.tag, '-') }}
           generate_release_notes: true
           files: release-assets/*
           body: |

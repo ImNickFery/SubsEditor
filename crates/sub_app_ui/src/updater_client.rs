@@ -315,35 +315,63 @@ fn make_agent() -> ureq::Agent {
 }
 
 /// Checks the configured release URL synchronously (call on a background thread),
-/// automatically retrying once on transient network/TLS timeouts.
+/// automatically supporting GitHub pre-releases (`/releases?per_page=1`) and retrying once
+/// on transient network/TLS timeouts.
 pub fn check_for_update_blocking(url: &str, token: &str) -> UpdateCheckOutcome {
     let agent = make_agent();
     let tok = token.trim();
-    let mut last_err = String::new();
+    let trimmed_url = url.trim();
 
-    let mut resp_opt = None;
-    for attempt in 0..2 {
-        let mut req = agent
-            .get(url.trim())
-            .header("Accept", "application/vnd.github+json")
-            .header("User-Agent", &format!("SubsEditor/{}", current_version()));
-        if !tok.is_empty() {
-            req = req.header("Authorization", &format!("Bearer {tok}"));
+    // GitHub's `/releases/latest` skips pre-releases and returns 404 when only pre-releases exist.
+    // On pre-release builds (e.g. `V0.1.0-p1`), check `/releases?per_page=1` first so testers
+    // receive subsequent pre-releases and the stable release seamlessly; on stable builds, check
+    // `/releases/latest` first and fall back to `/releases?per_page=1` only on 404.
+    let mut candidate_urls: Vec<String> = Vec::with_capacity(2);
+    if let Some(base) = trimmed_url.strip_suffix("/releases/latest") {
+        let all_releases_url = format!("{base}/releases?per_page=1");
+        if current_version().contains('-') {
+            candidate_urls.push(all_releases_url);
+            candidate_urls.push(trimmed_url.to_string());
+        } else {
+            candidate_urls.push(trimmed_url.to_string());
+            candidate_urls.push(all_releases_url);
         }
-        match req.call() {
-            Ok(r) => {
-                resp_opt = Some(r);
-                break;
+    } else {
+        candidate_urls.push(trimmed_url.to_string());
+    }
+
+    let mut last_err = String::new();
+    let mut resp_opt = None;
+
+    'urls: for (idx, target_url) in candidate_urls.iter().enumerate() {
+        let has_fallback = idx + 1 < candidate_urls.len();
+        for attempt in 0..2 {
+            let mut req = agent
+                .get(target_url.as_str())
+                .header("Accept", "application/vnd.github+json")
+                .header("User-Agent", &format!("SubsEditor/{}", current_version()));
+            if !tok.is_empty() {
+                req = req.header("Authorization", &format!("Bearer {tok}"));
             }
-            Err(ureq::Error::StatusCode(404 | 401 | 403)) => {
-                return UpdateCheckOutcome::Failed(
-                    "Repo is private or requires a GitHub token (401/403/404)".to_string(),
-                );
-            }
-            Err(e) => {
-                last_err = format!("Network error: {e}");
-                if attempt == 0 {
-                    std::thread::sleep(Duration::from_millis(1200));
+            match req.call() {
+                Ok(r) => {
+                    resp_opt = Some(r);
+                    break 'urls;
+                }
+                Err(ureq::Error::StatusCode(404)) if has_fallback => {
+                    // Try fallback endpoint (e.g. `/releases?per_page=1` when only pre-releases exist).
+                    continue 'urls;
+                }
+                Err(ureq::Error::StatusCode(404 | 401 | 403)) => {
+                    return UpdateCheckOutcome::Failed(
+                        "Repo is private or requires a GitHub token (401/403/404)".to_string(),
+                    );
+                }
+                Err(e) => {
+                    last_err = format!("Network error: {e}");
+                    if attempt == 0 {
+                        std::thread::sleep(Duration::from_millis(1200));
+                    }
                 }
             }
         }
@@ -359,7 +387,7 @@ pub fn check_for_update_blocking(url: &str, token: &str) -> UpdateCheckOutcome {
     };
 
     let Some(info) = parse_release_json(&body, platform_asset_hint()) else {
-        return UpdateCheckOutcome::Failed("Invalid release metadata JSON".to_string());
+        return UpdateCheckOutcome::Failed("No published releases found".to_string());
     };
 
     if is_newer_version(current_version(), &info.tag) {

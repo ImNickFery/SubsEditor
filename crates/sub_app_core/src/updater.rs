@@ -227,8 +227,33 @@ mod tests {
         assert!(!is_newer_version("V0.1.0", "V0.1.0-t9"));
         assert_eq!(semver_to_version_code("V0.1.0-t1"), Some(1_000_101));
         assert_eq!(semver_to_version_code("V0.1.0-t2"), Some(1_000_102));
+        assert!(is_newer_version("V0.1.0-p1", "V0.1.0-p2"));
+        assert!(is_newer_version("V0.1.0-p1", "V0.1.0"));
+        assert!(!is_newer_version("V0.1.0-p1", "V0.1.0-p1"));
+        assert_eq!(semver_to_version_code("V0.1.0-p1"), Some(1_000_101));
+        assert_eq!(semver_to_version_code("V0.1.0-p2"), Some(1_000_102));
         assert_eq!(semver_to_version_code("v0.1.0"), Some(1_000_999));
         assert_eq!(semver_to_version_code("v1.2.3"), Some(102_003_999));
+    }
+
+    #[test]
+    fn parses_prerelease_list_endpoint_array() {
+        let arr = r#"[{
+            "tag_name": "V0.1.0-p1",
+            "name": "Subs Editor V0.1.0-p1",
+            "prerelease": true,
+            "body": "First pre-release",
+            "assets": [
+                {"name": "SubsEditor-V0.1.0-p1-android-universal.apk", "browser_download_url": "https://example.com/SubsEditor-V0.1.0-p1-android-universal.apk"},
+                {"name": "SubsEditor-V0.1.0-p1-android-arm64-v8a.apk", "browser_download_url": "https://example.com/SubsEditor-V0.1.0-p1-android-arm64-v8a.apk"}
+            ]
+        }]"#;
+        let info = parse_release_json(arr, "android-arm64-v8a.apk").expect("prerelease array");
+        assert_eq!(info.tag, "V0.1.0-p1");
+        assert_eq!(
+            info.asset_name.as_deref(),
+            Some("SubsEditor-V0.1.0-p1-android-arm64-v8a.apk")
+        );
     }
 
     #[test]
