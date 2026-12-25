@@ -79,7 +79,7 @@ jobs:
     steps:
       - name: Cache FFmpeg source tarball
         id: cache-ff
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ffmpeg-src/ffmpeg-${{ env.FFMPEG_VERSION }}.tar.xz
           key: ffmpeg-src-${{ env.FFMPEG_VERSION }}
@@ -96,7 +96,7 @@ jobs:
           echo "Verified ffmpeg-${FFMPEG_VERSION}.tar.xz archive integrity."
 
       - name: Share FFmpeg tarball with all matrix builds
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ffmpeg-src
           path: ffmpeg-src/ffmpeg-${{ env.FFMPEG_VERSION }}.tar.xz
@@ -122,7 +122,7 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Install Java 25 (ML-DSA PQC apksigner) & Java 17 (Android build)
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: |
@@ -130,7 +130,7 @@ jobs:
             17
 
       - name: Set up Android SDK & NDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
         with:
           packages: "platform-tools platforms;android-35 build-tools;35.0.0"
 
@@ -188,14 +188,14 @@ jobs:
           sudo apt-get install -y --no-install-recommends pkg-config cmake nasm xz-utils
 
       - name: Download shared FFmpeg source artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: ffmpeg-src
           path: /tmp/ffmpeg-src
 
       - name: Cache compiled minimal FFmpeg (${{ matrix.abi }})
         id: ff-bin-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: crates/sub_app_ui/runtime_libs/${{ matrix.abi }}/libffmpeg_bin.so
           key: ffmpeg-${{ env.FFMPEG_VERSION }}-min-v5-${{ matrix.target }}
@@ -408,7 +408,7 @@ jobs:
           echo "OK: zero unresolved libc++ symbols in libsub_app_ui.so"
 
       - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: subs-editor-${{ matrix.target }}
           path: subs-editor-${{ matrix.target }}.apk
@@ -465,7 +465,7 @@ jobs:
 
       - name: Download shared FFmpeg source artifact (Linux/macOS)
         if: runner.os != 'Windows'
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: ffmpeg-src
           path: /tmp/ffmpeg-src
@@ -473,7 +473,7 @@ jobs:
       - name: Cache compiled minimal FFmpeg sidecar (Linux/macOS)
         if: runner.os != 'Windows'
         id: ff-desk-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ffmpeg-${{ matrix.target }}
           key: ffmpeg-${{ env.FFMPEG_VERSION }}-min-v5-${{ matrix.target }}
@@ -508,7 +508,7 @@ jobs:
 
       - name: Upload FFmpeg sidecar (Linux/macOS)
         if: runner.os != 'Windows'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ffmpeg-${{ matrix.target }}
           path: ffmpeg-${{ matrix.target }}
@@ -521,7 +521,7 @@ jobs:
           cp "target/${{ matrix.target }}/release/subs-editor${{ matrix.ext }}" "subs-editor-${{ matrix.target }}${{ matrix.ext }}"
 
       - name: Upload desktop artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: subs-editor-${{ matrix.target }}
           path: subs-editor-${{ matrix.target }}${{ matrix.ext }}
@@ -535,7 +535,7 @@ jobs:
 
     steps:
       - name: Download all artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: dist
 
@@ -574,7 +574,7 @@ jobs:
           ls -lh release-assets/
 
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
           name: "Subs Editor ${{ steps.meta.outputs.tag }} (Pure Rust + Slint)"
