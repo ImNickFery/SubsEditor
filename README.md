@@ -6,15 +6,15 @@
     Zero Kotlin · Zero Java · Zero Gradle · Powered by Rust <code>1.100.1</code>, Slint <code>1.19</code> &amp; Bundled FFmpeg <code>9.1</code>
   </p>
   <p>
-    <strong>🇬🇧 English</strong> &nbsp;·&nbsp; <a href="README.fa.md">🇮🇷 فارسی (Persian)</a> &nbsp;·&nbsp; <a href="https://github.com/ImNickFery/subs-editor-app/releases/latest">⬇️ Latest Release (v0.1.0)</a>
+    <strong>🌐 English</strong> &nbsp;·&nbsp; <a href="README.fa.md">فارسی (Persian)</a> &nbsp;·&nbsp; <a href="https://github.com/ImNickFery/subs-editor-app/releases/latest">⬇️ Latest Release (v0.1.0)</a>
   </p>
   <p>
-    <img src="https://img.shields.io/badge/Version-v0.1.0-10b981?style=flat-square" alt="Version v0.1.0" />
-    <img src="https://img.shields.io/badge/Rust-1.100.1%20%7C%20Edition%202024-18181b?style=flat-square&logo=rust" alt="Rust 1.100.1" />
-    <img src="https://img.shields.io/badge/UI-Slint%201.19-18181b?style=flat-square" alt="Slint 1.19" />
-    <img src="https://img.shields.io/badge/Media-FFmpeg%209.1%20Minimal-18181b?style=flat-square" alt="FFmpeg 9.1" />
-    <img src="https://img.shields.io/badge/Signing-Android%20v3.2%20Hybrid%20PQC-18181b?style=flat-square" alt="Hybrid PQC Signing" />
-    <img src="https://img.shields.io/badge/License-GPL--3.0--or--later-18181b?style=flat-square" alt="GPL-3.0-or-later" />
+    <a href="https://github.com/ImNickFery/subs-editor-app/releases/latest"><img src="https://img.shields.io/badge/Version-v0.1.0-10b981?style=flat&labelColor=1e293b" alt="Version v0.1.0" /></a>
+    <img src="https://img.shields.io/badge/Rust-1.100.1-f97316?style=flat&labelColor=1e293b&logo=rust&logoColor=white" alt="Rust 1.100.1" />
+    <img src="https://img.shields.io/badge/UI-Slint%201.19-3b82f6?style=flat&labelColor=1e293b" alt="Slint 1.19" />
+    <img src="https://img.shields.io/badge/FFmpeg-9.1-22c55e?style=flat&labelColor=1e293b&logo=ffmpeg&logoColor=white" alt="FFmpeg 9.1" />
+    <img src="https://img.shields.io/badge/Signing-Hybrid%20PQC-8b5cf6?style=flat&labelColor=1e293b" alt="Hybrid PQC Signing" />
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-06b6d4?style=flat&labelColor=1e293b" alt="GPL-3.0-or-later" /></a>
   </p>
 </div>
 

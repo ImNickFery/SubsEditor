@@ -8,14 +8,15 @@
     بدون Kotlin · بدون Java · بدون Gradle · ساخته‌شده با Rust <code>1.100.1</code>، Slint <code>1.19</code> و FFmpeg <code>9.1</code> داخلی
   </p>
   <p>
-    <a href="README.md">🇬🇧 English</a> &nbsp;·&nbsp; <strong>🇮🇷 فارسی</strong> &nbsp;·&nbsp; <a href="https://github.com/ImNickFery/subs-editor-app/releases/latest">⬇️ دانلود آخرین نسخه (v0.1.0)</a>
+    <a href="README.md">🌐 English</a> &nbsp;·&nbsp; <strong>فارسی</strong> &nbsp;·&nbsp; <a href="https://github.com/ImNickFery/subs-editor-app/releases/latest">⬇️ دانلود آخرین نسخه (v0.1.0)</a>
   </p>
   <p>
-    <img src="https://img.shields.io/badge/Version-v0.1.0-10b981?style=flat-square" alt="نسخه v0.1.0" />
-    <img src="https://img.shields.io/badge/Rust-1.100.1%20%7C%20Edition%202024-18181b?style=flat-square&logo=rust" alt="Rust 1.100.1" />
-    <img src="https://img.shields.io/badge/UI-Slint%201.19-18181b?style=flat-square" alt="Slint 1.19" />
-    <img src="https://img.shields.io/badge/Media-FFmpeg%209.1-18181b?style=flat-square" alt="FFmpeg 9.1" />
-    <img src="https://img.shields.io/badge/License-GPL--3.0--or--later-18181b?style=flat-square" alt="GPL-3.0-or-later" />
+    <a href="https://github.com/ImNickFery/subs-editor-app/releases/latest"><img src="https://img.shields.io/badge/Version-v0.1.0-10b981?style=flat&labelColor=1e293b" alt="نسخه v0.1.0" /></a>
+    <img src="https://img.shields.io/badge/Rust-1.100.1-f97316?style=flat&labelColor=1e293b&logo=rust&logoColor=white" alt="Rust 1.100.1" />
+    <img src="https://img.shields.io/badge/UI-Slint%201.19-3b82f6?style=flat&labelColor=1e293b" alt="Slint 1.19" />
+    <img src="https://img.shields.io/badge/FFmpeg-9.1-22c55e?style=flat&labelColor=1e293b&logo=ffmpeg&logoColor=white" alt="FFmpeg 9.1" />
+    <img src="https://img.shields.io/badge/Signing-Hybrid%20PQC-8b5cf6?style=flat&labelColor=1e293b" alt="امضای Hybrid PQC" />
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-06b6d4?style=flat&labelColor=1e293b" alt="GPL-3.0-or-later" /></a>
   </p>
 </div>
 
