@@ -2370,16 +2370,24 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 }
 
                 // Track active cue ID in Browse/Timing (without wiping editor active-text!)
-                if s.mobile_tab != 1
-                    && let Some(hit) = s.ctrl.subtitle.cues.iter().find(|c| {
-                        let cs = c.start.as_millis_rounded();
-                        let ce = c.end.as_millis_rounded();
-                        now_ms >= cs && now_ms <= ce
-                    })
-                    && hit.id != s.active_cue_id
-                {
-                    s.active_cue_id = hit.id;
-                    u.set_active_cue_id(hit.id as i32);
+                if s.mobile_tab != 1 {
+                    let hit_id = s
+                        .ctrl
+                        .subtitle
+                        .cues
+                        .iter()
+                        .find(|c| {
+                            let cs = c.start.as_millis_rounded();
+                            let ce = c.end.as_millis_rounded();
+                            now_ms >= cs && now_ms <= ce
+                        })
+                        .map(|c| c.id);
+                    if let Some(hit_id) = hit_id
+                        && hit_id != s.active_cue_id
+                    {
+                        s.active_cue_id = hit_id;
+                        u.set_active_cue_id(hit_id as i32);
+                    }
                 }
 
                 if stopped_at_end {
@@ -4738,12 +4746,12 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                     }
                     s.playhead_ms = next_ph;
                     if s.last_pan_fetch.elapsed() >= std::time::Duration::from_millis(140)
-                        && let Some(ref vp) = s.video_path
+                        && let Some(vp) = s.video_path.clone()
                     {
                         s.last_pan_fetch = std::time::Instant::now();
                         spawn_video_frame_fetch(
                             uw.clone(),
-                            vp.clone(),
+                            vp,
                             s.playhead_ms,
                             s.video_w,
                             s.video_h,
@@ -4922,10 +4930,10 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                     start_playback_session(&mut s, &pb, vp, next_ph, None);
                 }
             } else if s.last_pan_fetch.elapsed() >= std::time::Duration::from_millis(120)
-                && let Some(ref vp) = s.video_path
+                && let Some(vp) = s.video_path.clone()
             {
                 s.last_pan_fetch = std::time::Instant::now();
-                spawn_video_frame_fetch(uw.clone(), vp.clone(), s.playhead_ms, s.video_w, s.video_h);
+                spawn_video_frame_fetch(uw.clone(), vp, s.playhead_ms, s.video_w, s.video_h);
             }
             if let Some(u) = uw.upgrade() {
                 sync_waveform_fast(&u, &s);
