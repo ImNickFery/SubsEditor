@@ -55,7 +55,7 @@ export component AppWindow inherits Window {
     in property <int> sub-font-en-idx: 0;
 
     // Auto-update state
-    in property <string> current-version: "0.1.7";
+    in property <string> current-version: "0.1.0";
     in property <bool> auto-check-updates: true;
     in property <bool> update-available: false;
     in property <string> update-tag: "";
@@ -210,7 +210,6 @@ export component AppWindow inherits Window {
     callback cycle-speed();
     callback back-to-hub();
     callback toggle-language();
-    callback open-batch();
     callback open-settings();
     callback close-settings();
     callback pick-ui-font-fa(int);
@@ -240,6 +239,7 @@ export component AppWindow inherits Window {
     callback prev-cue();
     callback next-cue();
     callback add-cue-after();
+    callback copy-ref-to-active();
     callback format-active(string);
     callback mark-spot-toggle();
     callback zoom-in();
@@ -285,7 +285,6 @@ export component AppWindow inherits Window {
                 create-new-project => { root.create-new-project(); }
                 open-import => { root.open-import(); }
                 toggle-language => { root.toggle-language(); }
-                open-batch => { root.open-import(); }
                 open-settings => { root.open-settings(); }
                 download-install-update => { root.download-install-update(); }
             }
@@ -373,6 +372,7 @@ export component AppWindow inherits Window {
                 prev-cue => { root.prev-cue(); }
                 next-cue => { root.next-cue(); }
                 add-cue-after => { root.add-cue-after(); }
+                copy-ref-to-active => { root.copy-ref-to-active(); }
                 format-active(k) => { root.format-active(k); }
                 mark-spot-toggle => { root.mark-spot-toggle(); }
                 zoom-in => { root.zoom-in(); }

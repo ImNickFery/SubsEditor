@@ -22,7 +22,6 @@ export component ProjectHubScreen inherits Rectangle {
     callback create-new-project();
     callback open-import();
     callback toggle-language();
-    callback open-batch();
     callback open-settings();
     callback download-install-update();
 
@@ -426,29 +425,29 @@ export component ProjectHubScreen inherits Rectangle {
         }
     }
 
-    // Floating Pill Bottom Navigation Bar (Settings | Home | Help)
+    // Compact Floating Pill Bottom Navigation Bar (Settings | Home | Help)
     Rectangle {
-        x: Math.max(16px, (parent.width - 340px) / 2);
-        y: parent.height - 74px;
-        width: Math.min(parent.width - 32px, 340px);
-        height: 58px;
-        border-radius: 29px;
+        x: Math.max(16px, (parent.width - 310px) / 2);
+        y: parent.height - 62px;
+        width: Math.min(parent.width - 32px, 310px);
+        height: 48px;
+        border-radius: 24px;
         background: #1b1e26;
         border-width: 1px;
         border-color: Tokens.border-strong;
 
         HorizontalLayout {
-            padding: 6px;
-            spacing: 6px;
+            padding: 5px;
+            spacing: 5px;
 
             // Settings button
             Rectangle {
                 horizontal-stretch: 1;
-                border-radius: 23px;
+                border-radius: 19px;
                 background: set-ta.pressed ? Tokens.bg-active : transparent;
                 animate background { duration: 120ms; }
                 SettingsIcon {
-                    width: 22px; height: 22px;
+                    width: 19px; height: 19px;
                     x: (parent.width - self.width) / 2;
                     y: (parent.height - self.height) / 2;
                     icon-color: Tokens.text-secondary;
@@ -459,11 +458,11 @@ export component ProjectHubScreen inherits Rectangle {
             // Home button (active pill highlight)
             Rectangle {
                 horizontal-stretch: 1;
-                border-radius: 23px;
+                border-radius: 19px;
                 background: !root.help-open ? #2a3140 : transparent;
                 animate background { duration: 150ms; easing: ease-out; }
                 HomeIcon {
-                    width: 22px; height: 22px;
+                    width: 19px; height: 19px;
                     x: (parent.width - self.width) / 2;
                     y: (parent.height - self.height) / 2;
                     icon-color: !root.help-open ? Tokens.text-primary : Tokens.text-secondary;
@@ -474,11 +473,11 @@ export component ProjectHubScreen inherits Rectangle {
             // Help / Quick Guide button
             Rectangle {
                 horizontal-stretch: 1;
-                border-radius: 23px;
+                border-radius: 19px;
                 background: root.help-open ? #2a3140 : (hlp-ta.pressed ? Tokens.bg-active : transparent);
                 animate background { duration: 150ms; easing: ease-out; }
                 HelpIcon {
-                    width: 22px; height: 22px;
+                    width: 19px; height: 19px;
                     x: (parent.width - self.width) / 2;
                     y: (parent.height - self.height) / 2;
                     icon-color: root.help-open ? Tokens.text-primary : Tokens.text-secondary;

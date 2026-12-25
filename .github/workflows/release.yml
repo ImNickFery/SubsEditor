@@ -8,9 +8,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to publish (e.g. v0.1.9)"
+        description: "Release tag to publish (e.g. v0.1.0)"
         required: false
-        default: "v0.1.19"
+        default: "v0.1.0"
       build_desktop:
         description: "Also build Desktop binaries (Linux/Windows/macOS)"
         required: false
@@ -261,7 +261,7 @@ jobs:
           elif [[ "${{ github.ref }}" == refs/tags/* ]]; then
             TAG="${GITHUB_REF_NAME}"
           else
-            TAG="v0.1.9"
+            TAG="v0.1.0"
           fi
           VER="${TAG#v}"
           IFS='.' read -r MAJ MIN PAT _ <<< "${VER%%-*}"
@@ -546,7 +546,7 @@ jobs:
           elif [[ "${{ github.ref }}" == refs/tags/* ]]; then
             echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
           else
-            echo "tag=v0.1.9" >> "$GITHUB_OUTPUT"
+            echo "tag=v0.1.0" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Collect release assets & generate update.json

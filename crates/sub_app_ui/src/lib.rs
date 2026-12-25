@@ -770,7 +770,15 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
                 idx,
                 fmt_tc(p.start.as_millis_rounded())
             )));
-            ui.set_prev_cue_text(SharedString::from(p.text.replace('\n', " / ")));
+            let p_txt = if !p.text.trim().is_empty() {
+                p.text.replace('\n', " / ")
+            } else {
+                aligned_refs
+                    .get(idx - 1)
+                    .map(|r| r.replace('\n', " / "))
+                    .unwrap_or_default()
+            };
+            ui.set_prev_cue_text(SharedString::from(p_txt));
         } else {
             ui.set_has_prev_cue(false);
             ui.set_prev_cue_label(SharedString::from(""));
@@ -783,7 +791,15 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
                 idx + 2,
                 fmt_tc(n.start.as_millis_rounded())
             )));
-            ui.set_next_cue_text(SharedString::from(n.text.replace('\n', " / ")));
+            let n_txt = if !n.text.trim().is_empty() {
+                n.text.replace('\n', " / ")
+            } else {
+                aligned_refs
+                    .get(idx + 1)
+                    .map(|r| r.replace('\n', " / "))
+                    .unwrap_or_default()
+            };
+            ui.set_next_cue_text(SharedString::from(n_txt));
         } else {
             ui.set_has_next_cue(false);
             ui.set_next_cue_label(SharedString::from(""));
@@ -1701,6 +1717,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
     }
     {
         let st = Rc::clone(&state);
+        let pb = Rc::clone(&playback);
         let uw = ui_weak.clone();
         let sw = Arc::clone(&shared_waveform);
         ui.on_browser_select_entry(move |full_path, is_dir| {
@@ -1717,6 +1734,12 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             match purpose {
                 BrowsePurpose::Video => {
                     let mut s = st.borrow_mut();
+                    if s.is_playing {
+                        s.is_playing = false;
+                        s.play_started_at = None;
+                        s.play_stop_at_ms = None;
+                        pb.stop();
+                    }
                     s.video_path = Some(path.clone());
                     if let Some(u) = uw.upgrade() {
                         u.set_browser_open(false);
@@ -1770,15 +1793,48 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                     match import_subtitle_file(&path) {
                         Ok(report) => {
                             let n = report.subtitle.cues.len();
+                            let seeded = s.ctrl.subtitle.cues.is_empty();
+                            if seeded {
+                                let mut blank = Subtitle::new();
+                                for c in &report.subtitle.cues {
+                                    blank.push_cue(c.start, c.end, "");
+                                }
+                                s.ctrl.subtitle = blank;
+                                s.ctrl.history.clear();
+                                s.active_cue_id = s.ctrl.subtitle.cues.first().map(|c| c.id).unwrap_or(0);
+                                s.playhead_ms = s
+                                    .ctrl
+                                    .subtitle
+                                    .cues
+                                    .first()
+                                    .map(|c| c.start.as_millis_rounded())
+                                    .unwrap_or(0);
+                                s.center_ms = s.playhead_ms;
+                                let stem = path.file_stem().and_then(|f| f.to_str()).unwrap_or("translated");
+                                let name = format!("{stem}.fa.srt");
+                                s.file_name = name.clone();
+                                s.file_meta = format!("SRT · UTF-8 · {n} cues (Bilingual)");
+                                s.record_recent_project(&name, "SRT", n);
+                                if let Some(ref vp) = s.video_path {
+                                    spawn_video_frame_fetch(uw.clone(), vp.clone(), s.playhead_ms, s.video_w, s.video_h);
+                                }
+                                if let Some(u) = uw.upgrade() {
+                                    u.set_export_file_name(SharedString::from(name));
+                                }
+                            }
                             s.ref_sub = Some(report.subtitle);
                             s.ref_sub_path = path.to_string_lossy().to_string();
                             if let Some(u) = uw.upgrade() {
                                 u.set_browser_open(false);
-                                u.set_import_status(SharedString::from(format!(
-                                    "Reference loaded: {n} cues ({} · {})",
-                                    report.format_id,
-                                    report.encoding.name()
-                                )));
+                                u.set_import_status(SharedString::from(if seeded {
+                                    format!("Bilingual ready: {n} reference cues loaded (translate line by line)")
+                                } else {
+                                    format!(
+                                        "Reference loaded: {n} cues ({} · {})",
+                                        report.format_id,
+                                        report.encoding.name()
+                                    )
+                                }));
                                 sync_to_window(&u, &s);
                             }
                         }
@@ -1909,6 +1965,33 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             {
                 Ok(report) => {
                     let n = report.subtitle.cues.len();
+                    let seeded = s.ctrl.subtitle.cues.is_empty();
+                    if seeded {
+                        let mut blank = Subtitle::new();
+                        for c in &report.subtitle.cues {
+                            blank.push_cue(c.start, c.end, "");
+                        }
+                        s.ctrl.subtitle = blank;
+                        s.ctrl.history.clear();
+                        s.active_cue_id = s.ctrl.subtitle.cues.first().map(|c| c.id).unwrap_or(0);
+                        s.playhead_ms = s
+                            .ctrl
+                            .subtitle
+                            .cues
+                            .first()
+                            .map(|c| c.start.as_millis_rounded())
+                            .unwrap_or(0);
+                        s.center_ms = s.playhead_ms;
+                        let stem = vpath.file_stem().and_then(|f| f.to_str()).unwrap_or("video");
+                        let name = format!("{stem}.fa.srt");
+                        s.file_name = name.clone();
+                        s.file_meta = format!("SRT · UTF-8 · {n} cues (Bilingual)");
+                        s.record_recent_project(&name, "SRT", n);
+                        spawn_video_frame_fetch(uw.clone(), vpath, s.playhead_ms, s.video_w, s.video_h);
+                        if let Some(u) = uw.upgrade() {
+                            u.set_export_file_name(SharedString::from(name));
+                        }
+                    }
                     s.ref_sub = Some(report.subtitle);
                     s.ref_sub_path = s
                         .embedded_track_labels
@@ -1917,10 +2000,17 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                         .unwrap_or_else(|| format!("Embedded track #{}", sub_idx + 1));
                     s.selected_ref_track = sub_idx;
                     if let Some(u) = uw.upgrade() {
-                        u.set_import_status(SharedString::from(format!(
-                            "Selected track #{} as Reference ({n} cues)",
-                            sub_idx + 1
-                        )));
+                        u.set_import_status(SharedString::from(if seeded {
+                            format!(
+                                "Bilingual ready: track #{} ({n} cues) loaded as Reference",
+                                sub_idx + 1
+                            )
+                        } else {
+                            format!(
+                                "Selected track #{} as Reference ({n} cues)",
+                                sub_idx + 1
+                            )
+                        }));
                         sync_to_window(&u, &s);
                     }
                 }
@@ -2452,6 +2542,21 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             }
         });
     }
+    wire0!(on_copy_ref_to_active, |s: &mut UiState| {
+        let Some(ref ref_sub) = s.ref_sub else {
+            return;
+        };
+        let aligned = align_reference_texts(&s.ctrl.subtitle, ref_sub);
+        let active_id = s.active_cue_id;
+        if let Some(idx) = s.ctrl.subtitle.cues.iter().position(|c| c.id == active_id)
+            && let Some(ref_txt) = aligned.get(idx)
+            && !ref_txt.is_empty()
+        {
+            let ctrl = &mut s.ctrl;
+            ctrl.history.checkpoint("Copy reference", &ctrl.subtitle);
+            ctrl.subtitle.cues[idx].text = ref_txt.clone();
+        }
+    });
     wire!(on_format_active, |s: &mut UiState, kind: SharedString| {
         let active_id = s.active_cue_id;
         let Some(idx) = s.ctrl.subtitle.cues.iter().position(|c| c.id == active_id) else {
