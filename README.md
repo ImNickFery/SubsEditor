@@ -1,133 +1,137 @@
 <div align="center">
-  <img src="assets/icon.png" alt="Subs Editor Icon" width="112" height="112" />
-  <h1>Subs Editor</h1>
+  <img src="assets/icon.png" alt="Subs Editor Icon" width="116" height="116" />
+  <h1>🎬 Subs Editor</h1>
   <p>
-    <strong>A 100% Pure Rust cross-platform subtitle studio for Android, Windows, macOS, and Linux.</strong><br />
-    Zero Kotlin. Zero Java. Zero Gradle. Built with Rust <code>1.100.1</code>, Edition <code>2024</code>, Slint <code>1.19</code>, and bundled minimal FFmpeg <code>9.1</code>.
+    <strong>A 100% Pure Rust Cross-Platform Subtitle Studio for Android &amp; Desktop</strong><br />
+    Zero Kotlin · Zero Java · Zero Gradle · Powered by Rust <code>1.100.1</code>, Slint <code>1.19</code> &amp; Bundled FFmpeg <code>9.1</code>
   </p>
   <p>
-    <strong>English</strong> &nbsp;·&nbsp; <a href="README.fa.md">فارسی (Persian)</a>
+    <strong>🇬🇧 English</strong> &nbsp;·&nbsp; <a href="README.fa.md">🇮🇷 فارسی (Persian)</a> &nbsp;·&nbsp; <a href="https://github.com/ImNickFery/subs-editor-app/releases/latest">⬇️ Latest Release (v0.1.0)</a>
   </p>
   <p>
-    <img src="https://img.shields.io/badge/Rust-1.100.1%20%7C%20Edition%202024-111112?style=flat-square&logo=rust" alt="Rust 1.100.1" />
-    <img src="https://img.shields.io/badge/UI-Slint%201.19-111112?style=flat-square" alt="Slint 1.19" />
-    <img src="https://img.shields.io/badge/Media-FFmpeg%209.1%20Minimal-111112?style=flat-square" alt="FFmpeg 9.1" />
-    <img src="https://img.shields.io/badge/Android%20Signing-v3.2%20Hybrid%20ML--DSA%20%2B%20RSA--4096-111112?style=flat-square" alt="Hybrid PQC Signing" />
-    <img src="https://img.shields.io/badge/License-GPL--3.0--or--later-111112?style=flat-square" alt="License GPL-3.0-or-later" />
+    <img src="https://img.shields.io/badge/Version-v0.1.0-10b981?style=flat-square" alt="Version v0.1.0" />
+    <img src="https://img.shields.io/badge/Rust-1.100.1%20%7C%20Edition%202024-18181b?style=flat-square&logo=rust" alt="Rust 1.100.1" />
+    <img src="https://img.shields.io/badge/UI-Slint%201.19-18181b?style=flat-square" alt="Slint 1.19" />
+    <img src="https://img.shields.io/badge/Media-FFmpeg%209.1%20Minimal-18181b?style=flat-square" alt="FFmpeg 9.1" />
+    <img src="https://img.shields.io/badge/Signing-Android%20v3.2%20Hybrid%20PQC-18181b?style=flat-square" alt="Hybrid PQC Signing" />
+    <img src="https://img.shields.io/badge/License-GPL--3.0--or--later-18181b?style=flat-square" alt="GPL-3.0-or-later" />
   </p>
 </div>
 
 ---
 
-## Overview
+## ✨ What is Subs Editor?
 
-**Subs Editor** is an Android-first, cross-platform subtitle translation and timing workstation inspired by Subtitle Edit, engineered from the ground up in **pure Rust**. Every layer — subtitle parsing, QC auditing, dual-envelope waveform mipmaps, adaptive VAD, shot-change detection, BiDi text direction, declarative UI, in-app updates, and Android `PackageInstaller` integration — runs natively without a single line of Kotlin or Java.
+**Subs Editor** is a fast, distraction-free, Android-first subtitle translation and timing workstation inspired by **Subtitle Edit** — engineered from scratch in **100% Pure Rust**.
 
-### Why Subs Editor?
-
-- **Pure Monochrome Graphite Dark UI (WCAG 2.2 AA+):** Neutral graphite surfaces (`#0f0f10`–`#2c2c2f`) where color hue is reserved strictly for semantic QC signals (green OK, amber warning, red error).
-- **Independent BiDi RTL / LTR Engine:** Translators can run the app interface in **English (LTR)** while translating **Persian / Arabic (RTL)** subtitles — or vice versa — with per-cue Unicode first-strong detection (ignoring ASS/SRT inline tags like `{\an8}` or `<i>`) and one-tap `Auto / RTL / LTR` override.
-- **Per-Language Typography:** Separate font pickers for Persian UI, English UI, Persian subtitles, and English subtitles, bundled with 6 curated Persian typefaces (**Vazirmatn** default, **IRANSansX**, **Yekan Bakh**, **SF Arabic**, **Ravi**, and **Far.Khodkar**).
-- **Ultra-Lightweight Bundled FFmpeg 9.1 (~4.6 MB):** Stripped static build focused strictly on subtitle workflows — exact RGBA video frame previews, 4 kHz PCM waveform & VAD extraction, and one-tap embedded MKV/MP4 subtitle track extraction.
-- **2D Responsive Studio (`WindowSizeClass`):** Adapts cleanly across Compact Portrait phones (3 focused views: `Browse`, `Translate`, `Timing`), Compact Landscape, Medium foldables/tablets, and Expanded Studio (`840–1199dp` overlay inspector, `≥1200dp` push 4th-column inspector + 3 studio presets).
-- **In-App Auto-Updater:** Checks GitHub Releases (or a custom `update.json` feed) on startup in the background, downloads the matching ABI binary with live progress, and launches Android's native `PackageInstaller` session directly from Rust via JNI.
-- **Post-Quantum Hybrid Android Signing (v3.2):** CI signs release APKs with Android Build-Tools `37.0.0` + JDK `25` using **V3.0 Legacy K0 (RSA-4096)** + **V3.2 Hybrid Classical (RSA-4096)** + **V3.2 Hybrid PQC (FIPS 204 ML-DSA)** with dual `SigningCertificateLineage` proofs for seamless in-place upgrades.
+From video & audio playback, Subtitle Edit–style emerald waveforms, and Unicode/Regex search & replace to Persian/Arabic BiDi typography, MKV track extraction, and Android `PackageInstaller` auto-updates, every single layer runs natively with **zero Kotlin, zero Java, and zero Gradle**.
 
 ---
 
-## Workspace Architecture
+## 🚀 Key Features
+
+| Area | Highlights |
+|---|---|
+| 🏠 **Modern Welcome Hub** | Twin rounded hero cards (**Open Subtitle** &amp; **New Subtitle**), live **Recent Files** list, floating pill bottom navigation (`Settings · Home · Quick Guide`), and instant EN/FA language switching. |
+| 🌍 **Simultaneous Bilingual Workflow** | View **Original (English)** and **Translation (Persian)** lines together in both **Browse** and **Translate** tabs. Picking any MKV embedded track or file as **Ref** auto-seeds aligned translation lines with exact timestamps. |
+| ✍️ **Focused Translation Studio** | Live `100×56` mini-video preview card, full multi-line Reference card with 1-tap **Copy**, elevated editor card with vertical **Prev/Next (`^ / v`)** stepper, live Netflix **CPS / CPL VU meter**, surrounding dialogue context cards, and formatting tools (`ZWNJ`, `- `, `I`, `B`, `♪`, `Balance`, `Split`, `Auto/RTL/LTR`). |
+| 📈 **Subtitle Edit–Style Waveform** | Auto-gained emerald Peak + RMS envelope, crisp `MM:SS` top time ruler, translucent overlaid cue blocks, **direct drag resizing** of active cue Start/End edges, bottom Speech **VAD** strip, horizontal &amp; vertical scrollbars, and inline **`- 1.0x +`** zoom (`0.5x–8.0x`) in both **Browse** and **Timing**. |
+| ▶️ **Continuous Video + Audio Playback** | Pure Rust FFmpeg `9.1` RGBA video streaming paired with native Android `AudioTrack` PCM output via JNI — with `↺ 2s` rewind, `▶ / ⏸` play/pause, **`Play Cue`** (auto-stop at cue end), speed control (`0.75x–1.5x`), and automatic live cue tracking. |
+| ⏱️ **Precision Timing, Shift &amp; FPS Sync** | Direct millisecond `Start` / `End` nudges (`±100ms`, `±500ms`) + Playhead `In / Out` snap in **Timing**, plus a full **Sync &amp; Shift** sheet (`All / From Active / Active Only`, custom `ms`, exact rational FPS conversion `23.976 ↔ 24 ↔ 25 ↔ 29.97`, `Fix Overlaps`, `Merge Next`, `Delete Cue` — all Undoable). |
+| 🔍 **Search, Replace &amp; Unicode Regex** | Full linear-time Unicode **Regex** (`$1, $2` capture groups), `Case`, `Whole Word`, and `</> Safe` (tag-ignoring) modes, live **Before → After Diff Preview**, 1-tap jump to hit, atomic Undoable **Replace All**, and 4 built-in translator presets (**Clean SDH**, **Strip Tags**, **Persian ZWNJ `می ← می‌`**, **Extra Spaces**). |
+| 🔤 **Independent BiDi &amp; Per-Language Fonts** | Run the UI in English (LTR) while translating Persian/Arabic (RTL) — or vice versa. Ships with 6 bundled Persian fonts (**Vazirmatn** default, **IRANSansX**, **Yekan Bakh**, **SF Arabic**, **Ravi**, **Far.Khodkar**) and separate font pickers for UI &amp; Subtitles. |
+| 📦 **Bundled FFmpeg 9.1 &amp; MKV Extractor** | Ultra-lightweight static FFmpeg `9.1` (`~4.6 MB`) bundled inside the APK — probe any `MKV`/`MP4`, extract any embedded subtitle track as **Main** or **Ref** in 1 tap, and export anywhere (`SRT`, `ASS`, `VTT`, `UTF-8`, `UTF-8 BOM`, `Windows-1256`, `Clean / RLM / RLE+PDF`). |
+| 🔄 **In-App Auto-Updater &amp; PQC Signing** | Non-blocking startup update check via GitHub Releases / `update.json` with native Android `PackageInstaller` install. Signed with **Android v3.2 Hybrid Post-Quantum (`K0 RSA-4096` + `Classical RSA-4096` + `FIPS 204 ML-DSA`)** for seamless in-place upgrades. |
+
+---
+
+## 📱 Download & Install (Android)
+
+Grab the latest signed APK from [**GitHub Releases**](https://github.com/ImNickFery/subs-editor-app/releases/latest):
+
+- **`subs-editor-aarch64-linux-android.apk`** — Modern Android phones &amp; tablets (`arm64-v8a`)
+- **`subs-editor-x86_64-linux-android.apk`** — Android emulators (MuMuPlayer, WSA, x86_64 tablets)
+
+> 💡 **Tip:** Future releases can be downloaded and installed **directly inside the app** from the Home update banner or `Settings → Updates`.
+
+---
+
+## 🧭 Translator Quick Flow
+
+1. **📂 Open or Create:** Tap **Open Subtitle** to load an `SRT`/`ASS`/`VTT` file or pick an `MKV`/`MP4` video and select an embedded track as **Main** (edit directly) or **Ref** (bilingual translation template) — or tap **New Subtitle** to start from scratch.
+2. **🎧 Translate &amp; Time:** Use **Browse** for high-level navigation with video + inline waveform + bilingual cue list, **Translate** for line-by-line bilingual editing with mini-video &amp; `^ / v` stepper, and **Timing** for millisecond Start/End precision &amp; edge dragging.
+3. **🔍 Polish &amp; Sync:** Tap the top-bar **🔍 Search** icon for Regex/SDH cleanup with live Diff previews, or the **⏱️ Sync** icon to shift timestamps, convert FPS, and fix overlaps.
+4. **📤 Export Anywhere:** Tap **Export**, pick format (`SRT` / `ASS` / `VTT`), encoding (`UTF-8` / `Windows-1256`), RTL player markers, and save to any folder on your device.
+
+---
+
+## 🏗️ Workspace Architecture
 
 ```text
 subs-editor-app/
 ├── crates/
-│   ├── sub_media/          # #![forbid(unsafe_code)], 0 ext deps
-│   │                       #   SWFM 5-level Peak+RMS waveform mipmap, adaptive VAD,
-│   │                       #   64-bin luma Chi-Squared shot-change detector
-│   ├── sub_app_core/       # #![forbid(unsafe_code)], 0 ext deps
-│   │                       #   5-class 2D WindowSizeClass, FocusSheddingTier,
-│   │                       #   48/20dp asymmetric overlapping ASS lanes, live QC/CPS
-│   │                       #   telemetry, per-language fonts & BiDi engine, semver updater
-│   └── sub_app_ui/         # Shared Desktop + Android (cdylib) Slint 1.19 host
-│                           #   media_engine (FFmpeg 9.1), file_io (Import/Export/Browser),
-│                           #   updater_client (ureq/rustls + Android JNI PackageInstaller)
+│   ├── sub_media/          # #![forbid(unsafe_code)] · SWFM 5-level Peak+RMS mipmap, VAD, shot cuts
+│   ├── sub_app_core/       # #![forbid(unsafe_code)] · 2D WindowSizeClass, QC/CPS telemetry,
+│   │                       #   Regex & Diff search engine, scoped Shift/FPS, BiDi & fonts, updater
+│   └── sub_app_ui/         # Shared Android (cdylib) + Desktop Slint 1.19 host
+│                           #   media_engine (FFmpeg 9.1), playback_engine (Video + JNI AudioTrack),
+│                           #   file_io (Import/Export/Browser), updater_client (JNI PackageInstaller)
 ├── ui/
 │   ├── main.slint          # Root Window with Android 15 safe-area-insets & font imports
-│   ├── tokens.slint        # Monochrome graphite design tokens & shared data structs
-│   ├── fonts/              # Bundled TTFs: Vazirmatn, IRANSansX, Yekan Bakh, SF Arabic, Ravi, Far.Khodkar
-│   ├── components/         # Pure vector Path icons, hardware-style CPS VU meter, Waveform timeline
-│   └── screens/            # ProjectHub, Editor, SettingsSheet, ImportSheet, FileBrowserSheet, ExportSheet
-├── vendor/subs-editor-core/# Self-contained subcore & subbitmap (30+ formats, UTF-8/UTF-16/Win-1256, QC)
-├── assets/icon.png         # Official launcher icon
+│   ├── tokens.slint        # Monochrome Graphite Dark tokens & shared models
+│   ├── fonts/              # Bundled Persian TTFs (Vazirmatn, IRANSansX, Yekan Bakh, SF Arabic, Ravi, Far.Khodkar)
+│   ├── components/         # Pure vector Path icons, CPS VU meter, Subtitle Edit WaveformTimeline
+│   └── screens/            # ProjectHub, Editor, ImportSheet, ExportSheet, FileBrowserSheet,
+│                           #   SyncSheet, SearchSheet, SettingsSheet
+├── vendor/subs-editor-core/# Vendored subcore & subbitmap (30+ formats, UTF-8/16/Win-1256, QC)
 └── .github/workflows/
-    └── release.yml         # Unified staged pipeline: Verify + Fetch FFmpeg -> Matrix Build -> Release
+    └── release.yml         # Staged CI: Verify + Fetch FFmpeg 9.1 -> Android Matrix -> Release
 ```
 
 ---
 
-## Translator Workflow
-
-1. **Import (`Open sub` / `From video`):**
-   - Attach a video (`MP4`, `MKV`, `AVI`, `MOV`, `WebM`, `TS`) and optionally extract any embedded MKV subtitle track in one tap.
-   - Attach an **Original / Reference** subtitle (auto-aligned by timestamp overlap directly above the active translation box).
-   - Open an existing **Translated** subtitle with automatic format and encoding detection (`UTF-8`, `UTF-8 BOM`, `UTF-16`, `Windows-1256`).
-2. **Translate & Spot:**
-   - Live Netflix EN / FA QC telemetry (`CPS`, `CPL`, overlap, duration) with hardware-style VU bar and one-tap QC issue jumper.
-   - Quick tools: `ZWNJ` (half-space), `Auto-Balance`, `Split`, `Undo/Redo`, `Lock Timing`, `Auto / RTL / LTR` direction, and `Mark In / Mark Out` spotting on the waveform.
-3. **Export Anywhere:**
-   - Choose format (`SRT`, `ASS`, `VTT`), encoding (`UTF-8`, `UTF-8 BOM`, `Windows-1256`), Persian/RTL player markers (`Clean`, `RLM`, `RLE+PDF`), filename, and any destination folder on device storage.
-
----
-
-## Building from Source
+## 🛠️ Building from Source
 
 ### Prerequisites
 - **Rust `1.100.1`** (`edition = "2024"`)
 - **Desktop (Linux):** `pkg-config`, `cmake`, `libfontconfig1-dev`, `libfreetype6-dev`, `libxkbcommon-dev`, `libwayland-dev`, `libgl1-mesa-dev`
 - **Desktop (Windows):** MSVC C++ Build Tools
-- **Android:** Android SDK (`platform-tools`, `platforms;android-35`, `build-tools;37.0.0`), Android NDK (r30+ matching `skia-bindings` `libc++`), JDK 17 + JDK 25, and `cargo-apk2`
+- **Android:** Android SDK (`platform-tools`, `platforms;android-35`, `build-tools;37.0.0`), Android NDK (r30+), JDK 17 + JDK 25, and `cargo-apk2`
 
-### Run on Desktop
 ```bash
-cargo run --release -p sub_app_ui --bin subs-editor
-```
-
-### Run Core Tests & Strict Clippy
-```bash
+# Run strict Clippy & all unit tests
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace --all-targets
 cargo test --manifest-path vendor/subs-editor-core/Cargo.toml --workspace --all-targets
-```
 
-### Build Android APK
-```bash
-rustup target add aarch64-linux-android x86_64-linux-android
+# Run on Desktop
+cargo run --release -p sub_app_ui --bin subs-editor
+
+# Build Android APK (arm64-v8a)
+rustup target add aarch64-linux-android
 cargo install cargo-apk2 --locked
-cd crates/sub_app_ui
-cargo apk2 build --release --lib --target aarch64-linux-android
+cd crates/sub_app_ui && cargo apk2 build --release --lib --target aarch64-linux-android
 ```
 
 ---
 
-## CI / CD & Hybrid Post-Quantum Signing
+## 🔐 CI/CD & Android v3.2 Hybrid Post-Quantum Signing
 
-The unified staged workflow ([`.github/workflows/release.yml`](.github/workflows/release.yml)) runs in three stages:
+The unified pipeline ([`.github/workflows/release.yml`](.github/workflows/release.yml)) runs in three stages:
+1. **Stage 1:** Strict `clippy -D warnings` + workspace &amp; core unit tests, in parallel with fetching &amp; caching FFmpeg `9.1` once.
+2. **Stage 2:** Parallel Android matrix (`aarch64-linux-android` &amp; `x86_64-linux-android` — desktop targets available on-demand via `workflow_dispatch`).
+3. **Stage 3:** Publishes signed APKs + `update.json` to GitHub Releases.
 
-1. **Stage 1 (Parallel):** `Verify (Clippy + Tests)` and `Fetch FFmpeg 9.1 (Once)` (cached and shared across all matrix jobs).
-2. **Stage 2 (Parallel Matrix):** Cross-compiles minimal FFmpeg 9.1 + release binaries for `aarch64-linux-android`, `x86_64-linux-android`, `x86_64-unknown-linux-gnu`, `x86_64-pc-windows-msvc`, `aarch64-apple-darwin`, and `x86_64-apple-darwin`.
-3. **Stage 3 (Tags `v*` / Manual Dispatch):** Publishes signed binaries and `update.json` to GitHub Releases.
-
-### Repository Secrets for Android v3.2 Hybrid PQC Signing
-
-| Secret | Purpose |
+| GitHub Secret | Role |
 |---|---|
-| `ANDROID_K0_KEYSTORE_BASE64` / `ANDROID_K0_STORE_PASSWORD` | Legacy root signer (`V3.0`, RSA-4096) for Android ≤ 16 compatibility & lineage ancestry |
+| `ANDROID_K0_KEYSTORE_BASE64` / `ANDROID_K0_STORE_PASSWORD` | Legacy root signer (`V3.0`, RSA-4096) for backward compatibility &amp; lineage root |
 | `ANDROID_CLASSICAL_KEYSTORE_BASE64` / `ANDROID_CLASSICAL_STORE_PASSWORD` | Hybrid Classical signer (`V3.2`, RSA-4096) |
-| `ANDROID_CLASSICAL_LINEAGE_BASE64` | `SigningCertificateLineage` from `K0 → Classical` |
+| `ANDROID_CLASSICAL_LINEAGE_BASE64` | `SigningCertificateLineage` (`K0 → Classical`) |
 | `ANDROID_PQC_KEYSTORE_BASE64` / `ANDROID_PQC_STORE_PASSWORD` | Hybrid Post-Quantum signer (`V3.2`, FIPS 204 `ML-DSA`) |
-| `ANDROID_PQC_LINEAGE_BASE64` | `SigningCertificateLineage` from `K0 → PQC` |
+| `ANDROID_PQC_LINEAGE_BASE64` | `SigningCertificateLineage` (`K0 → PQC`) |
 
 ---
 
-## License
+## 📄 License
 
-Licensed under the **GNU General Public License v3.0 or later ([`GPL-3.0-or-later`](LICENSE))**, compatible with Slint's open-source license and FFmpeg's LGPL-2.1+ minimal build.
+Released under the **GNU General Public License v3.0 or later ([`GPL-3.0-or-later`](LICENSE))**.
