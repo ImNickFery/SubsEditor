@@ -6,10 +6,10 @@
     Zero Kotlin · Zero Java · Zero Gradle · Powered by Rust <code>1.100.1</code>, Slint <code>1.19</code> &amp; Bundled FFmpeg <code>9.1</code>
   </p>
   <p>
-    <strong>🌐 English</strong> &nbsp;·&nbsp; <a href="README.fa.md">فارسی (Persian)</a> &nbsp;·&nbsp; <a href="https://github.com/ImNickFery/subs-editor-app/releases/latest">⬇️ Latest Release (V0.1.0-t3)</a>
+    <strong>🌐 English</strong> &nbsp;·&nbsp; <a href="README.fa.md">فارسی (Persian)</a> &nbsp;·&nbsp; <a href="https://github.com/ImNickFery/subs-editor-app/releases/latest">⬇️ Latest Release (V0.1.0-t4)</a>
   </p>
   <p>
-    <a href="https://github.com/ImNickFery/subs-editor-app/releases/latest"><img src="https://img.shields.io/badge/Version-V0.1.0--t3-10b981?style=flat&labelColor=1e293b" alt="Version V0.1.0-t3" /></a>
+    <a href="https://github.com/ImNickFery/subs-editor-app/releases/latest"><img src="https://img.shields.io/badge/Version-V0.1.0--t4-10b981?style=flat&labelColor=1e293b" alt="Version V0.1.0-t4" /></a>
     <img src="https://img.shields.io/badge/Rust-1.100.1-f97316?style=flat&labelColor=1e293b&logo=rust&logoColor=white" alt="Rust 1.100.1" />
     <img src="https://img.shields.io/badge/UI-Slint%201.19-3b82f6?style=flat&labelColor=1e293b" alt="Slint 1.19" />
     <img src="https://img.shields.io/badge/FFmpeg-9.1-22c55e?style=flat&labelColor=1e293b&logo=ffmpeg&logoColor=white" alt="FFmpeg 9.1" />
@@ -35,13 +35,13 @@ Grab the latest signed APK from [**GitHub Releases**](https://github.com/ImNickF
 
 | APK File | CPU Architecture | Best For |
 |---|---|---|
-| **`SubsEditor-V0.1.0-t3-android-universal.apk`** | All 4 ABIs (`arm64-v8a` + `armeabi-v7a` + `x86_64` + `x86`) | **Not sure which CPU you have?** Works on every Android device |
-| **`SubsEditor-V0.1.0-t3-android-arm64-v8a.apk`** | 64-bit ARM (`arm64-v8a`) | Modern Android phones &amp; tablets *(smallest &amp; fastest)* |
-| **`SubsEditor-V0.1.0-t3-android-armeabi-v7a.apk`** | 32-bit ARM (`armeabi-v7a`) | Older 32-bit Android phones |
-| **`SubsEditor-V0.1.0-t3-android-x86_64.apk`** | 64-bit x86 (`x86_64`) | Android emulators (MuMuPlayer, WSA) &amp; x86_64 Chromebooks |
-| **`SubsEditor-V0.1.0-t3-android-x86.apk`** | 32-bit x86 (`x86`) | 32-bit Android emulators &amp; Intel tablets |
+| **`SubsEditor-V0.1.0-t4-android-universal.apk`** | All 4 ABIs (`arm64-v8a` + `armeabi-v7a` + `x86_64` + `x86`) | **Not sure which CPU you have?** Works on every Android device |
+| **`SubsEditor-V0.1.0-t4-android-arm64-v8a.apk`** | 64-bit ARM (`arm64-v8a`) | Modern Android phones &amp; tablets *(smallest &amp; fastest)* |
+| **`SubsEditor-V0.1.0-t4-android-armeabi-v7a.apk`** | 32-bit ARM (`armeabi-v7a`) | Older 32-bit Android phones |
+| **`SubsEditor-V0.1.0-t4-android-x86_64.apk`** | 64-bit x86 (`x86_64`) | Android emulators (MuMuPlayer, WSA) &amp; x86_64 Chromebooks |
+| **`SubsEditor-V0.1.0-t4-android-x86.apk`** | 32-bit x86 (`x86`) | 32-bit Android emulators &amp; Intel tablets |
 
-> 💡 **Tip:** Future releases (`V0.1.0-t3`, `V0.1.0`, …) are detected automatically and installed **directly inside the app** from the Home update banner or `Settings → Updates` (with cached APK reuse and native Android 10–15 system installer dialog).
+> 💡 **Tip:** Future releases (`V0.1.0-t4`, `V0.1.0`, …) are detected automatically and installed **directly inside the app** from the Home update banner or `Settings → Updates` (with cached APK reuse and native Android 10–15 system installer dialog).
 
 ---
 

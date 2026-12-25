@@ -36,8 +36,20 @@ export component AppWindow inherits Window {
     preferred-height: 800px;
     background: Tokens.bg-base;
     default-font-family: root.ui-font-family;
+    forward-focus: root-focus;
+
+    init => {
+        root-focus.focus();
+    }
+
+    public function focus-root() {
+        root-focus.focus();
+    }
 
     in-out property <bool> in-editor: false;
+    in-out property <bool> hub-help-open: false;
+    in-out property <bool> editor-drawer-open: false;
+    in-out property <bool> editor-qc-open: false;
     in-out property <bool> settings-open: false;
     in-out property <bool> import-open: false;
     in-out property <bool> browser-open: false;
@@ -48,6 +60,23 @@ export component AppWindow inherits Window {
     in-out property <bool> styles-open: false;
     in-out property <bool> guide-open: false;
     in-out property <bool> about-open: false;
+
+    // Keep root-focus active whenever overlays close or screens switch so Android Back always dispatches
+    changed in-editor => { root-focus.focus(); }
+    changed mobile-tab => { if (root.mobile-tab != 1) { root-focus.focus(); } }
+    changed hub-help-open => { root-focus.focus(); }
+    changed editor-drawer-open => { if (!root.editor-drawer-open) { root-focus.focus(); } }
+    changed editor-qc-open => { if (!root.editor-qc-open) { root-focus.focus(); } }
+    changed browser-open => { if (!root.browser-open) { root-focus.focus(); } }
+    changed settings-open => { if (!root.settings-open) { root-focus.focus(); } }
+    changed import-open => { if (!root.import-open) { root-focus.focus(); } }
+    changed export-open => { if (!root.export-open) { root-focus.focus(); } }
+    changed sync-open => { if (!root.sync-open) { root-focus.focus(); } }
+    changed search-open => { if (!root.search-open) { root-focus.focus(); } }
+    changed video-tools-open => { if (!root.video-tools-open) { root-focus.focus(); } }
+    changed styles-open => { if (!root.styles-open) { root-focus.focus(); } }
+    changed guide-open => { if (!root.guide-open) { root-focus.focus(); } }
+    changed about-open => { if (!root.about-open) { root-focus.focus(); } }
     in property <[GuideChapterData]> guide-chapters;
     in-out property <bool> is-persian: false;
     in property <string> ui-font-family: "";
@@ -64,7 +93,7 @@ export component AppWindow inherits Window {
     in property <int> sub-font-en-idx: 0;
 
     // Auto-update state
-    in property <string> current-version: "V0.1.0-t3";
+    in property <string> current-version: "V0.1.0-t4";
     in property <bool> auto-check-updates: true;
     in property <bool> update-available: false;
     in property <string> update-tag: "";
@@ -362,26 +391,54 @@ export component AppWindow inherits Window {
     callback close-guide();
     callback open-about();
     callback close-about();
+    callback handle-back() -> bool;
 
-    Rectangle {
+    root-focus := FocusScope {
         width: 100%;
         height: 100%;
-        background: Tokens.bg-deep;
+
+        property <bool> back-consumed: false;
+
+        capture-key-pressed(ev) => {
+            if (ev.text == Key.Back || ev.text == Key.Escape) {
+                if (root.handle-back()) {
+                    root-focus.back-consumed = true;
+                    return accept;
+                }
+                root-focus.back-consumed = false;
+                return reject;
+            }
+            return reject;
+        }
+
+        capture-key-released(ev) => {
+            if ((ev.text == Key.Back || ev.text == Key.Escape) && root-focus.back-consumed) {
+                root-focus.back-consumed = false;
+                return accept;
+            }
+            return reject;
+        }
 
         Rectangle {
-            x: root.safe-area-insets.left;
-            y: root.safe-area-insets.top;
-            width: parent.width - root.safe-area-insets.left - root.safe-area-insets.right;
-            height: parent.height - root.safe-area-insets.top - root.safe-area-insets.bottom;
-            background: Tokens.bg-base;
-            clip: true;
+            width: 100%;
+            height: 100%;
+            background: Tokens.bg-deep;
 
-            if !root.in-editor: ProjectHubScreen {
-                width: 100%;
-                height: 100%;
-                is-wide: parent.width >= 600px;
-                is-persian: root.is-persian;
-                ui-font-family: root.ui-font-family;
+            Rectangle {
+                x: root.safe-area-insets.left;
+                y: root.safe-area-insets.top;
+                width: parent.width - root.safe-area-insets.left - root.safe-area-insets.right;
+                height: parent.height - root.safe-area-insets.top - root.safe-area-insets.bottom;
+                background: Tokens.bg-base;
+                clip: true;
+
+                if !root.in-editor: ProjectHubScreen {
+                    width: 100%;
+                    height: 100%;
+                    is-wide: parent.width >= 600px;
+                    is-persian: root.is-persian;
+                    ui-font-family: root.ui-font-family;
+                    help-open <=> root.hub-help-open;
                 has-active-project: root.has-active-project;
                 active-project-name: root.active-project-name;
                 active-project-meta: root.active-project-meta;
@@ -416,6 +473,8 @@ export component AppWindow inherits Window {
                 sub-dir-mode: root.sub-dir-mode;
                 file-name: root.file-name;
                 file-meta: root.file-meta;
+                drawer-open <=> root.editor-drawer-open;
+                qc-sheet-open <=> root.editor-qc-open;
                 cues: root.cues;
                 qc-issues: root.qc-issues;
                 issue-count: root.issue-count;
@@ -820,6 +879,7 @@ export component AppWindow inherits Window {
                 if root.toast-visible: TouchArea {
                     clicked => { root.dismiss-toast(); }
                 }
+            }
             }
         }
     }

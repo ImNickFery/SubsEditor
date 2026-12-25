@@ -8,10 +8,10 @@
     بدون Kotlin · بدون Java · بدون Gradle · ساخته‌شده با Rust <code>1.100.1</code>، Slint <code>1.19</code> و FFmpeg <code>9.1</code> داخلی
   </p>
   <p>
-    <a href="README.md">🌐 English</a> &nbsp;·&nbsp; <strong>فارسی</strong> &nbsp;·&nbsp; <a href="https://github.com/ImNickFery/subs-editor-app/releases/latest">⬇️ دانلود آخرین نسخه (V0.1.0-t3)</a>
+    <a href="README.md">🌐 English</a> &nbsp;·&nbsp; <strong>فارسی</strong> &nbsp;·&nbsp; <a href="https://github.com/ImNickFery/subs-editor-app/releases/latest">⬇️ دانلود آخرین نسخه (V0.1.0-t4)</a>
   </p>
   <p>
-    <a href="https://github.com/ImNickFery/subs-editor-app/releases/latest"><img src="https://img.shields.io/badge/Version-V0.1.0--t3-10b981?style=flat&labelColor=1e293b" alt="نسخه V0.1.0-t3" /></a>
+    <a href="https://github.com/ImNickFery/subs-editor-app/releases/latest"><img src="https://img.shields.io/badge/Version-V0.1.0--t4-10b981?style=flat&labelColor=1e293b" alt="نسخه V0.1.0-t4" /></a>
     <img src="https://img.shields.io/badge/Rust-1.100.1-f97316?style=flat&labelColor=1e293b&logo=rust&logoColor=white" alt="Rust 1.100.1" />
     <img src="https://img.shields.io/badge/UI-Slint%201.19-3b82f6?style=flat&labelColor=1e293b" alt="Slint 1.19" />
     <img src="https://img.shields.io/badge/FFmpeg-9.1-22c55e?style=flat&labelColor=1e293b&logo=ffmpeg&logoColor=white" alt="FFmpeg 9.1" />
@@ -37,13 +37,13 @@
 
 | نام فایل | معماری پردازنده | مناسب برای |
 |---|---|---|
-| **`SubsEditor-V0.1.0-t3-android-universal.apk`** | همه ۴ معماری (`arm64-v8a` + `armeabi-v7a` + `x86_64` + `x86`) | **مطمئن نیستید؟** روی همه گوشی‌ها، تبلت‌ها و شبیه‌سازها نصب می‌شود |
-| **`SubsEditor-V0.1.0-t3-android-arm64-v8a.apk`** | ۶۴ بیتی ARM (`arm64-v8a`) | گوشی‌ها و تبلت‌های جدید اندروید *(کم‌حجم‌ترین نسخه)* |
-| **`SubsEditor-V0.1.0-t3-android-armeabi-v7a.apk`** | ۳۲ بیتی ARM (`armeabi-v7a`) | گوشی‌های قدیمی‌تر ۳۲ بیتی اندروید |
-| **`SubsEditor-V0.1.0-t3-android-x86_64.apk`** | ۶۴ بیتی x86 (`x86_64`) | شبیه‌سازهای اندروید (MuMuPlayer، WSA) و کروم‌بوک‌ها |
-| **`SubsEditor-V0.1.0-t3-android-x86.apk`** | ۳۲ بیتی x86 (`x86`) | شبیه‌سازها و تبلت‌های ۳۲ بیتی اینتل |
+| **`SubsEditor-V0.1.0-t4-android-universal.apk`** | همه ۴ معماری (`arm64-v8a` + `armeabi-v7a` + `x86_64` + `x86`) | **مطمئن نیستید؟** روی همه گوشی‌ها، تبلت‌ها و شبیه‌سازها نصب می‌شود |
+| **`SubsEditor-V0.1.0-t4-android-arm64-v8a.apk`** | ۶۴ بیتی ARM (`arm64-v8a`) | گوشی‌ها و تبلت‌های جدید اندروید *(کم‌حجم‌ترین نسخه)* |
+| **`SubsEditor-V0.1.0-t4-android-armeabi-v7a.apk`** | ۳۲ بیتی ARM (`armeabi-v7a`) | گوشی‌های قدیمی‌تر ۳۲ بیتی اندروید |
+| **`SubsEditor-V0.1.0-t4-android-x86_64.apk`** | ۶۴ بیتی x86 (`x86_64`) | شبیه‌سازهای اندروید (MuMuPlayer، WSA) و کروم‌بوک‌ها |
+| **`SubsEditor-V0.1.0-t4-android-x86.apk`** | ۳۲ بیتی x86 (`x86`) | شبیه‌سازها و تبلت‌های ۳۲ بیتی اینتل |
 
-> 💡 **نکته:** نسخه‌های بعدی (`V0.1.0-t3`، `V0.1.0` و…) به‌صورت خودکار در برنامه اطلاع‌رسانی شده و مستقیماً از داخل خود اپ دانلود و نصب می‌شوند (سازگار کامل با اندروید ۱۰ تا ۱۵).
+> 💡 **نکته:** نسخه‌های بعدی (`V0.1.0-t4`، `V0.1.0` و…) به‌صورت خودکار در برنامه اطلاع‌رسانی شده و مستقیماً از داخل خود اپ دانلود و نصب می‌شوند (سازگار کامل با اندروید ۱۰ تا ۱۵).
 
 ---
 

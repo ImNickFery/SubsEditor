@@ -94,7 +94,7 @@ component PillarLine inherits HorizontalLayout {
 export component AboutSheet inherits Rectangle {
     in property <bool> is-persian: false;
     in property <string> ui-font-family: "";
-    in property <string> current-version: "V0.1.0-t3";
+    in property <string> current-version: "V0.1.0-t4";
 
     callback close();
     callback open-guide();
@@ -322,7 +322,7 @@ export component AboutSheet inherits Rectangle {
 
                             Text {
                                 text: root.is-persian
-                                    ? "Subs Editor با هدف ساخت یک محیط کاری سریع، دقیق و بدون حواس‌پرتی برای مترجمان و زمان‌بندان زیرنویس فارسی و انگلیسی طراحی شده است. کل پروژه از هسته پردازش زیرنویس تا رابط کاربری اندروید و دسکتاپ به‌طور کامل با زبان Rust (بدون Kotlin، Java یا Gradle) توسعه یافته و به‌صورت آفلاین روی دستگاه اجرا می‌شود."
+                                    ? "برنامه Subs Editor با هدف ساخت یک محیط کاری سریع، دقیق و بدون حواس‌پرتی برای مترجمان و زمان‌بندان زیرنویس فارسی و انگلیسی طراحی شده است. کل پروژه از هسته پردازش زیرنویس تا رابط کاربری اندروید و دسکتاپ به‌طور کامل با زبان Rust (بدون Kotlin، Java یا Gradle) توسعه یافته و به‌صورت آفلاین روی دستگاه اجرا می‌شود."
                                     : "Subs Editor is designed as a fast, distraction-free studio for subtitle translators and timers across Android and desktop. From the subtitle parsing and QC engine to the native interface, the entire application is written 100% in Rust (zero Kotlin, Java, or Gradle) and runs completely offline on your device.";
                                 font-family: root.ui-font-family;
                                 font-size: 12px;

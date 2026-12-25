@@ -57,7 +57,7 @@ const CHAPTERS_FA: &[ChapterSpec] = &[
     },
     ChapterSpec {
         number: "02",
-        title: "مرور خطوط و کنترل کیفیت (Browse & QC)",
+        title: "مرور خطوط و کنترل کیفیت",
         subtitle: "پیمایش سریع خطوط، فیلترها، بررسی خطاهای استاندارد و واگردانی",
         lessons: &[
             LessonSpec {
@@ -94,7 +94,7 @@ const CHAPTERS_FA: &[ChapterSpec] = &[
     },
     ChapterSpec {
         number: "03",
-        title: "ترجمه دوزبانه و ابزارهای متن (Translate)",
+        title: "ترجمه دوزبانه و ابزارهای متن",
         subtitle: "کار با متن مرجع، نیم‌فاصله فارسی، تراز ۲ سطر و مدیریت RTL/LTR",
         lessons: &[
             LessonSpec {
@@ -161,7 +161,7 @@ const CHAPTERS_FA: &[ChapterSpec] = &[
     },
     ChapterSpec {
         number: "05",
-        title: "تایم‌لاین ویوفورم و زمان‌بندی دقیق (Timing)",
+        title: "ویوفورم و زمان‌بندی دقیق",
         subtitle: "خط وسط ثابت، پیمایش ویوفورم، جابه‌جایی زیرنویس، چسبندگی و Mark In/Out",
         lessons: &[
             LessonSpec {
@@ -211,7 +211,7 @@ const CHAPTERS_FA: &[ChapterSpec] = &[
     },
     ChapterSpec {
         number: "06",
-        title: "استایل‌دهی، رنگ‌ها و استایل‌های ASS",
+        title: "استایل‌دهی و استایل‌های ASS",
         subtitle: "سپر تگ (Tag Shield)، ویرایشگر استایل ASS و استایل‌دهی دسته‌ای هوشمند",
         lessons: &[
             LessonSpec {
@@ -249,7 +249,7 @@ const CHAPTERS_FA: &[ChapterSpec] = &[
     },
     ChapterSpec {
         number: "07",
-        title: "شیفت زمانی، جستجو و ابزارهای ویدیو",
+        title: "شیفت، جستجو و ابزارهای ویدیو",
         subtitle: "هماهنگ‌سازی کل فایل، تبدیل FPS، جستجوی Regex، ریماکس و سافت‌ساب چندزبانه",
         lessons: &[
             LessonSpec {
@@ -289,7 +289,7 @@ const CHAPTERS_FA: &[ChapterSpec] = &[
     },
     ChapterSpec {
         number: "08",
-        title: "خروجی، فونت‌ها، تنظیمات و بروزرسانی",
+        title: "خروجی، فونت‌ها و بروزرسانی",
         subtitle: "ذخیره استاندارد در حافظه، فونت جداگانه برای فارسی و انگلیسی و آپدیت داخل برنامه",
         lessons: &[
             LessonSpec {

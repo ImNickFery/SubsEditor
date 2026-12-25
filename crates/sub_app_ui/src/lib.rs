@@ -147,6 +147,7 @@ struct UiState {
     waveform_pan_moved: bool,
     pending_tap_cue_id: Option<u64>,
     last_pan_fetch: std::time::Instant,
+    last_home_back: Option<std::time::Instant>,
     wf_canvas_w: u32,
     wf_canvas_h: u32,
     wf_pixel_scale: f32,
@@ -236,6 +237,7 @@ impl UiState {
             waveform_pan_moved: false,
             pending_tap_cue_id: None,
             last_pan_fetch: std::time::Instant::now(),
+            last_home_back: None,
             wf_canvas_w: 800,
             wf_canvas_h: 160,
             wf_pixel_scale: 2.0,
@@ -4402,6 +4404,153 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             if let Some(u) = uw.upgrade() {
                 u.set_about_open(false);
             }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let pb = Rc::clone(&playback);
+        let uw = ui_weak.clone();
+        ui.on_handle_back(move || -> bool {
+            let Some(u) = uw.upgrade() else {
+                return false;
+            };
+            let mut s = st.borrow_mut();
+
+            // Layer 1: File browser overlay (highest z-order modal)
+            if u.get_browser_open() {
+                s.last_home_back = None;
+                u.set_browser_open(false);
+                u.invoke_focus_root();
+                return true;
+            }
+
+            // Layer 2: Any open modal sheet
+            if u.get_about_open() {
+                s.last_home_back = None;
+                u.set_about_open(false);
+                u.invoke_focus_root();
+                return true;
+            }
+            if u.get_guide_open() {
+                s.last_home_back = None;
+                u.set_guide_open(false);
+                u.invoke_focus_root();
+                return true;
+            }
+            if u.get_settings_open() {
+                s.last_home_back = None;
+                u.set_settings_open(false);
+                u.invoke_focus_root();
+                return true;
+            }
+            if u.get_styles_open() {
+                s.last_home_back = None;
+                u.set_styles_open(false);
+                u.invoke_focus_root();
+                return true;
+            }
+            if u.get_video_tools_open() {
+                s.last_home_back = None;
+                u.set_video_tools_open(false);
+                u.invoke_focus_root();
+                return true;
+            }
+            if u.get_search_open() {
+                s.last_home_back = None;
+                u.set_search_open(false);
+                u.invoke_focus_root();
+                return true;
+            }
+            if u.get_sync_open() {
+                s.last_home_back = None;
+                u.set_sync_open(false);
+                u.invoke_focus_root();
+                return true;
+            }
+            if u.get_export_open() {
+                s.last_home_back = None;
+                u.set_export_open(false);
+                u.invoke_focus_root();
+                return true;
+            }
+            if u.get_import_open() {
+                s.last_home_back = None;
+                u.set_import_open(false);
+                u.invoke_focus_root();
+                return true;
+            }
+
+            // Layer 3 & 4: Inside Editor (Drawer -> QC Sheet/Inspector -> Translate/Timing tab -> Project Hub)
+            if u.get_in_editor() {
+                s.last_home_back = None;
+                if u.get_editor_drawer_open() {
+                    u.set_editor_drawer_open(false);
+                    u.invoke_focus_root();
+                    return true;
+                }
+                if u.get_editor_qc_open() {
+                    u.set_editor_qc_open(false);
+                    u.invoke_focus_root();
+                    return true;
+                }
+                if s.inspector_open {
+                    s.inspector_open = false;
+                    sync_to_window(&u, &s);
+                    u.invoke_focus_root();
+                    return true;
+                }
+                if s.mobile_tab != 0 {
+                    s.mobile_tab = 0;
+                    sync_to_window(&u, &s);
+                    request_browse_scroll_to_active(&u, &mut s);
+                    u.invoke_focus_root();
+                    return true;
+                }
+                // From Browse tab -> save snapshot cleanly and return to Project Hub
+                if s.is_playing {
+                    stop_playback_session(&mut s, &pb);
+                }
+                s.save_active_project_snapshot(true);
+                u.set_editor_drawer_open(false);
+                u.set_editor_qc_open(false);
+                u.set_in_editor(false);
+                sync_to_window(&u, &s);
+                u.invoke_focus_root();
+                return true;
+            }
+
+            // Layer 5: On Project Hub (Guide tab -> Projects tab; Projects tab -> double-back exit guard)
+            if u.get_hub_help_open() {
+                s.last_home_back = None;
+                u.set_hub_help_open(false);
+                u.invoke_focus_root();
+                return true;
+            }
+
+            let now = std::time::Instant::now();
+            if s.last_home_back
+                .is_some_and(|prev| now.duration_since(prev) < std::time::Duration::from_millis(2200))
+            {
+                s.last_home_back = None;
+                if s.autosave_pending {
+                    s.save_active_project_snapshot(true);
+                }
+                // Return false -> Slint returns EventIgnored -> Android exits naturally
+                return false;
+            }
+
+            s.last_home_back = Some(now);
+            let is_fa = s.settings.ui_persian;
+            show_toast(
+                &u,
+                if is_fa {
+                    "برای خروج دوباره بازگشت را بزنید"
+                } else {
+                    "Press back again to exit"
+                },
+                TOAST_INFO,
+            );
+            true
         });
     }
     {

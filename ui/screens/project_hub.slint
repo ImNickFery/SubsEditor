@@ -20,7 +20,7 @@ export component ProjectHubScreen inherits Rectangle {
     in property <bool> update-downloading: false;
     in property <int> update-progress: 0;
 
-    property <bool> help-open: false;
+    in-out property <bool> help-open: false;
 
     callback open-editor();
     callback open-recent-project(int);

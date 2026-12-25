@@ -88,9 +88,8 @@ export component GuideContentView inherits Rectangle {
                     VerticalLayout {
                         alignment: start;
 
-                        // Chapter Header Row
+                        // Chapter Header Row (2-row VerticalLayout prevents wrapped subtitle clipping)
                         Rectangle {
-                            min-height: 58px;
                             background: ch-ta.pressed ? Tokens.bg-active : (is-ch-open ? Tokens.bg-raised : transparent);
                             animate background { duration: 120ms; }
 
@@ -104,52 +103,49 @@ export component GuideContentView inherits Rectangle {
                                 background: Tokens.qc-ok;
                             }
 
-                            HorizontalLayout {
+                            VerticalLayout {
                                 padding-left: 12px;
                                 padding-right: 12px;
-                                padding-top: 10px;
-                                padding-bottom: 10px;
-                                spacing: 10px;
+                                padding-top: 11px;
+                                padding-bottom: 11px;
+                                spacing: 5px;
 
-                                // Left side in FA (chevron + lesson count), or Chapter number in EN
-                                if root.is-persian: ChevronIcon {
-                                    width: 16px; height: 16px;
-                                    y: (parent.height - self.height) / 2;
-                                    up: is-ch-open;
-                                    icon-color: is-ch-open ? Tokens.qc-ok : Tokens.text-muted;
-                                }
+                                // Row 1: Chapter number badge + crisp single-line Title + count + Chevron
+                                HorizontalLayout {
+                                    spacing: 8px;
 
-                                if root.is-persian: Text {
-                                    text: ch.lesson-count-label;
-                                    font-family: root.ui-font-family;
-                                    font-size: 10.5px;
-                                    color: Tokens.text-muted;
-                                    vertical-alignment: center;
-                                }
+                                    if root.is-persian: ChevronIcon {
+                                        width: 16px; height: 16px;
+                                        y: (parent.height - self.height) / 2;
+                                        up: is-ch-open;
+                                        icon-color: is-ch-open ? Tokens.qc-ok : Tokens.text-muted;
+                                    }
 
-                                if !root.is-persian: Rectangle {
-                                    width: 28px;
-                                    height: 28px;
-                                    y: (parent.height - self.height) / 2;
-                                    border-radius: Tokens.radius-xs;
-                                    background: is-ch-open ? #4cc38a22 : Tokens.bg-raised;
-                                    border-width: 1px;
-                                    border-color: is-ch-open ? #4cc38a66 : Tokens.border-hairline;
-                                    Text {
-                                        text: ch.number;
-                                        font-size: 11px;
-                                        font-weight: 600;
-                                        color: is-ch-open ? Tokens.qc-ok : Tokens.text-secondary;
-                                        horizontal-alignment: center;
+                                    if root.is-persian: Text {
+                                        text: ch.lesson-count-label;
+                                        font-family: root.ui-font-family;
+                                        font-size: 10.5px;
+                                        color: Tokens.text-muted;
                                         vertical-alignment: center;
                                     }
-                                }
 
-                                // Chapter Title & Subtitle
-                                VerticalLayout {
-                                    horizontal-stretch: 1;
-                                    alignment: center;
-                                    spacing: 2px;
+                                    if !root.is-persian: Rectangle {
+                                        width: 26px;
+                                        height: 26px;
+                                        y: (parent.height - self.height) / 2;
+                                        border-radius: Tokens.radius-xs;
+                                        background: is-ch-open ? #4cc38a22 : Tokens.bg-raised;
+                                        border-width: 1px;
+                                        border-color: is-ch-open ? #4cc38a66 : Tokens.border-hairline;
+                                        Text {
+                                            text: ch.number;
+                                            font-size: 10.5px;
+                                            font-weight: 600;
+                                            color: is-ch-open ? Tokens.qc-ok : Tokens.text-secondary;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                        }
+                                    }
 
                                     Text {
                                         text: ch.title;
@@ -157,52 +153,54 @@ export component GuideContentView inherits Rectangle {
                                         font-size: 13.5px;
                                         font-weight: 600;
                                         color: Tokens.text-primary;
-                                        wrap: word-wrap;
+                                        overflow: elide;
+                                        horizontal-stretch: 1;
+                                        vertical-alignment: center;
                                         horizontal-alignment: root.is-persian ? right : left;
                                     }
 
-                                    Text {
-                                        text: ch.subtitle;
+                                    if root.is-persian: Rectangle {
+                                        width: 26px;
+                                        height: 26px;
+                                        y: (parent.height - self.height) / 2;
+                                        border-radius: Tokens.radius-xs;
+                                        background: is-ch-open ? #4cc38a22 : Tokens.bg-raised;
+                                        border-width: 1px;
+                                        border-color: is-ch-open ? #4cc38a66 : Tokens.border-hairline;
+                                        Text {
+                                            text: ch.number;
+                                            font-size: 10.5px;
+                                            font-weight: 600;
+                                            color: is-ch-open ? Tokens.qc-ok : Tokens.text-secondary;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+
+                                    if !root.is-persian: Text {
+                                        text: ch.lesson-count-label;
                                         font-family: root.ui-font-family;
-                                        font-size: 11px;
+                                        font-size: 10.5px;
                                         color: Tokens.text-muted;
-                                        wrap: word-wrap;
-                                        horizontal-alignment: root.is-persian ? right : left;
-                                    }
-                                }
-
-                                // Right side in FA (Chapter number), or lesson count + chevron in EN
-                                if root.is-persian: Rectangle {
-                                    width: 28px;
-                                    height: 28px;
-                                    y: (parent.height - self.height) / 2;
-                                    border-radius: Tokens.radius-xs;
-                                    background: is-ch-open ? #4cc38a22 : Tokens.bg-raised;
-                                    border-width: 1px;
-                                    border-color: is-ch-open ? #4cc38a66 : Tokens.border-hairline;
-                                    Text {
-                                        text: ch.number;
-                                        font-size: 11px;
-                                        font-weight: 600;
-                                        color: is-ch-open ? Tokens.qc-ok : Tokens.text-secondary;
-                                        horizontal-alignment: center;
                                         vertical-alignment: center;
                                     }
+
+                                    if !root.is-persian: ChevronIcon {
+                                        width: 16px; height: 16px;
+                                        y: (parent.height - self.height) / 2;
+                                        up: is-ch-open;
+                                        icon-color: is-ch-open ? Tokens.qc-ok : Tokens.text-muted;
+                                    }
                                 }
 
-                                if !root.is-persian: Text {
-                                    text: ch.lesson-count-label;
+                                // Row 2: Full-width clean wrapped subtitle (zero column squeeze or clipping)
+                                Text {
+                                    text: ch.subtitle;
                                     font-family: root.ui-font-family;
-                                    font-size: 10.5px;
+                                    font-size: 11px;
                                     color: Tokens.text-muted;
-                                    vertical-alignment: center;
-                                }
-
-                                if !root.is-persian: ChevronIcon {
-                                    width: 16px; height: 16px;
-                                    y: (parent.height - self.height) / 2;
-                                    up: is-ch-open;
-                                    icon-color: is-ch-open ? Tokens.qc-ok : Tokens.text-muted;
+                                    wrap: word-wrap;
+                                    horizontal-alignment: root.is-persian ? right : left;
                                 }
                             }
 
