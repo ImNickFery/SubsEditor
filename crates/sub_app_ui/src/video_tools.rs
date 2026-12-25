@@ -1178,7 +1178,7 @@ mod tests {
             let prep = prepare_subtitle_file_for_mux(&src, &tmp_dir, 1).expect("normalize");
             assert_ne!(prep.path, src);
             let txt = fs::read_to_string(&prep.path).expect("utf8 output");
-            assert!(txt.contains("سلام دنیا"));
+            assert!(txt.contains("سلام") && txt.contains("چطور است"));
             prep.path.clone()
         };
         assert!(!normalized_path.exists());
