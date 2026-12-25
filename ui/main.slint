@@ -11,7 +11,7 @@ import "./fonts/Ravi-Regular.ttf";
 import "./fonts/Ravi-Bold.ttf";
 import "./fonts/FarKhodkar-Regular.ttf";
 
-import { Tokens, CueRowData, ProjectItemData, QcIssueItemData, FontOptionData, DirEntryData, ShortcutData, SubTrackData, SearchHitData, AttachedSubData, RulerTickData, WaveformBlockLabel, OverlaySpanData, OverlayLineData, OverlayCueData, AssStyleItemData } from "tokens.slint";
+import { Tokens, CueRowData, ProjectItemData, QcIssueItemData, FontOptionData, DirEntryData, ShortcutData, SubTrackData, SearchHitData, AttachedSubData, RulerTickData, WaveformBlockLabel, OverlaySpanData, OverlayLineData, OverlayCueData, AssStyleItemData, GuideLessonData, GuideChapterData } from "tokens.slint";
 import { ProjectHubScreen } from "screens/project_hub.slint";
 import { EditorScreen } from "screens/editor.slint";
 import { SettingsSheet } from "screens/settings_sheet.slint";
@@ -22,8 +22,10 @@ import { SyncSheet } from "screens/sync_sheet.slint";
 import { SearchSheet } from "screens/search_sheet.slint";
 import { VideoToolsSheet } from "screens/video_tools_sheet.slint";
 import { StylesSheet } from "screens/styles_sheet.slint";
+import { GuideSheet } from "screens/guide_view.slint";
+import { AboutSheet } from "screens/about_sheet.slint";
 
-export { CueRowData, ProjectItemData, QcIssueItemData, FontOptionData, DirEntryData, ShortcutData, SubTrackData, SearchHitData, AttachedSubData, RulerTickData, WaveformBlockLabel, OverlaySpanData, OverlayLineData, OverlayCueData, AssStyleItemData }
+export { CueRowData, ProjectItemData, QcIssueItemData, FontOptionData, DirEntryData, ShortcutData, SubTrackData, SearchHitData, AttachedSubData, RulerTickData, WaveformBlockLabel, OverlaySpanData, OverlayLineData, OverlayCueData, AssStyleItemData, GuideLessonData, GuideChapterData }
 
 export component AppWindow inherits Window {
     title: "Subs Editor";
@@ -44,6 +46,9 @@ export component AppWindow inherits Window {
     in-out property <bool> search-open: false;
     in-out property <bool> video-tools-open: false;
     in-out property <bool> styles-open: false;
+    in-out property <bool> guide-open: false;
+    in-out property <bool> about-open: false;
+    in property <[GuideChapterData]> guide-chapters;
     in-out property <bool> is-persian: false;
     in property <string> ui-font-family: "";
     in property <string> active-font-family: "Vazirmatn";
@@ -59,7 +64,7 @@ export component AppWindow inherits Window {
     in property <int> sub-font-en-idx: 0;
 
     // Auto-update state
-    in property <string> current-version: "V0.1.0-t2";
+    in property <string> current-version: "V0.1.0-t3";
     in property <bool> auto-check-updates: true;
     in property <bool> update-available: false;
     in property <string> update-tag: "";
@@ -353,6 +358,10 @@ export component AppWindow inherits Window {
     callback waveform-move(float);
     callback waveform-up();
     callback waveform-resized(int, int);
+    callback open-guide();
+    callback close-guide();
+    callback open-about();
+    callback close-about();
 
     Rectangle {
         width: 100%;
@@ -378,6 +387,7 @@ export component AppWindow inherits Window {
                 active-project-meta: root.active-project-meta;
                 active-project-progress: root.active-project-progress;
                 projects: root.projects;
+                guide-chapters: root.guide-chapters;
                 update-available: root.update-available;
                 update-tag: root.update-tag;
                 update-notes: root.update-notes;
@@ -484,6 +494,8 @@ export component AppWindow inherits Window {
                 toggle-inspector => { root.toggle-inspector(); }
                 cycle-preset => { root.cycle-preset(); }
                 open-settings => { root.open-settings(); }
+                open-guide => { root.open-guide(); }
+                open-about => { root.open-about(); }
                 open-export => { root.open-export(); }
                 open-sync => { root.open-sync(); }
                 open-search => { root.open-search(); }
@@ -728,6 +740,27 @@ export component AppWindow inherits Window {
                 check-updates-now => { root.check-updates-now(); }
                 download-install-update => { root.download-install-update(); }
                 save-update-config(u, t) => { root.save-update-config(u, t); }
+            }
+
+            if root.guide-open: GuideSheet {
+                width: 100%; height: 100%;
+                is-persian: root.is-persian;
+                ui-font-family: root.ui-font-family;
+                chapters: root.guide-chapters;
+                close => { root.close-guide(); }
+            }
+
+            if root.about-open: AboutSheet {
+                width: 100%; height: 100%;
+                is-persian: root.is-persian;
+                ui-font-family: root.ui-font-family;
+                current-version: root.current-version;
+                close => { root.close-about(); }
+                open-guide => { root.open-guide(); }
+                check-updates => {
+                    root.open-settings();
+                    root.check-updates-now();
+                }
             }
 
             // Global Floating Toast Bar (crisp studio 8px radius, uniform offset above 44px docked bottom bar)

@@ -1,0 +1,505 @@
+import { Tokens, GuideChapterData } from "../tokens.slint";
+import { ChevronIcon, HelpIcon, CloseIcon } from "../components/icons.slint";
+
+// Original Monochrome Graphite Studio Guide (2-level expandable manual: Chapters -> Lessons -> Steps & Tip)
+// Reusable both inline inside ProjectHubScreen's Guide tab and as a modal sheet from EditorScreen.
+export component GuideContentView inherits Rectangle {
+    in property <bool> is-persian: false;
+    in property <bool> is-wide: false;
+    in property <string> ui-font-family: "";
+    in property <[GuideChapterData]> chapters;
+
+    // -1 means all chapters collapsed so the full studio table of contents reads cleanly at a glance
+    property <int> open-chapter: -1;
+    property <int> open-lesson: -1;
+
+    background: Tokens.bg-base;
+
+    Flickable {
+        width: parent.width;
+        height: parent.height;
+        content-width: self.width;
+
+        VerticalLayout {
+            alignment: start;
+            padding-top: 16px;
+            padding-bottom: 28px;
+            padding-left: root.is-wide ? Math.max(16px, (root.width - 660px) / 2) : 14px;
+            padding-right: root.is-wide ? Math.max(16px, (root.width - 660px) / 2) : 14px;
+            spacing: 12px;
+
+            // Calm Studio Guide Header
+            VerticalLayout {
+                spacing: 6px;
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: root.is-persian ? end : start;
+
+                    if !root.is-persian: HelpIcon {
+                        width: 20px; height: 20px;
+                        y: (parent.height - self.height) / 2;
+                        icon-color: Tokens.qc-ok;
+                    }
+
+                    Text {
+                        text: root.is-persian ? "راهنمای کامل Subs Editor" : "Subs Editor Guide";
+                        font-family: root.ui-font-family;
+                        font-size: 17px;
+                        font-weight: 600;
+                        color: Tokens.text-primary;
+                        vertical-alignment: center;
+                        horizontal-alignment: root.is-persian ? right : left;
+                    }
+
+                    if root.is-persian: HelpIcon {
+                        width: 20px; height: 20px;
+                        y: (parent.height - self.height) / 2;
+                        icon-color: Tokens.qc-ok;
+                    }
+                }
+
+                Text {
+                    text: root.is-persian
+                        ? "هر بخش را باز کنید و توضیح قدم‌به‌قدم ابزارها و قابلیت‌های برنامه را ساده و کاربردی بخوانید."
+                        : "Open any section below for clear step-by-step instructions on every workspace tool.";
+                    font-family: root.ui-font-family;
+                    font-size: 12px;
+                    color: Tokens.text-secondary;
+                    wrap: word-wrap;
+                    horizontal-alignment: root.is-persian ? right : left;
+                }
+            }
+
+            // Expandable Studio Chapters (2-level accordion)
+            VerticalLayout {
+                spacing: 8px;
+
+                for ch[ci] in root.chapters: Rectangle {
+                    property <bool> is-ch-open: root.open-chapter == ci;
+
+                    border-radius: Tokens.radius-md;
+                    background: Tokens.bg-card;
+                    border-width: 1px;
+                    border-color: is-ch-open ? #4cc38a55 : Tokens.border-hairline;
+                    clip: true;
+                    animate border-color { duration: 140ms; easing: ease-out; }
+
+                    VerticalLayout {
+                        alignment: start;
+
+                        // Chapter Header Row
+                        Rectangle {
+                            min-height: 58px;
+                            background: ch-ta.pressed ? Tokens.bg-active : (is-ch-open ? Tokens.bg-raised : transparent);
+                            animate background { duration: 120ms; }
+
+                            // Quiet emerald side edge marker when expanded (RTL-aware)
+                            if is-ch-open: Rectangle {
+                                x: root.is-persian ? parent.width - 3px : 0px;
+                                y: 10px;
+                                width: 3px;
+                                height: parent.height - 20px;
+                                border-radius: 2px;
+                                background: Tokens.qc-ok;
+                            }
+
+                            HorizontalLayout {
+                                padding-left: 12px;
+                                padding-right: 12px;
+                                padding-top: 10px;
+                                padding-bottom: 10px;
+                                spacing: 10px;
+
+                                // Left side in FA (chevron + lesson count), or Chapter number in EN
+                                if root.is-persian: ChevronIcon {
+                                    width: 16px; height: 16px;
+                                    y: (parent.height - self.height) / 2;
+                                    up: is-ch-open;
+                                    icon-color: is-ch-open ? Tokens.qc-ok : Tokens.text-muted;
+                                }
+
+                                if root.is-persian: Text {
+                                    text: ch.lesson-count-label;
+                                    font-family: root.ui-font-family;
+                                    font-size: 10.5px;
+                                    color: Tokens.text-muted;
+                                    vertical-alignment: center;
+                                }
+
+                                if !root.is-persian: Rectangle {
+                                    width: 28px;
+                                    height: 28px;
+                                    y: (parent.height - self.height) / 2;
+                                    border-radius: Tokens.radius-xs;
+                                    background: is-ch-open ? #4cc38a22 : Tokens.bg-raised;
+                                    border-width: 1px;
+                                    border-color: is-ch-open ? #4cc38a66 : Tokens.border-hairline;
+                                    Text {
+                                        text: ch.number;
+                                        font-size: 11px;
+                                        font-weight: 600;
+                                        color: is-ch-open ? Tokens.qc-ok : Tokens.text-secondary;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                }
+
+                                // Chapter Title & Subtitle
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    alignment: center;
+                                    spacing: 2px;
+
+                                    Text {
+                                        text: ch.title;
+                                        font-family: root.ui-font-family;
+                                        font-size: 13.5px;
+                                        font-weight: 600;
+                                        color: Tokens.text-primary;
+                                        wrap: word-wrap;
+                                        horizontal-alignment: root.is-persian ? right : left;
+                                    }
+
+                                    Text {
+                                        text: ch.subtitle;
+                                        font-family: root.ui-font-family;
+                                        font-size: 11px;
+                                        color: Tokens.text-muted;
+                                        wrap: word-wrap;
+                                        horizontal-alignment: root.is-persian ? right : left;
+                                    }
+                                }
+
+                                // Right side in FA (Chapter number), or lesson count + chevron in EN
+                                if root.is-persian: Rectangle {
+                                    width: 28px;
+                                    height: 28px;
+                                    y: (parent.height - self.height) / 2;
+                                    border-radius: Tokens.radius-xs;
+                                    background: is-ch-open ? #4cc38a22 : Tokens.bg-raised;
+                                    border-width: 1px;
+                                    border-color: is-ch-open ? #4cc38a66 : Tokens.border-hairline;
+                                    Text {
+                                        text: ch.number;
+                                        font-size: 11px;
+                                        font-weight: 600;
+                                        color: is-ch-open ? Tokens.qc-ok : Tokens.text-secondary;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                }
+
+                                if !root.is-persian: Text {
+                                    text: ch.lesson-count-label;
+                                    font-family: root.ui-font-family;
+                                    font-size: 10.5px;
+                                    color: Tokens.text-muted;
+                                    vertical-alignment: center;
+                                }
+
+                                if !root.is-persian: ChevronIcon {
+                                    width: 16px; height: 16px;
+                                    y: (parent.height - self.height) / 2;
+                                    up: is-ch-open;
+                                    icon-color: is-ch-open ? Tokens.qc-ok : Tokens.text-muted;
+                                }
+                            }
+
+                            ch-ta := TouchArea {
+                                clicked => {
+                                    if (root.open-chapter == ci) {
+                                        root.open-chapter = -1;
+                                        root.open-lesson = -1;
+                                    } else {
+                                        root.open-chapter = ci;
+                                        root.open-lesson = 0;
+                                    }
+                                }
+                            }
+                        }
+
+                        // Nested Lessons inside Expanded Chapter
+                        if is-ch-open: VerticalLayout {
+                            alignment: start;
+
+                            for les[li] in ch.lessons: Rectangle {
+                                property <bool> is-les-open: root.open-lesson == li;
+                                background: transparent;
+
+                                VerticalLayout {
+                                    alignment: start;
+
+                                    Rectangle { height: 1px; background: Tokens.border-hairline; }
+
+                                    // Lesson Header
+                                    Rectangle {
+                                        min-height: 46px;
+                                        background: les-ta.pressed ? Tokens.bg-active : (is-les-open ? #1e1f22 : transparent);
+                                        animate background { duration: 110ms; }
+
+                                        HorizontalLayout {
+                                            padding-left: 14px;
+                                            padding-right: 14px;
+                                            padding-top: 9px;
+                                            padding-bottom: 9px;
+                                            spacing: 8px;
+
+                                            if root.is-persian: ChevronIcon {
+                                                width: 14px; height: 14px;
+                                                y: (parent.height - self.height) / 2;
+                                                up: is-les-open;
+                                                icon-color: is-les-open ? Tokens.text-primary : Tokens.text-muted;
+                                            }
+
+                                            if !root.is-persian: Rectangle {
+                                                width: 6px; height: 6px;
+                                                y: (parent.height - self.height) / 2;
+                                                border-radius: 3px;
+                                                background: is-les-open ? Tokens.qc-ok : Tokens.text-muted;
+                                            }
+
+                                            Text {
+                                                text: les.title;
+                                                font-family: root.ui-font-family;
+                                                font-size: 12.5px;
+                                                font-weight: is-les-open ? 600 : 500;
+                                                color: is-les-open ? Tokens.text-primary : Tokens.text-secondary;
+                                                wrap: word-wrap;
+                                                horizontal-stretch: 1;
+                                                vertical-alignment: center;
+                                                horizontal-alignment: root.is-persian ? right : left;
+                                            }
+
+                                            if root.is-persian: Rectangle {
+                                                width: 6px; height: 6px;
+                                                y: (parent.height - self.height) / 2;
+                                                border-radius: 3px;
+                                                background: is-les-open ? Tokens.qc-ok : Tokens.text-muted;
+                                            }
+
+                                            if !root.is-persian: ChevronIcon {
+                                                width: 14px; height: 14px;
+                                                y: (parent.height - self.height) / 2;
+                                                up: is-les-open;
+                                                icon-color: is-les-open ? Tokens.text-primary : Tokens.text-muted;
+                                            }
+                                        }
+
+                                        les-ta := TouchArea {
+                                            clicked => {
+                                                root.open-lesson = (root.open-lesson == li) ? -1 : li;
+                                            }
+                                        }
+                                    }
+
+                                    // Lesson Body (Summary + Clean Numbered Steps + Optional Tip)
+                                    if is-les-open: Rectangle {
+                                        background: Tokens.bg-deep;
+
+                                        VerticalLayout {
+                                            padding-left: 14px;
+                                            padding-right: 14px;
+                                            padding-top: 10px;
+                                            padding-bottom: 12px;
+                                            spacing: 8px;
+
+                                            if les.summary != "": Text {
+                                                text: les.summary;
+                                                font-family: root.ui-font-family;
+                                                font-size: 11.5px;
+                                                color: Tokens.text-secondary;
+                                                wrap: word-wrap;
+                                                horizontal-alignment: root.is-persian ? right : left;
+                                            }
+
+                                            for st[si] in les.steps: HorizontalLayout {
+                                                spacing: 8px;
+
+                                                if !root.is-persian: Rectangle {
+                                                    width: 20px;
+                                                    height: 20px;
+                                                    y: 1px;
+                                                    border-radius: 4px;
+                                                    background: Tokens.bg-raised;
+                                                    border-width: 1px;
+                                                    border-color: Tokens.border-hairline;
+                                                    Text {
+                                                        text: si + 1;
+                                                        font-size: 10px;
+                                                        font-weight: 600;
+                                                        color: Tokens.text-secondary;
+                                                        horizontal-alignment: center;
+                                                        vertical-alignment: center;
+                                                    }
+                                                }
+
+                                                Text {
+                                                    text: st;
+                                                    font-family: root.ui-font-family;
+                                                    font-size: 12px;
+                                                    color: Tokens.text-primary;
+                                                    wrap: word-wrap;
+                                                    horizontal-stretch: 1;
+                                                    horizontal-alignment: root.is-persian ? right : left;
+                                                }
+
+                                                if root.is-persian: Rectangle {
+                                                    width: 20px;
+                                                    height: 20px;
+                                                    y: 1px;
+                                                    border-radius: 4px;
+                                                    background: Tokens.bg-raised;
+                                                    border-width: 1px;
+                                                    border-color: Tokens.border-hairline;
+                                                    Text {
+                                                        text: si + 1;
+                                                        font-size: 10px;
+                                                        font-weight: 600;
+                                                        color: Tokens.text-secondary;
+                                                        horizontal-alignment: center;
+                                                        vertical-alignment: center;
+                                                    }
+                                                }
+                                            }
+
+                                            if les.tip != "": Rectangle {
+                                                border-radius: Tokens.radius-sm;
+                                                background: Tokens.bg-card;
+                                                border-width: 1px;
+                                                border-color: #4cc38a38;
+
+                                                VerticalLayout {
+                                                    padding-left: 10px;
+                                                    padding-right: 10px;
+                                                    padding-top: 8px;
+                                                    padding-bottom: 8px;
+                                                    spacing: 2px;
+
+                                                    Text {
+                                                        text: root.is-persian ? "نکته کاربردی" : "Practical tip";
+                                                        font-family: root.ui-font-family;
+                                                        font-size: 10.5px;
+                                                        font-weight: 600;
+                                                        color: Tokens.qc-ok;
+                                                        horizontal-alignment: root.is-persian ? right : left;
+                                                    }
+
+                                                    Text {
+                                                        text: les.tip;
+                                                        font-family: root.ui-font-family;
+                                                        font-size: 11.5px;
+                                                        color: Tokens.text-secondary;
+                                                        wrap: word-wrap;
+                                                        horizontal-alignment: root.is-persian ? right : left;
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Modal wrapper when opening the full Guide from inside the Editor or About sheet
+export component GuideSheet inherits Rectangle {
+    in property <bool> is-persian: false;
+    in property <string> ui-font-family: "";
+    in property <[GuideChapterData]> chapters;
+
+    callback close();
+
+    background: #000000c0;
+    TouchArea { clicked => { root.close(); } }
+
+    Rectangle {
+        width: Math.min(parent.width - 16px, 560px);
+        height: Math.min(parent.height - 40px, 760px);
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: Tokens.radius-lg;
+        background: Tokens.bg-base;
+        border-width: 1px;
+        border-color: Tokens.border-strong;
+        clip: true;
+
+        TouchArea {}
+
+        VerticalLayout {
+            Rectangle {
+                height: 48px;
+                background: Tokens.bg-deep;
+                HorizontalLayout {
+                    padding-left: root.is-persian ? 4px : 14px;
+                    padding-right: root.is-persian ? 14px : 4px;
+                    spacing: 8px;
+
+                    if root.is-persian: Rectangle {
+                        width: 40px; height: 40px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: Tokens.radius-sm;
+                        background: cls-fa.pressed ? Tokens.bg-active : transparent;
+                        CloseIcon {
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            icon-color: Tokens.text-secondary;
+                        }
+                        cls-fa := TouchArea { clicked => { root.close(); } }
+                    }
+
+                    if !root.is-persian: HelpIcon {
+                        width: 18px; height: 18px;
+                        y: (parent.height - self.height) / 2;
+                        icon-color: Tokens.qc-ok;
+                    }
+
+                    Text {
+                        text: root.is-persian ? "راهنمای کامل برنامه" : "User Guide";
+                        font-family: root.ui-font-family;
+                        font-size: 14px;
+                        font-weight: 600;
+                        color: Tokens.text-primary;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        horizontal-alignment: root.is-persian ? right : left;
+                    }
+
+                    if root.is-persian: HelpIcon {
+                        width: 18px; height: 18px;
+                        y: (parent.height - self.height) / 2;
+                        icon-color: Tokens.qc-ok;
+                    }
+
+                    if !root.is-persian: Rectangle {
+                        width: 40px; height: 40px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: Tokens.radius-sm;
+                        background: cls-en.pressed ? Tokens.bg-active : transparent;
+                        CloseIcon {
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            icon-color: Tokens.text-secondary;
+                        }
+                        cls-en := TouchArea { clicked => { root.close(); } }
+                    }
+                }
+            }
+
+            Rectangle { height: 1px; background: Tokens.border-hairline; }
+
+            GuideContentView {
+                vertical-stretch: 1;
+                is-persian: root.is-persian;
+                is-wide: false;
+                ui-font-family: root.ui-font-family;
+                chapters: root.chapters;
+            }
+        }
+    }
+}

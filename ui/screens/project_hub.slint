@@ -1,5 +1,6 @@
-import { Tokens, ProjectItemData } from "../tokens.slint";
+import { Tokens, ProjectItemData, GuideChapterData } from "../tokens.slint";
 import { SettingsIcon, DownloadIcon, FolderIcon, PlusCircleIcon, ArrowIcon, HomeIcon, HelpIcon, CloseIcon, FilmIcon } from "../components/icons.slint";
+import { GuideContentView } from "guide_view.slint";
 
 // Studio-unified Project Hub sharing exact Monochrome Graphite tokens, crisp 8px/6px/4px radii,
 // top header hairline, and docked 44px bottom bar with EditorScreen.
@@ -12,6 +13,7 @@ export component ProjectHubScreen inherits Rectangle {
     in property <string> active-project-meta: "";
     in property <int> active-project-progress: 0;
     in property <[ProjectItemData]> projects;
+    in property <[GuideChapterData]> guide-chapters;
     in property <bool> update-available: false;
     in property <string> update-tag: "";
     in property <string> update-notes: "";
@@ -88,8 +90,8 @@ export component ProjectHubScreen inherits Rectangle {
 
         Rectangle { height: 1px; background: Tokens.border-hairline; }
 
-        // Scrollable Main Studio Hub Body
-        Flickable {
+        // Scrollable Main Studio Hub Body (Projects tab)
+        if !root.help-open: Flickable {
             vertical-stretch: 1;
             content-width: self.width;
 
@@ -746,6 +748,15 @@ export component ProjectHubScreen inherits Rectangle {
             }
         }
 
+        // Full-Screen Studio Guide Body (Guide tab)
+        if root.help-open: GuideContentView {
+            vertical-stretch: 1;
+            is-persian: root.is-persian;
+            is-wide: root.is-wide;
+            ui-font-family: root.ui-font-family;
+            chapters: root.guide-chapters;
+        }
+
         // Docked Studio Bottom Bar (44px bg-deep + hairline — identical geometry to EditorScreen)
         Rectangle { height: 1px; background: Tokens.border-hairline; }
         Rectangle {
@@ -843,70 +854,8 @@ export component ProjectHubScreen inherits Rectangle {
                                     vertical-alignment: center;
                                 }
                             }
-                            hlp-ta := TouchArea { clicked => { root.help-open = !root.help-open; } }
+                            hlp-ta := TouchArea { clicked => { root.help-open = true; } }
                         }
-                    }
-                }
-            }
-        }
-    }
-
-    // Quick Guide Modal Overlay (crisp Tokens.radius-lg matching all other modal sheets)
-    if root.help-open: Rectangle {
-        width: 100%;
-        height: 100%;
-        background: #000000b8;
-        TouchArea { clicked => { root.help-open = false; } }
-
-        Rectangle {
-            x: Math.max(16px, (parent.width - 440px) / 2);
-            y: Math.max(40px, (parent.height - 360px) / 2);
-            width: Math.min(parent.width - 32px, 440px);
-            height: 360px;
-            border-radius: Tokens.radius-lg;
-            background: Tokens.bg-card;
-            border-width: 1px;
-            border-color: Tokens.border-strong;
-            clip: true;
-
-            TouchArea {}
-
-            VerticalLayout {
-                Rectangle {
-                    height: 46px;
-                    background: Tokens.bg-deep;
-                    HorizontalLayout {
-                        padding-left: 14px; padding-right: 6px;
-                        Text {
-                            text: root.is-persian ? "راهنمای سریع" : "Quick Guide";
-                            font-family: root.ui-font-family;
-                            font-size: 14px;
-                            font-weight: 600;
-                            color: Tokens.text-primary;
-                            vertical-alignment: center;
-                            horizontal-stretch: 1;
-                            horizontal-alignment: root.is-persian ? right : left;
-                        }
-                        Rectangle {
-                            width: 36px; height: 36px; y: 5px;
-                            CloseIcon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.text-secondary; }
-                            TouchArea { clicked => { root.help-open = false; } }
-                        }
-                    }
-                }
-                Rectangle { height: 1px; background: Tokens.border-hairline; }
-                VerticalLayout {
-                    padding: 14px;
-                    spacing: 10px;
-                    Text {
-                        text: root.is-persian
-                            ? "• «زیرنویس رو باز کن»: باز کردن فایل SRT/ASS/VTT یا استخراج زیرنویس داخل فیلم MKV.\n• «زیرنویس تازه»: ساخت پروژه جدید از صفر با یک خط آماده.\n• «ابزارهای ویدیو»: تغییر ظرف فرمت ویدیو (ریماکس بدون افت کیفیت) و چسباندن چند زیرنویس سافت‌ساب به فیلم.\n• ویوفورم: لبه‌های زرد خط فعال را بکشید تا زمان شروع/پایان تغییر کند، یا با -/+ زوم کنید.\n• منوی کناری و نوار بالا: جستجو/Regex، شیفت زمانی و تبدیل FPS، قفل زمان‌بندی و خروجی."
-                            : "• Open Subtitle: Load SRT/ASS/VTT files or extract embedded tracks from MKV/MP4.\n• New Subtitle: Create a blank subtitle project ready to edit immediately.\n• Video Tools: Lossless container remux (MKV/MP4/MOV/TS) & multi-track softsub muxing.\n• Waveform: Drag the amber cue edges to resize start/end, or use -/+ to zoom.\n• Top Bar & Drawer: Search/Regex, Shift & FPS Sync, Lock Timing, Settings & Export.";
-                        font-family: root.ui-font-family;
-                        font-size: 12px;
-                        color: Tokens.text-secondary;
-                        wrap: word-wrap;
-                        horizontal-alignment: root.is-persian ? right : left;
                     }
                 }
             }

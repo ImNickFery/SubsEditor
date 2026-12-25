@@ -1,0 +1,542 @@
+import { Tokens } from "../tokens.slint";
+import { CloseIcon, InfoIcon, HelpIcon, DownloadIcon } from "../components/icons.slint";
+
+component SpecRow inherits Rectangle {
+    in property <bool> is-persian: false;
+    in property <string> ui-font-family: "";
+    in property <string> label;
+    in property <string> value;
+    in property <bool> show-divider: true;
+
+    min-height: 36px;
+    background: transparent;
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: 10px;
+
+        if root.is-persian: Text {
+            text: root.value;
+            font-size: 11px;
+            font-weight: 500;
+            color: Tokens.text-primary;
+            vertical-alignment: center;
+            horizontal-alignment: left;
+            overflow: elide;
+        }
+
+        Text {
+            text: root.label;
+            font-family: root.ui-font-family;
+            font-size: 11.5px;
+            color: Tokens.text-muted;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            horizontal-alignment: root.is-persian ? right : left;
+        }
+
+        if !root.is-persian: Text {
+            text: root.value;
+            font-size: 11px;
+            font-weight: 500;
+            color: Tokens.text-primary;
+            vertical-alignment: center;
+            horizontal-alignment: right;
+            overflow: elide;
+        }
+    }
+
+    if root.show-divider: Rectangle {
+        x: 12px;
+        y: parent.height - 1px;
+        width: parent.width - 24px;
+        height: 1px;
+        background: Tokens.border-hairline;
+    }
+}
+
+component PillarLine inherits HorizontalLayout {
+    in property <bool> is-persian: false;
+    in property <string> ui-font-family: "";
+    in property <string> text;
+
+    spacing: 8px;
+
+    if !root.is-persian: Rectangle {
+        width: 5px; height: 5px;
+        y: 6px;
+        border-radius: 3px;
+        background: Tokens.qc-ok;
+    }
+
+    Text {
+        text: root.text;
+        font-family: root.ui-font-family;
+        font-size: 11.5px;
+        color: Tokens.text-secondary;
+        wrap: word-wrap;
+        horizontal-stretch: 1;
+        horizontal-alignment: root.is-persian ? right : left;
+    }
+
+    if root.is-persian: Rectangle {
+        width: 5px; height: 5px;
+        y: 6px;
+        border-radius: 3px;
+        background: Tokens.qc-ok;
+    }
+}
+
+// Studio-crafted About Sheet (opened from the bottom of the Navigation Drawer)
+export component AboutSheet inherits Rectangle {
+    in property <bool> is-persian: false;
+    in property <string> ui-font-family: "";
+    in property <string> current-version: "V0.1.0-t3";
+
+    callback close();
+    callback open-guide();
+    callback check-updates();
+
+    background: #000000c0;
+    TouchArea { clicked => { root.close(); } }
+
+    Rectangle {
+        width: Math.min(parent.width - 16px, 500px);
+        height: Math.min(parent.height - 44px, 720px);
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: Tokens.radius-lg;
+        background: Tokens.bg-card;
+        border-width: 1px;
+        border-color: Tokens.border-strong;
+        clip: true;
+
+        TouchArea {}
+
+        VerticalLayout {
+            // Header
+            Rectangle {
+                height: 48px;
+                background: Tokens.bg-deep;
+                HorizontalLayout {
+                    padding-left: root.is-persian ? 4px : 14px;
+                    padding-right: root.is-persian ? 14px : 4px;
+                    spacing: 8px;
+
+                    if root.is-persian: Rectangle {
+                        width: 40px; height: 40px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: Tokens.radius-sm;
+                        background: cls-fa.pressed ? Tokens.bg-active : transparent;
+                        CloseIcon {
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            icon-color: Tokens.text-secondary;
+                        }
+                        cls-fa := TouchArea { clicked => { root.close(); } }
+                    }
+
+                    if !root.is-persian: InfoIcon {
+                        width: 18px; height: 18px;
+                        y: (parent.height - self.height) / 2;
+                        icon-color: Tokens.qc-ok;
+                    }
+
+                    Text {
+                        text: root.is-persian ? "درباره برنامه" : "About Subs Editor";
+                        font-family: root.ui-font-family;
+                        font-size: 14px;
+                        font-weight: 600;
+                        color: Tokens.text-primary;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        horizontal-alignment: root.is-persian ? right : left;
+                    }
+
+                    if root.is-persian: InfoIcon {
+                        width: 18px; height: 18px;
+                        y: (parent.height - self.height) / 2;
+                        icon-color: Tokens.qc-ok;
+                    }
+
+                    if !root.is-persian: Rectangle {
+                        width: 40px; height: 40px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: Tokens.radius-sm;
+                        background: cls-en.pressed ? Tokens.bg-active : transparent;
+                        CloseIcon {
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            icon-color: Tokens.text-secondary;
+                        }
+                        cls-en := TouchArea { clicked => { root.close(); } }
+                    }
+                }
+            }
+
+            Rectangle { height: 1px; background: Tokens.border-hairline; }
+
+            // Scrollable Body
+            Flickable {
+                vertical-stretch: 1;
+                content-width: self.width;
+
+                VerticalLayout {
+                    alignment: start;
+                    padding: 14px;
+                    spacing: 12px;
+
+                    // Identity Card (Monochrome Studio Mark + Name + Version + Summary)
+                    Rectangle {
+                        border-radius: Tokens.radius-md;
+                        background: Tokens.bg-deep;
+                        border-width: 1px;
+                        border-color: Tokens.border-hairline;
+
+                        VerticalLayout {
+                            padding: 14px;
+                            spacing: 10px;
+
+                            HorizontalLayout {
+                                spacing: 12px;
+
+                                if !root.is-persian: Rectangle {
+                                    width: 44px; height: 44px;
+                                    border-radius: Tokens.radius-md;
+                                    background: Tokens.bg-raised;
+                                    border-width: 1px;
+                                    border-color: Tokens.border-strong;
+                                    Text {
+                                        text: "SRT";
+                                        font-size: 13px;
+                                        font-weight: 600;
+                                        color: Tokens.text-primary;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                    Rectangle {
+                                        x: parent.width - 8px;
+                                        y: 5px;
+                                        width: 5px; height: 5px;
+                                        border-radius: 3px;
+                                        background: Tokens.qc-ok;
+                                    }
+                                }
+
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    alignment: center;
+                                    spacing: 3px;
+
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        alignment: root.is-persian ? end : start;
+
+                                        if root.is-persian: Rectangle {
+                                            height: 20px;
+                                            y: (parent.height - self.height) / 2;
+                                            border-radius: Tokens.radius-xs;
+                                            background: Tokens.bg-raised;
+                                            border-width: 1px;
+                                            border-color: #4cc38a55;
+                                            HorizontalLayout {
+                                                padding-left: 6px; padding-right: 6px;
+                                                Text {
+                                                    text: root.current-version;
+                                                    font-size: 10px;
+                                                    font-weight: 600;
+                                                    color: Tokens.qc-ok;
+                                                    vertical-alignment: center;
+                                                }
+                                            }
+                                        }
+
+                                        Text {
+                                            text: "Subs Editor";
+                                            font-size: 16px;
+                                            font-weight: 600;
+                                            color: Tokens.text-primary;
+                                            vertical-alignment: center;
+                                        }
+
+                                        if !root.is-persian: Rectangle {
+                                            height: 20px;
+                                            y: (parent.height - self.height) / 2;
+                                            border-radius: Tokens.radius-xs;
+                                            background: Tokens.bg-raised;
+                                            border-width: 1px;
+                                            border-color: #4cc38a55;
+                                            HorizontalLayout {
+                                                padding-left: 6px; padding-right: 6px;
+                                                Text {
+                                                    text: root.current-version;
+                                                    font-size: 10px;
+                                                    font-weight: 600;
+                                                    color: Tokens.qc-ok;
+                                                    vertical-alignment: center;
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    Text {
+                                        text: root.is-persian
+                                            ? "استودیوی بومی و متن‌باز ویرایش، ترجمه و زمان‌بندی زیرنویس"
+                                            : "Open-source native subtitle translation & timing studio";
+                                        font-family: root.ui-font-family;
+                                        font-size: 11.5px;
+                                        color: Tokens.text-secondary;
+                                        wrap: word-wrap;
+                                        horizontal-alignment: root.is-persian ? right : left;
+                                    }
+                                }
+
+                                if root.is-persian: Rectangle {
+                                    width: 44px; height: 44px;
+                                    border-radius: Tokens.radius-md;
+                                    background: Tokens.bg-raised;
+                                    border-width: 1px;
+                                    border-color: Tokens.border-strong;
+                                    Text {
+                                        text: "SRT";
+                                        font-size: 13px;
+                                        font-weight: 600;
+                                        color: Tokens.text-primary;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                    Rectangle {
+                                        x: 5px;
+                                        y: 5px;
+                                        width: 5px; height: 5px;
+                                        border-radius: 3px;
+                                        background: Tokens.qc-ok;
+                                    }
+                                }
+                            }
+
+                            Rectangle { height: 1px; background: Tokens.border-hairline; }
+
+                            Text {
+                                text: root.is-persian
+                                    ? "Subs Editor با هدف ساخت یک محیط کاری سریع، دقیق و بدون حواس‌پرتی برای مترجمان و زمان‌بندان زیرنویس فارسی و انگلیسی طراحی شده است. کل پروژه از هسته پردازش زیرنویس تا رابط کاربری اندروید و دسکتاپ به‌طور کامل با زبان Rust (بدون Kotlin، Java یا Gradle) توسعه یافته و به‌صورت آفلاین روی دستگاه اجرا می‌شود."
+                                    : "Subs Editor is designed as a fast, distraction-free studio for subtitle translators and timers across Android and desktop. From the subtitle parsing and QC engine to the native interface, the entire application is written 100% in Rust (zero Kotlin, Java, or Gradle) and runs completely offline on your device.";
+                                font-family: root.ui-font-family;
+                                font-size: 12px;
+                                color: Tokens.text-secondary;
+                                wrap: word-wrap;
+                                horizontal-alignment: root.is-persian ? right : left;
+                            }
+                        }
+                    }
+
+                    // Key Engineering & Studio Pillars
+                    VerticalLayout {
+                        spacing: 6px;
+
+                        Text {
+                            text: root.is-persian ? "ویژگی‌های اصلی پروژه" : "Core architecture";
+                            font-family: root.ui-font-family;
+                            font-size: 12px;
+                            font-weight: 600;
+                            color: Tokens.text-primary;
+                            horizontal-alignment: root.is-persian ? right : left;
+                        }
+
+                        Rectangle {
+                            border-radius: Tokens.radius-md;
+                            background: Tokens.bg-deep;
+                            border-width: 1px;
+                            border-color: Tokens.border-hairline;
+
+                            VerticalLayout {
+                                padding: 12px;
+                                spacing: 8px;
+
+                                PillarLine {
+                                    is-persian: root.is-persian;
+                                    ui-font-family: root.ui-font-family;
+                                    text: root.is-persian
+                                        ? "هسته اختصاصی subcore و subbitmap برای پردازش سریع فایل‌های چند‌هزارخطی، کنترل کیفیت استاندارد نتفلیکس و رندر دقیق زیرنویس"
+                                        : "Custom subcore & subbitmap engine for multi-thousand-line files, Netflix QC checks, and accurate subtitle rendering";
+                                }
+                                PillarLine {
+                                    is-persian: root.is-persian;
+                                    ui-font-family: root.ui-font-family;
+                                    text: root.is-persian
+                                        ? "موتور داخلی FFmpeg 9.1 سبک برای پخش دقیق فریم‌به‌فریم، رسم موج صدا، استخراج ترک MKV، ریماکس بدون افت کیفیت و چسباندن سافت‌ساب چندزبانه"
+                                        : "Bundled minimal FFmpeg 9.1 for frame-accurate playback, HiDPI waveform/VAD, MKV extraction, lossless remux, and multi-softsub muxing";
+                                }
+                                PillarLine {
+                                    is-persian: root.is-persian;
+                                    ui-font-family: root.ui-font-family;
+                                    text: root.is-persian
+                                        ? "طراحی دوزبانه با پشتیبانی کامل RTL/LTR، سپر تگ (Tag Shield)، مدیریت استایل‌های ASS و انتخاب فونت مجزا برای هر زبان"
+                                        : "Bilingual RTL/LTR workspace with Tag Shield styling, full ASS style management, and per-language typography";
+                                }
+                                PillarLine {
+                                    is-persian: root.is-persian;
+                                    ui-font-family: root.ui-font-family;
+                                    text: root.is-persian
+                                        ? "کاملاً آزاد و متن‌باز تحت لایسنس GPL-3.0، بدون تبلیغات و ردیابی، همراه با امضای امنیتی Hybrid PQC v3.2 و بروزرسانی مستقیم"
+                                        : "Free and open-source under GPL-3.0, zero ads or telemetry, signed with Android v3.2 Hybrid PQC and direct in-app updates";
+                                }
+                            }
+                        }
+                    }
+
+                    // Technical Specifications Table
+                    VerticalLayout {
+                        spacing: 6px;
+
+                        Text {
+                            text: root.is-persian ? "مشخصات فنی" : "Technical specifications";
+                            font-family: root.ui-font-family;
+                            font-size: 12px;
+                            font-weight: 600;
+                            color: Tokens.text-primary;
+                            horizontal-alignment: root.is-persian ? right : left;
+                        }
+
+                        Rectangle {
+                            border-radius: Tokens.radius-md;
+                            background: Tokens.bg-deep;
+                            border-width: 1px;
+                            border-color: Tokens.border-hairline;
+
+                            VerticalLayout {
+                                alignment: start;
+                                SpecRow {
+                                    is-persian: root.is-persian; ui-font-family: root.ui-font-family;
+                                    label: root.is-persian ? "نسخه نصب‌شده" : "Installed version";
+                                    value: root.current-version;
+                                }
+                                SpecRow {
+                                    is-persian: root.is-persian; ui-font-family: root.ui-font-family;
+                                    label: root.is-persian ? "زبان و کامپایلر" : "Language & edition";
+                                    value: "Rust 1.100.1 · Edition 2024";
+                                }
+                                SpecRow {
+                                    is-persian: root.is-persian; ui-font-family: root.ui-font-family;
+                                    label: root.is-persian ? "موتور رابط کاربری" : "UI engine";
+                                    value: "Slint 1.19 (100% Native)";
+                                }
+                                SpecRow {
+                                    is-persian: root.is-persian; ui-font-family: root.ui-font-family;
+                                    label: root.is-persian ? "موتور رسانه داخلی" : "Media engine";
+                                    value: "FFmpeg 9.1 Minimal";
+                                }
+                                SpecRow {
+                                    is-persian: root.is-persian; ui-font-family: root.ui-font-family;
+                                    label: root.is-persian ? "فرمت‌های زیرنویس" : "Subtitle formats";
+                                    value: "SRT · ASS · SSA · VTT · TTML · SBV";
+                                }
+                                SpecRow {
+                                    is-persian: root.is-persian; ui-font-family: root.ui-font-family;
+                                    label: root.is-persian ? "معماری‌های اندروید" : "Android ABIs";
+                                    value: "arm64 · armv7 · x86_64 · x86";
+                                }
+                                SpecRow {
+                                    is-persian: root.is-persian; ui-font-family: root.ui-font-family;
+                                    label: root.is-persian ? "امضای بسته" : "Package signing";
+                                    value: "APK v3.2 Hybrid PQC";
+                                }
+                                SpecRow {
+                                    is-persian: root.is-persian; ui-font-family: root.ui-font-family;
+                                    label: root.is-persian ? "لایسنس متن‌باز" : "Open-source license";
+                                    value: "GPL-3.0-or-later";
+                                }
+                                SpecRow {
+                                    is-persian: root.is-persian; ui-font-family: root.ui-font-family;
+                                    label: root.is-persian ? "مخزن کد منبع" : "Source repository";
+                                    value: "github.com/ImNickFery/subs-editor-app";
+                                    show-divider: false;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Footer Quick Actions
+            Rectangle { height: 1px; background: Tokens.border-hairline; }
+            Rectangle {
+                height: 56px;
+                background: Tokens.bg-deep;
+
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    padding-top: 9px;
+                    padding-bottom: 9px;
+                    spacing: 8px;
+
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        border-radius: Tokens.radius-sm;
+                        background: gd-ta.pressed ? Tokens.bg-active : Tokens.bg-raised;
+                        border-width: 1px;
+                        border-color: Tokens.border-hairline;
+                        animate background { duration: 120ms; }
+                        HorizontalLayout {
+                            alignment: center;
+                            spacing: 6px;
+                            HelpIcon {
+                                width: 15px; height: 15px;
+                                y: (parent.height - self.height) / 2;
+                                icon-color: Tokens.text-secondary;
+                            }
+                            Text {
+                                text: root.is-persian ? "راهنمای کامل" : "User Guide";
+                                font-family: root.ui-font-family;
+                                font-size: 12px;
+                                font-weight: 500;
+                                color: Tokens.text-primary;
+                                vertical-alignment: center;
+                            }
+                        }
+                        gd-ta := TouchArea {
+                            clicked => {
+                                root.close();
+                                root.open-guide();
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        border-radius: Tokens.radius-sm;
+                        background: up-ta.pressed ? #d4d4d8 : Tokens.text-primary;
+                        animate background { duration: 120ms; }
+                        HorizontalLayout {
+                            alignment: center;
+                            spacing: 6px;
+                            DownloadIcon {
+                                width: 14px; height: 14px;
+                                y: (parent.height - self.height) / 2;
+                                icon-color: Tokens.text-on-primary;
+                            }
+                            Text {
+                                text: root.is-persian ? "بررسی بروزرسانی" : "Check Updates";
+                                font-family: root.ui-font-family;
+                                font-size: 12px;
+                                font-weight: 600;
+                                color: Tokens.text-on-primary;
+                                vertical-alignment: center;
+                            }
+                        }
+                        up-ta := TouchArea {
+                            clicked => {
+                                root.close();
+                                root.check-updates();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

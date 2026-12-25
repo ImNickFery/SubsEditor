@@ -4,6 +4,7 @@
 //! **Windows**, **macOS**, and **Linux** — zero Kotlin, zero Java, zero Gradle.
 
 mod file_io;
+mod guide_data;
 mod media_engine;
 mod playback_engine;
 mod updater_client;
@@ -2230,6 +2231,9 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         .collect();
     ui.set_fa_fonts(ModelRc::new(VecModel::from(fa_items)));
     ui.set_en_fonts(ModelRc::new(VecModel::from(en_items)));
+    ui.set_guide_chapters(guide_data::build_guide_model(
+        state.borrow().settings.ui_persian,
+    ));
     ui.set_current_version(SharedString::from(current_version()));
     ui.set_ffmpeg_status(SharedString::from(ffmpeg_status_label()));
     ui.set_update_url(SharedString::from(state.borrow().settings.update_url.as_str()));
@@ -4369,6 +4373,38 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         });
     }
     {
+        let uw = ui_weak.clone();
+        ui.on_open_guide(move || {
+            if let Some(u) = uw.upgrade() {
+                u.set_guide_open(true);
+            }
+        });
+    }
+    {
+        let uw = ui_weak.clone();
+        ui.on_close_guide(move || {
+            if let Some(u) = uw.upgrade() {
+                u.set_guide_open(false);
+            }
+        });
+    }
+    {
+        let uw = ui_weak.clone();
+        ui.on_open_about(move || {
+            if let Some(u) = uw.upgrade() {
+                u.set_about_open(true);
+            }
+        });
+    }
+    {
+        let uw = ui_weak.clone();
+        ui.on_close_about(move || {
+            if let Some(u) = uw.upgrade() {
+                u.set_about_open(false);
+            }
+        });
+    }
+    {
         let st = Rc::clone(&state);
         let uw = ui_weak.clone();
         ui.on_toggle_language(move || {
@@ -4381,6 +4417,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             };
             save_settings(&s.settings);
             if let Some(u) = uw.upgrade() {
+                u.set_guide_chapters(guide_data::build_guide_model(s.settings.ui_persian));
                 sync_to_window(&u, &s);
             }
         });

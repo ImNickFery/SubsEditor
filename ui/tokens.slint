@@ -183,3 +183,18 @@ export struct AssStyleItemData {
     is-active: bool,
     is-default: bool,
 }
+
+export struct GuideLessonData {
+    title: string,
+    summary: string,
+    steps: [string],
+    tip: string,
+}
+
+export struct GuideChapterData {
+    number: string,
+    title: string,
+    subtitle: string,
+    lesson-count-label: string,
+    lessons: [GuideLessonData],
+}
