@@ -66,6 +66,96 @@ pub(crate) fn android_java_vm() -> Option<&'static jni::JavaVM> {
     ANDROID_BRIDGE.get().map(|(vm, _)| vm)
 }
 
+#[cfg(target_os = "android")]
+const ACTION_INSTALL_STATUS: &str = "dev.subs.editor.ACTION_INSTALL_STATUS";
+
+/// Intercepts `PackageInstaller` `PendingIntent.getActivity` callbacks on a trampoline
+/// `NativeActivity` BEFORE Slint initializes, launching Android's native system install
+/// confirmation dialog (`Intent.EXTRA_INTENT`) in 100% Pure Rust (zero Kotlin/Java).
+#[cfg(target_os = "android")]
+pub fn handle_install_callback_intent(app: &slint::android::AndroidApp) -> bool {
+    use jni::objects::{JObject, JString, JValue};
+
+    let vm_ptr = app.vm_as_ptr().cast::<jni::sys::JavaVM>();
+    let act_ptr = app.activity_as_ptr().cast::<jni::sys::_jobject>();
+    if vm_ptr.is_null() || act_ptr.is_null() {
+        return false;
+    }
+    // SAFETY: `android-activity` guarantees these pointers remain valid for this Activity's lifetime.
+    let Ok(vm) = (unsafe { jni::JavaVM::from_raw(vm_ptr) }) else {
+        return false;
+    };
+    let Ok(mut env) = vm.attach_current_thread() else {
+        return false;
+    };
+    let activity = unsafe { JObject::from_raw(act_ptr) };
+
+    let Ok(intent) = env
+        .call_method(&activity, "getIntent", "()Landroid/content/Intent;", &[])
+        .and_then(|v| v.l())
+    else {
+        let _ = env.exception_clear();
+        return false;
+    };
+    if intent.is_null() {
+        return false;
+    }
+
+    let action_str: String = env
+        .call_method(&intent, "getAction", "()Ljava/lang/String;", &[])
+        .and_then(|v| v.l())
+        .ok()
+        .filter(|o| !o.is_null())
+        .and_then(|o| {
+            let js: JString = o.into();
+            env.get_string(&js).ok().map(String::from)
+        })
+        .unwrap_or_default();
+
+    if action_str != ACTION_INSTALL_STATUS {
+        return false;
+    }
+
+    // Read PackageInstaller.EXTRA_STATUS ("android.content.pm.extra.STATUS")
+    if let Ok(key_status) = env.new_string("android.content.pm.extra.STATUS") {
+        let status = env
+            .call_method(
+                &intent,
+                "getIntExtra",
+                "(Ljava/lang/String;I)I",
+                &[JValue::Object(&key_status.into()), JValue::Int(-99)],
+            )
+            .and_then(|v| v.i())
+            .unwrap_or(-99);
+
+        // PackageInstaller.STATUS_PENDING_USER_ACTION == -1 -> open native system confirm sheet
+        if status == -1
+            && let Ok(key_intent) = env.new_string("android.intent.extra.INTENT")
+            && let Ok(confirm_obj) = env
+                .call_method(
+                    &intent,
+                    "getParcelableExtra",
+                    "(Ljava/lang/String;)Landroid/os/Parcelable;",
+                    &[JValue::Object(&key_intent.into())],
+                )
+                .and_then(|v| v.l())
+            && !confirm_obj.is_null()
+        {
+            let _ = env.call_method(
+                &activity,
+                "startActivity",
+                "(Landroid/content/Intent;)V",
+                &[JValue::Object(&confirm_obj)],
+            );
+        }
+    }
+
+    if env.exception_check().unwrap_or(false) {
+        let _ = env.exception_clear();
+    }
+    true
+}
+
 /// Captures Android runtime handles once during `android_main` for pure Rust `PackageInstaller` JNI.
 #[cfg(target_os = "android")]
 pub fn register_android_app(app: &slint::android::AndroidApp) {
@@ -189,31 +279,48 @@ pub enum UpdateCheckOutcome {
 
 fn make_agent() -> ureq::Agent {
     ureq::AgentBuilder::new()
-        .timeout_connect(Duration::from_secs(8))
-        .timeout_read(Duration::from_secs(30))
+        .timeout_connect(Duration::from_secs(20))
+        .timeout_read(Duration::from_secs(60))
         .build()
 }
 
-/// Checks the configured release URL synchronously (call on a background thread).
+/// Checks the configured release URL synchronously (call on a background thread),
+/// automatically retrying once on transient network/TLS timeouts.
 pub fn check_for_update_blocking(url: &str, token: &str) -> UpdateCheckOutcome {
     let agent = make_agent();
-    let mut req = agent
-        .get(url.trim())
-        .set("Accept", "application/vnd.github+json")
-        .set("User-Agent", &format!("SubsEditor/{}", current_version()));
     let tok = token.trim();
-    if !tok.is_empty() {
-        req = req.set("Authorization", &format!("Bearer {tok}"));
+    let mut last_err = String::new();
+
+    let mut resp_opt = None;
+    for attempt in 0..2 {
+        let mut req = agent
+            .get(url.trim())
+            .set("Accept", "application/vnd.github+json")
+            .set("User-Agent", &format!("SubsEditor/{}", current_version()));
+        if !tok.is_empty() {
+            req = req.set("Authorization", &format!("Bearer {tok}"));
+        }
+        match req.call() {
+            Ok(r) => {
+                resp_opt = Some(r);
+                break;
+            }
+            Err(ureq::Error::Status(404 | 401 | 403, _)) => {
+                return UpdateCheckOutcome::Failed(
+                    "Repo is private or requires a GitHub token (401/403/404)".to_string(),
+                );
+            }
+            Err(e) => {
+                last_err = format!("Network error: {e}");
+                if attempt == 0 {
+                    std::thread::sleep(Duration::from_millis(1200));
+                }
+            }
+        }
     }
 
-    let resp = match req.call() {
-        Ok(r) => r,
-        Err(ureq::Error::Status(404 | 401 | 403, _)) => {
-            return UpdateCheckOutcome::Failed(
-                "Repo is private or requires a GitHub token (401/403/404)".to_string(),
-            );
-        }
-        Err(e) => return UpdateCheckOutcome::Failed(format!("Network error: {e}")),
+    let Some(resp) = resp_opt else {
+        return UpdateCheckOutcome::Failed(last_err);
     };
 
     let body = match resp.into_string() {
@@ -232,67 +339,153 @@ pub fn check_for_update_blocking(url: &str, token: &str) -> UpdateCheckOutcome {
     }
 }
 
-/// Downloads the release asset into app storage, reporting integer progress `0..=100`.
+/// Downloads the release asset into an app-scoped update cache, reporting integer progress `0..=100`.
+/// Reuses an already-verified cached APK for the same release `tag` (returns `(path, from_cache)`).
 pub fn download_asset_blocking(
     url: &str,
     token: &str,
+    tag: &str,
     asset_name: &str,
     mut on_progress: impl FnMut(i32),
-) -> Result<PathBuf, String> {
-    let agent = make_agent();
-    let mut req = agent
-        .get(url.trim())
-        .set("Accept", "application/octet-stream")
-        .set("User-Agent", &format!("SubsEditor/{}", current_version()));
-    let tok = token.trim();
-    if !tok.is_empty() {
-        req = req.set("Authorization", &format!("Bearer {tok}"));
-    }
+) -> Result<(PathBuf, bool), String> {
+    let updates_dir = data_dir().join("updates");
+    let _ = fs::create_dir_all(&updates_dir);
 
-    let resp = req.call().map_err(|e| format!("Download failed: {e}"))?;
-    let total_len: u64 = resp
-        .header("Content-Length")
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(0);
-
+    let safe_tag: String = tag
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+        .collect();
     let safe_name = asset_name
         .rsplit('/')
         .next()
         .filter(|s| !s.is_empty())
         .unwrap_or("subs-editor-update.apk");
-    let dest = data_dir().join(safe_name);
-    let mut out = File::create(&dest).map_err(|e| format!("File create failed: {e}"))?;
-    let mut reader = resp.into_reader();
-    let mut buf = [0u8; 32 * 1024];
-    let mut received: u64 = 0;
-    let mut last_pct: i32 = -1;
+    let final_name = if safe_tag.is_empty() {
+        safe_name.to_string()
+    } else {
+        format!("{safe_tag}-{safe_name}")
+    };
+    let dest = updates_dir.join(&final_name);
 
-    loop {
-        let n = reader.read(&mut buf).map_err(|e| format!("Stream read failed: {e}"))?;
-        if n == 0 {
-            break;
+    // Instant reuse if this exact version APK was already downloaded & verified (e.g. after granting Unknown Sources)
+    if let Ok(meta) = fs::metadata(&dest)
+        && meta.len() > 1_000_000
+    {
+        on_progress(100);
+        return Ok((dest, true));
+    }
+
+    let agent = make_agent();
+    let tok = token.trim();
+    let mut last_err = String::new();
+
+    for attempt in 0..2 {
+        let mut req = agent
+            .get(url.trim())
+            .set("Accept", "application/octet-stream")
+            .set("User-Agent", &format!("SubsEditor/{}", current_version()));
+        if !tok.is_empty() {
+            req = req.set("Authorization", &format!("Bearer {tok}"));
         }
-        out.write_all(&buf[..n]).map_err(|e| format!("File write failed: {e}"))?;
-        received += n as u64;
-        if let Some(raw_pct) = (received * 100).checked_div(total_len) {
-            let pct = raw_pct.min(100) as i32;
-            if pct != last_pct {
-                last_pct = pct;
-                on_progress(pct);
+
+        let resp = match req.call() {
+            Ok(r) => r,
+            Err(e) => {
+                last_err = format!("Download failed: {e}");
+                if attempt == 0 {
+                    std::thread::sleep(Duration::from_millis(1500));
+                    continue;
+                }
+                return Err(last_err);
+            }
+        };
+
+        let total_len: u64 = resp
+            .header("Content-Length")
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(0);
+
+        let part = updates_dir.join(format!("{final_name}.part"));
+        let mut out = File::create(&part).map_err(|e| format!("File create failed: {e}"))?;
+        let mut reader = resp.into_reader();
+        let mut buf = [0u8; 32 * 1024];
+        let mut received: u64 = 0;
+        let mut last_pct: i32 = -1;
+        let mut read_err: Option<String> = None;
+
+        loop {
+            match reader.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => {
+                    out.write_all(&buf[..n])
+                        .map_err(|e| format!("File write failed: {e}"))?;
+                    received += n as u64;
+                    if let Some(raw_pct) = (received * 100).checked_div(total_len) {
+                        let pct = raw_pct.min(100) as i32;
+                        if pct != last_pct {
+                            last_pct = pct;
+                            on_progress(pct);
+                        }
+                    }
+                }
+                Err(e) => {
+                    read_err = Some(format!("Stream read failed: {e}"));
+                    break;
+                }
             }
         }
+
+        if let Some(err) = read_err {
+            let _ = fs::remove_file(&part);
+            last_err = err;
+            if attempt == 0 {
+                std::thread::sleep(Duration::from_millis(1500));
+                continue;
+            }
+            return Err(last_err);
+        }
+
+        out.flush().map_err(|e| format!("Flush failed: {e}"))?;
+        drop(out);
+
+        if received < 100_000 || (total_len > 0 && received < total_len) {
+            let _ = fs::remove_file(&part);
+            last_err = format!("Incomplete download ({received}/{total_len} bytes)");
+            if attempt == 0 {
+                std::thread::sleep(Duration::from_millis(1500));
+                continue;
+            }
+            return Err(last_err);
+        }
+
+        // Clean up older cached APKs before moving the verified new APK into place
+        if let Ok(entries) = fs::read_dir(&updates_dir) {
+            for ent in entries.flatten() {
+                let p = ent.path();
+                if p != part && p != dest {
+                    let _ = fs::remove_file(p);
+                }
+            }
+        }
+        if fs::rename(&part, &dest).is_err() {
+            fs::copy(&part, &dest).map_err(|e| format!("Finalize APK failed: {e}"))?;
+            let _ = fs::remove_file(&part);
+        }
+        on_progress(100);
+        return Ok((dest, false));
     }
-    out.flush().map_err(|e| format!("Flush failed: {e}"))?;
-    on_progress(100);
-    Ok(dest)
+
+    Err(last_err)
 }
 
 /// Launches the native Android `PackageInstaller` session directly from Rust via JNI.
 ///
-/// Zero Kotlin/Java helpers, zero `FileProvider`, and handles `REQUEST_INSTALL_PACKAGES`
-/// permission check by opening system Unknown Sources settings when needed.
+/// Zero Kotlin/Java helpers, zero `FileProvider`. Routes `STATUS_PENDING_USER_ACTION`
+/// through an explicit `PendingIntent.getActivity` trampoline on `NativeActivity` intercepted
+/// in `handle_install_callback_intent` before Slint starts, popping up the real Android 10–15
+/// system update confirmation dialog.
 #[cfg(target_os = "android")]
-pub fn install_downloaded_package(apk_path: &std::path::Path) -> Result<String, String> {
+pub fn install_downloaded_package(apk_path: &std::path::Path, is_persian: bool) -> Result<String, String> {
     use jni::objects::{JObject, JValue};
 
     let (vm, activity_ref) = ANDROID_BRIDGE
@@ -360,7 +553,11 @@ pub fn install_downloaded_package(apk_path: &std::path::Path) -> Result<String, 
             "(Landroid/content/Intent;)V",
             &[JValue::Object(&intent)],
         );
-        return Ok("Allow Install Unknown Apps, then tap Install again".to_string());
+        return Ok(if is_persian {
+            "مجوز «نصب از منابع ناشناخته» را فعال کنید و دوباره روی دانلود و نصب بزنید (فایل ذخیره شده است)".to_string()
+        } else {
+            "Allow Install Unknown Apps, then tap Download & Install again (APK cached)".to_string()
+        });
     }
 
     // 2. Stream APK into PackageInstaller.Session
@@ -443,28 +640,30 @@ pub fn install_downloaded_package(apk_path: &std::path::Path) -> Result<String, 
     .map_err(|e| format!("session.fsync failed: {e}"))?;
     let _ = env.call_method(&out_stream, "close", "()V", &[]);
 
-    // 3. Commit session with mutable PendingIntent so Android displays the system installer UI
+    // 3. Commit session with explicit mutable Activity PendingIntent so Android 10–15 invokes
+    //    `handle_install_callback_intent` which immediately launches the system confirmation sheet
+    let activity_cls = env
+        .get_object_class(activity)
+        .map_err(|e| format!("get_object_class failed: {e}"))?;
+    let cls_obj: JObject = activity_cls.into();
     let intent_cls = env
         .find_class("android/content/Intent")
         .map_err(|e| format!("find_class Intent failed: {e}"))?;
-    let action = env
-        .new_string("dev.subs.editor.UPDATE_INSTALLED")
-        .map_err(|e| format!("new_string action failed: {e}"))?;
     let status_intent = env
         .new_object(
-            intent_cls,
-            "(Ljava/lang/String;)V",
-            &[JValue::Object(&action.into())],
+            &intent_cls,
+            "(Landroid/content/Context;Ljava/lang/Class;)V",
+            &[JValue::Object(activity), JValue::Object(&cls_obj)],
         )
         .map_err(|e| format!("status Intent ctor failed: {e}"))?;
-    let pkg_name = env
-        .new_string("dev.subs.editor")
-        .map_err(|e| format!("new_string pkg failed: {e}"))?;
+    let action = env
+        .new_string(ACTION_INSTALL_STATUS)
+        .map_err(|e| format!("new_string action failed: {e}"))?;
     let _ = env.call_method(
         &status_intent,
-        "setPackage",
+        "setAction",
         "(Ljava/lang/String;)Landroid/content/Intent;",
-        &[JValue::Object(&pkg_name.into())],
+        &[JValue::Object(&action.into())],
     );
 
     let pi_cls = env
@@ -473,8 +672,8 @@ pub fn install_downloaded_package(apk_path: &std::path::Path) -> Result<String, 
     // FLAG_UPDATE_CURRENT (0x0800_0000) | FLAG_MUTABLE (0x0200_0000)
     let pending = env
         .call_static_method(
-            pi_cls,
-            "getBroadcast",
+            &pi_cls,
+            "getActivity",
             "(Landroid/content/Context;ILandroid/content/Intent;I)Landroid/app/PendingIntent;",
             &[
                 JValue::Object(activity),
@@ -484,7 +683,7 @@ pub fn install_downloaded_package(apk_path: &std::path::Path) -> Result<String, 
             ],
         )
         .and_then(|v| v.l())
-        .map_err(|e| format!("PendingIntent.getBroadcast failed: {e}"))?;
+        .map_err(|e| format!("PendingIntent.getActivity failed: {e}"))?;
 
     let sender = env
         .call_method(
@@ -505,13 +704,21 @@ pub fn install_downloaded_package(apk_path: &std::path::Path) -> Result<String, 
     .map_err(|e| format!("session.commit failed: {e}"))?;
     let _ = env.call_method(&session, "close", "()V", &[]);
 
-    Ok("Installer launched — confirm update to finish".to_string())
+    Ok(if is_persian {
+        "پنجره نصب سیستم باز شد — برای تکمیل، روی به‌روزرسانی بزنید".to_string()
+    } else {
+        "System installer opened — confirm update to finish".to_string()
+    })
 }
 
 /// On desktop targets, reports where the downloaded binary was saved.
 #[cfg(not(target_os = "android"))]
-pub fn install_downloaded_package(path: &std::path::Path) -> Result<String, String> {
-    Ok(format!("Downloaded to {}", path.display()))
+pub fn install_downloaded_package(path: &std::path::Path, is_persian: bool) -> Result<String, String> {
+    if is_persian {
+        Ok(format!("فایل ذخیره شد در: {}", path.display()))
+    } else {
+        Ok(format!("Downloaded to {}", path.display()))
+    }
 }
 
 /// Returns Android `ApplicationInfo.nativeLibraryDir` where bundled `libffmpeg_bin.so` lives.

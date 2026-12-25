@@ -59,12 +59,13 @@ export component AppWindow inherits Window {
     in property <int> sub-font-en-idx: 0;
 
     // Auto-update state
-    in property <string> current-version: "0.3.3";
+    in property <string> current-version: "0.3.4";
     in property <bool> auto-check-updates: true;
     in property <bool> update-available: false;
     in property <string> update-tag: "";
     in property <string> update-notes: "";
     in property <string> update-status: "";
+    in property <bool> update-is-error: false;
     in property <bool> update-downloading: false;
     in property <int> update-progress: 0;
     in-out property <string> update-url: "";
@@ -711,6 +712,7 @@ export component AppWindow inherits Window {
                 update-tag: root.update-tag;
                 update-notes: root.update-notes;
                 update-status: root.update-status;
+                update-is-error: root.update-is-error;
                 update-downloading: root.update-downloading;
                 update-progress: root.update-progress;
                 update-url <=> root.update-url;

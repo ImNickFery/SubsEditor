@@ -1979,6 +1979,7 @@ fn spawn_update_check(
         let weak = weak.clone();
         move || {
             if let Some(u) = weak.upgrade() {
+                u.set_update_is_error(false);
                 u.set_update_status(SharedString::from(if is_persian {
                     "در حال بررسی نسخه جدید..."
                 } else {
@@ -1996,6 +1997,7 @@ fn spawn_update_check(
             };
             match outcome {
                 UpdateCheckOutcome::Available(info) => {
+                    u.set_update_is_error(false);
                     u.set_update_available(true);
                     u.set_update_tag(SharedString::from(info.tag.as_str()));
                     u.set_update_notes(SharedString::from(info.notes.as_str()));
@@ -2009,6 +2011,7 @@ fn spawn_update_check(
                     }
                 }
                 UpdateCheckOutcome::UpToDate(tag) => {
+                    u.set_update_is_error(false);
                     u.set_update_available(false);
                     u.set_update_status(SharedString::from(format!(
                         "{} ({tag})",
@@ -2016,8 +2019,14 @@ fn spawn_update_check(
                     )));
                 }
                 UpdateCheckOutcome::Failed(msg) => {
+                    u.set_update_is_error(true);
                     u.set_update_available(false);
-                    u.set_update_status(SharedString::from(msg));
+                    let display = if is_persian && msg.starts_with("Network error:") {
+                        "خطای اتصال به سرور (لطفاً اینترنت یا فیلترشکن را بررسی کنید)".to_string()
+                    } else {
+                        msg
+                    };
+                    u.set_update_status(SharedString::from(display));
                 }
             }
         });
@@ -4305,26 +4314,38 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             let Some(info) = info_opt else {
                 return;
             };
+            let is_fa = st.borrow().settings.ui_persian;
             let Some(url) = info.download_url.clone() else {
                 if let Some(u) = uw.upgrade() {
-                    u.set_update_status(SharedString::from("No matching binary asset for this ABI"));
+                    u.set_update_is_error(true);
+                    u.set_update_status(SharedString::from(if is_fa {
+                        "فایل سازگار با معماری این دستگاه پیدا نشد"
+                    } else {
+                        "No matching binary asset for this ABI"
+                    }));
                 }
                 return;
             };
+            let tag = info.tag.clone();
             let asset_name = info
                 .asset_name
                 .clone()
                 .unwrap_or_else(|| "subs-editor-update.apk".to_string());
             let token = st.borrow().settings.update_token.clone();
             if let Some(u) = uw.upgrade() {
+                u.set_update_is_error(false);
                 u.set_update_downloading(true);
                 u.set_update_progress(0);
-                u.set_update_status(SharedString::from("Downloading update..."));
+                u.set_update_status(SharedString::from(if is_fa {
+                    "در حال دانلود نسخه جدید..."
+                } else {
+                    "Downloading update..."
+                }));
             }
             let uw_bg = uw.clone();
             std::thread::spawn(move || {
                 let uw_prog = uw_bg.clone();
-                let res = download_asset_blocking(&url, &token, &asset_name, move |pct| {
+                let res = download_asset_blocking(&url, &token, &tag, &asset_name, move |pct| {
                     let uw_inner = uw_prog.clone();
                     let _ = slint::invoke_from_event_loop(move || {
                         if let Some(u) = uw_inner.upgrade() {
@@ -4332,16 +4353,31 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                         }
                     });
                 });
-                let msg = match res {
-                    Ok(path) => match install_downloaded_package(&path) {
-                        Ok(ok_msg) => ok_msg,
-                        Err(e) => format!("Install error: {e}"),
+                let (msg, is_err) = match res {
+                    Ok((path, _from_cache)) => match install_downloaded_package(&path, is_fa) {
+                        Ok(ok_msg) => (ok_msg, false),
+                        Err(e) => (
+                            if is_fa {
+                                format!("خطا در نصب بسته: {e}")
+                            } else {
+                                format!("Install error: {e}")
+                            },
+                            true,
+                        ),
                     },
-                    Err(e) => e,
+                    Err(e) => (
+                        if is_fa {
+                            format!("خطا در دانلود ({e})")
+                        } else {
+                            e
+                        },
+                        true,
+                    ),
                 };
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(u) = uw_bg.upgrade() {
                         u.set_update_downloading(false);
+                        u.set_update_is_error(is_err);
                         u.set_update_status(SharedString::from(msg));
                     }
                 });
@@ -5638,6 +5674,9 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
 #[cfg(target_os = "android")]
 #[unsafe(no_mangle)]
 fn android_main(app: slint::android::AndroidApp) {
+    if updater_client::handle_install_callback_intent(&app) {
+        return;
+    }
     updater_client::register_android_app(&app);
     slint::android::init(app).expect("failed to initialize Slint Android backend");
     run_app().expect("failed to run Subs Editor");

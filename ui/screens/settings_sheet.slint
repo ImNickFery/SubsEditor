@@ -21,6 +21,7 @@ export component SettingsSheet inherits Rectangle {
     in property <string> update-tag: "";
     in property <string> update-notes: "";
     in property <string> update-status: "";
+    in property <bool> update-is-error: false;
     in property <bool> update-downloading: false;
     in property <int> update-progress: 0;
     in-out property <string> update-url: "";
@@ -411,7 +412,8 @@ export component SettingsSheet inherits Rectangle {
                         text: root.update-status;
                         font-family: root.ui-font-family;
                         font-size: 12px;
-                        color: root.update-available ? Tokens.qc-ok : Tokens.text-secondary;
+                        color: root.update-is-error ? Tokens.qc-err-text :
+                               (root.update-available ? Tokens.qc-ok : Tokens.text-secondary);
                         wrap: word-wrap;
                         horizontal-alignment: root.is-persian ? right : left;
                     }
