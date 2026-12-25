@@ -1,6 +1,8 @@
 import { Tokens, ProjectItemData } from "../tokens.slint";
 import { SettingsIcon, DownloadIcon, FolderIcon, PlusCircleIcon, ArrowIcon, HomeIcon, HelpIcon, CloseIcon, FilmIcon } from "../components/icons.slint";
 
+// Studio-unified Project Hub sharing exact Monochrome Graphite tokens, crisp 8px/6px/4px radii,
+// top header hairline, and docked 44px bottom bar with EditorScreen.
 export component ProjectHubScreen inherits Rectangle {
     in property <bool> is-wide: false;
     in property <bool> is-persian: false;
@@ -31,91 +33,107 @@ export component ProjectHubScreen inherits Rectangle {
     background: Tokens.bg-base;
 
     VerticalLayout {
-        // Minimal Top Header (App Name + Language Switch)
+        // Unified Studio Top Bar (48px bg-deep + bottom hairline — identical to EditorScreen)
         Rectangle {
             height: 48px;
-            background: Tokens.bg-base;
+            background: Tokens.bg-deep;
             HorizontalLayout {
-                padding-left: 18px;
+                padding-left: 14px;
                 padding-right: 12px;
                 spacing: 8px;
 
-                Text {
-                    text: root.is-persian ? "ویرایشگر زیرنویس" : "Subs Editor";
+                if !root.is-persian: Text {
+                    text: "Subs Editor";
                     font-family: root.ui-font-family;
                     color: Tokens.text-primary;
-                    font-size: 16px;
+                    font-size: 15px;
                     font-weight: 600;
                     vertical-alignment: center;
                     horizontal-stretch: 1;
-                    horizontal-alignment: root.is-persian ? right : left;
+                    horizontal-alignment: left;
                 }
 
                 Rectangle {
-                    width: 44px;
-                    height: 32px;
-                    y: 8px;
-                    border-radius: 16px;
-                    background: Tokens.bg-card;
+                    width: 40px;
+                    height: 28px;
+                    y: 10px;
+                    border-radius: Tokens.radius-sm;
+                    background: lang-ta.pressed ? Tokens.bg-active : Tokens.bg-raised;
                     border-width: 1px;
                     border-color: Tokens.border-hairline;
+                    animate background { duration: 120ms; }
                     Text {
                         text: root.is-persian ? "EN" : "FA";
                         color: Tokens.text-primary;
                         font-size: 11px;
-                        font-weight: 500;
+                        font-weight: 600;
                         horizontal-alignment: center;
                         vertical-alignment: center;
                     }
-                    TouchArea { clicked => { root.toggle-language(); } }
+                    lang-ta := TouchArea { clicked => { root.toggle-language(); } }
+                }
+
+                if root.is-persian: Text {
+                    text: "ویرایشگر زیرنویس";
+                    font-family: root.ui-font-family;
+                    color: Tokens.text-primary;
+                    font-size: 15px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    horizontal-alignment: right;
                 }
             }
         }
 
-        // Scrollable Main Body
+        Rectangle { height: 1px; background: Tokens.border-hairline; }
+
+        // Scrollable Main Studio Hub Body
         Flickable {
             vertical-stretch: 1;
             content-width: self.width;
 
             VerticalLayout {
                 alignment: start;
-                padding-top: 8px;
-                padding-bottom: 92px;
-                padding-left: root.is-wide ? Math.max(16px, (root.width - 640px) / 2) : 16px;
-                padding-right: root.is-wide ? Math.max(16px, (root.width - 640px) / 2) : 16px;
-                spacing: 20px;
+                padding-top: 14px;
+                padding-bottom: 24px;
+                padding-left: root.is-wide ? Math.max(14px, (root.width - 640px) / 2) : 14px;
+                padding-right: root.is-wide ? Math.max(14px, (root.width - 640px) / 2) : 14px;
+                spacing: 12px;
 
-                // Non-blocking Auto-Update Banner (visible only when a newer release exists)
+                // Non-blocking Auto-Update Banner (crisp studio card)
                 if root.update-available: Rectangle {
-                    border-radius: 18px;
-                    background: Tokens.bg-raised;
+                    border-radius: Tokens.radius-md;
+                    background: Tokens.bg-card;
                     border-width: 1px;
                     border-color: Tokens.qc-ok;
 
                     VerticalLayout {
                         alignment: start;
-                        padding: 14px;
+                        padding: 12px;
                         spacing: 8px;
                         HorizontalLayout {
                             spacing: 8px;
                             Text {
                                 text: (root.is-persian ? "نسخه جدید آماده نصب است: " : "Update available: ") + root.update-tag;
                                 font-family: root.ui-font-family;
-                                font-size: 13px;
+                                font-size: 12.5px;
                                 font-weight: 500;
                                 color: Tokens.text-primary;
                                 horizontal-stretch: 1;
                                 vertical-alignment: center;
+                                horizontal-alignment: root.is-persian ? right : left;
                             }
                             Rectangle {
-                                height: 32px;
-                                border-radius: 16px;
+                                height: 30px;
+                                border-radius: Tokens.radius-sm;
                                 background: Tokens.text-primary;
                                 HorizontalLayout {
-                                    padding-left: 12px;
-                                    padding-right: 12px;
-                                    spacing: 6px;
+                                    padding-left: 10px;
+                                    padding-right: 10px;
+                                    spacing: 5px;
                                     DownloadIcon {
+                                        width: 14px; height: 14px;
                                         y: (parent.height - self.height) / 2;
                                         icon-color: Tokens.text-on-primary;
                                     }
@@ -124,8 +142,8 @@ export component ProjectHubScreen inherits Rectangle {
                                             ? (root.update-progress + "%")
                                             : (root.is-persian ? "نصب" : "Install");
                                         font-family: root.ui-font-family;
-                                        font-size: 12px;
-                                        font-weight: 500;
+                                        font-size: 11px;
+                                        font-weight: 600;
                                         color: Tokens.text-on-primary;
                                         vertical-alignment: center;
                                     }
@@ -142,9 +160,10 @@ export component ProjectHubScreen inherits Rectangle {
                             font-size: 11px;
                             color: Tokens.text-secondary;
                             wrap: word-wrap;
+                            horizontal-alignment: root.is-persian ? right : left;
                         }
                         if root.update-downloading: Rectangle {
-                            height: 3px;
+                            height: 2px;
                             background: Tokens.bg-active;
                             Rectangle {
                                 x: 0;
@@ -156,36 +175,54 @@ export component ProjectHubScreen inherits Rectangle {
                     }
                 }
 
-                // Twin Hero Action Cards (exact 50/50 geometric symmetry in both FA RTL & EN LTR)
+                // Twin Primary Action Cards (exact 50/50 architectural geometry, crisp 8px studio corners)
                 Rectangle {
-                    height: 178px;
+                    height: 150px;
 
                     // Left Card: New Subtitle in FA (RTL), Open Subtitle in EN (LTR)
                     Rectangle {
                         x: 0px;
                         y: 0px;
-                        width: (parent.width - 12px) / 2;
+                        width: (parent.width - 10px) / 2;
                         height: parent.height;
-                        border-radius: 22px;
-                        background: left-ta.pressed ? Tokens.bg-active : #1b1e26;
+                        border-radius: Tokens.radius-md;
+                        background: left-ta.pressed ? Tokens.bg-active : Tokens.bg-card;
                         border-width: 1px;
                         border-color: left-ta.pressed ? Tokens.qc-ok : Tokens.border-hairline;
-                        animate background, border-color { duration: 140ms; easing: ease-out; }
+                        animate background, border-color { duration: 120ms; easing: ease-out; }
 
                         VerticalLayout {
-                            padding: 16px;
+                            padding: 13px;
                             spacing: 8px;
 
                             HorizontalLayout {
                                 alignment: root.is-persian ? end : start;
-                                if root.is-persian: PlusCircleIcon { width: 30px; height: 30px; icon-color: Tokens.text-primary; }
-                                if !root.is-persian: FolderIcon { width: 30px; height: 30px; icon-color: Tokens.text-primary; }
+                                Rectangle {
+                                    width: 34px;
+                                    height: 34px;
+                                    border-radius: Tokens.radius-sm;
+                                    background: Tokens.bg-raised;
+                                    border-width: 1px;
+                                    border-color: Tokens.border-hairline;
+                                    if root.is-persian: PlusCircleIcon {
+                                        width: 18px; height: 18px;
+                                        x: (parent.width - self.width) / 2;
+                                        y: (parent.height - self.height) / 2;
+                                        icon-color: Tokens.text-primary;
+                                    }
+                                    if !root.is-persian: FolderIcon {
+                                        width: 18px; height: 18px;
+                                        x: (parent.width - self.width) / 2;
+                                        y: (parent.height - self.height) / 2;
+                                        icon-color: Tokens.text-primary;
+                                    }
+                                }
                             }
 
                             Text {
                                 text: root.is-persian ? "زیرنویس تازه" : "Open Subtitle";
                                 font-family: root.ui-font-family;
-                                font-size: 15px;
+                                font-size: 14px;
                                 font-weight: 600;
                                 color: Tokens.text-primary;
                                 horizontal-alignment: root.is-persian ? right : left;
@@ -193,7 +230,7 @@ export component ProjectHubScreen inherits Rectangle {
 
                             Text {
                                 text: root.is-persian
-                                    ? "یه زیرنویس جدید از صفر بساز و فرمتش رو خودت انتخاب کن."
+                                    ? "ساخت پروژه جدید از صفر با انتخاب فرمت"
                                     : "SRT, ASS, VTT, SSA, MKV, MP4";
                                 font-family: root.ui-font-family;
                                 font-size: 11px;
@@ -205,7 +242,7 @@ export component ProjectHubScreen inherits Rectangle {
 
                             HorizontalLayout {
                                 alignment: root.is-persian ? start : end;
-                                ArrowIcon { left: root.is-persian; icon-color: Tokens.text-secondary; }
+                                ArrowIcon { width: 15px; height: 15px; left: root.is-persian; icon-color: Tokens.text-muted; }
                             }
                         }
 
@@ -222,30 +259,48 @@ export component ProjectHubScreen inherits Rectangle {
 
                     // Right Card: Open Subtitle in FA (RTL), New Subtitle in EN (LTR)
                     Rectangle {
-                        x: (parent.width + 12px) / 2;
+                        x: (parent.width + 10px) / 2;
                         y: 0px;
-                        width: (parent.width - 12px) / 2;
+                        width: (parent.width - 10px) / 2;
                         height: parent.height;
-                        border-radius: 22px;
-                        background: right-ta.pressed ? Tokens.bg-active : #1b1e26;
+                        border-radius: Tokens.radius-md;
+                        background: right-ta.pressed ? Tokens.bg-active : Tokens.bg-card;
                         border-width: 1px;
                         border-color: right-ta.pressed ? Tokens.qc-ok : Tokens.border-hairline;
-                        animate background, border-color { duration: 140ms; easing: ease-out; }
+                        animate background, border-color { duration: 120ms; easing: ease-out; }
 
                         VerticalLayout {
-                            padding: 16px;
+                            padding: 13px;
                             spacing: 8px;
 
                             HorizontalLayout {
                                 alignment: root.is-persian ? end : start;
-                                if root.is-persian: FolderIcon { width: 30px; height: 30px; icon-color: Tokens.text-primary; }
-                                if !root.is-persian: PlusCircleIcon { width: 30px; height: 30px; icon-color: Tokens.text-primary; }
+                                Rectangle {
+                                    width: 34px;
+                                    height: 34px;
+                                    border-radius: Tokens.radius-sm;
+                                    background: Tokens.bg-raised;
+                                    border-width: 1px;
+                                    border-color: Tokens.border-hairline;
+                                    if root.is-persian: FolderIcon {
+                                        width: 18px; height: 18px;
+                                        x: (parent.width - self.width) / 2;
+                                        y: (parent.height - self.height) / 2;
+                                        icon-color: Tokens.text-primary;
+                                    }
+                                    if !root.is-persian: PlusCircleIcon {
+                                        width: 18px; height: 18px;
+                                        x: (parent.width - self.width) / 2;
+                                        y: (parent.height - self.height) / 2;
+                                        icon-color: Tokens.text-primary;
+                                    }
+                                }
                             }
 
                             Text {
                                 text: root.is-persian ? "زیرنویس رو باز کن" : "New Subtitle";
                                 font-family: root.ui-font-family;
-                                font-size: 15px;
+                                font-size: 14px;
                                 font-weight: 600;
                                 color: Tokens.text-primary;
                                 horizontal-alignment: root.is-persian ? right : left;
@@ -254,7 +309,7 @@ export component ProjectHubScreen inherits Rectangle {
                             Text {
                                 text: root.is-persian
                                     ? "SRT، VTT، ASS، SSA، MKV، MP4"
-                                    : "Start a fresh subtitle project from scratch and pick its format.";
+                                    : "Start a fresh subtitle project from scratch";
                                 font-family: root.ui-font-family;
                                 font-size: 11px;
                                 color: Tokens.text-secondary;
@@ -265,7 +320,7 @@ export component ProjectHubScreen inherits Rectangle {
 
                             HorizontalLayout {
                                 alignment: root.is-persian ? start : end;
-                                ArrowIcon { left: root.is-persian; icon-color: Tokens.text-secondary; }
+                                ArrowIcon { width: 15px; height: 15px; left: root.is-persian; icon-color: Tokens.text-muted; }
                             }
                         }
 
@@ -281,51 +336,52 @@ export component ProjectHubScreen inherits Rectangle {
                     }
                 }
 
-                // Option 1: Compact Video Tools Strip Card (FFmpeg Remux & Softsub)
+                // Compact Video Tools Strip Card (crisp 8px studio card, pure monochrome tokens)
                 Rectangle {
-                    height: 68px;
-                    border-radius: 18px;
-                    background: vt-ta.pressed ? Tokens.bg-active : #1b1e26;
+                    height: 60px;
+                    border-radius: Tokens.radius-md;
+                    background: vt-ta.pressed ? Tokens.bg-active : Tokens.bg-card;
                     border-width: 1px;
                     border-color: vt-ta.pressed ? Tokens.qc-ok : Tokens.border-hairline;
-                    animate background, border-color { duration: 140ms; easing: ease-out; }
+                    animate background, border-color { duration: 120ms; easing: ease-out; }
 
                     HorizontalLayout {
-                        padding-left: 14px;
-                        padding-right: 14px;
-                        spacing: 12px;
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 11px;
 
                         if !root.is-persian: Rectangle {
-                            width: 40px;
-                            height: 40px;
+                            width: 34px;
+                            height: 34px;
                             y: (parent.height - self.height) / 2;
-                            border-radius: 12px;
-                            background: #242936;
+                            border-radius: Tokens.radius-sm;
+                            background: Tokens.bg-raised;
                             border-width: 1px;
                             border-color: Tokens.border-hairline;
                             FilmIcon {
-                                width: 20px; height: 20px;
+                                width: 18px; height: 18px;
                                 x: (parent.width - self.width) / 2;
                                 y: (parent.height - self.height) / 2;
-                                icon-color: Tokens.text-primary;
+                                icon-color: Tokens.qc-ok;
                             }
                         }
 
                         if root.is-persian: ArrowIcon {
+                            width: 15px; height: 15px;
                             left: true;
                             y: (parent.height - self.height) / 2;
-                            icon-color: Tokens.text-secondary;
+                            icon-color: Tokens.text-muted;
                         }
 
                         VerticalLayout {
                             horizontal-stretch: 1;
                             alignment: center;
-                            spacing: 3px;
+                            spacing: 2px;
 
                             Text {
                                 text: root.is-persian ? "ابزارهای ویدیو" : "Video Tools";
                                 font-family: root.ui-font-family;
-                                font-size: 14px;
+                                font-size: 13.5px;
                                 font-weight: 600;
                                 color: Tokens.text-primary;
                                 horizontal-alignment: root.is-persian ? right : left;
@@ -336,7 +392,7 @@ export component ProjectHubScreen inherits Rectangle {
                                     ? "ریماکس فرمت · چند زیرنویس · حالت ترکیبی"
                                     : "Remux · Multi-softsub · Combined";
                                 font-family: root.ui-font-family;
-                                font-size: 11px;
+                                font-size: 10.5px;
                                 color: Tokens.text-secondary;
                                 overflow: elide;
                                 horizontal-alignment: root.is-persian ? right : left;
@@ -344,24 +400,25 @@ export component ProjectHubScreen inherits Rectangle {
                         }
 
                         if !root.is-persian: ArrowIcon {
+                            width: 15px; height: 15px;
                             left: false;
                             y: (parent.height - self.height) / 2;
-                            icon-color: Tokens.text-secondary;
+                            icon-color: Tokens.text-muted;
                         }
 
                         if root.is-persian: Rectangle {
-                            width: 40px;
-                            height: 40px;
+                            width: 34px;
+                            height: 34px;
                             y: (parent.height - self.height) / 2;
-                            border-radius: 12px;
-                            background: #242936;
+                            border-radius: Tokens.radius-sm;
+                            background: Tokens.bg-raised;
                             border-width: 1px;
                             border-color: Tokens.border-hairline;
                             FilmIcon {
-                                width: 20px; height: 20px;
+                                width: 18px; height: 18px;
                                 x: (parent.width - self.width) / 2;
                                 y: (parent.height - self.height) / 2;
-                                icon-color: Tokens.text-primary;
+                                icon-color: Tokens.qc-ok;
                             }
                         }
                     }
@@ -371,55 +428,79 @@ export component ProjectHubScreen inherits Rectangle {
                     }
                 }
 
-                // Active Project Resume Strip (shown only when a project is currently open)
+                // Active Project Resume Strip (shown only when a project is open in memory)
                 if root.has-active-project: Rectangle {
-                    border-radius: 18px;
+                    border-radius: Tokens.radius-md;
                     background: Tokens.bg-card;
                     border-width: 1px;
-                    border-color: Tokens.qc-ok;
+                    border-color: #4cc38a88;
 
                     VerticalLayout {
-                        padding: 14px;
+                        padding: 12px;
                         spacing: 8px;
 
                         HorizontalLayout {
-                            spacing: 8px;
+                            spacing: 10px;
+
+                            if root.is-persian: Rectangle {
+                                height: 32px;
+                                y: 2px;
+                                border-radius: Tokens.radius-sm;
+                                background: cont-fa.pressed ? #d4d4d8 : Tokens.text-primary;
+                                animate background { duration: 120ms; }
+                                HorizontalLayout {
+                                    padding-left: 12px; padding-right: 12px;
+                                    Text {
+                                        text: "ادامه ویرایش";
+                                        font-family: root.ui-font-family;
+                                        font-size: 11.5px;
+                                        font-weight: 600;
+                                        color: Tokens.text-on-primary;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                                cont-fa := TouchArea { clicked => { root.open-editor(); } }
+                            }
+
                             VerticalLayout {
                                 horizontal-stretch: 1;
                                 spacing: 2px;
                                 Text {
                                     text: root.active-project-name;
                                     font-family: root.ui-font-family;
-                                    font-size: 14px;
-                                    font-weight: 500;
+                                    font-size: 13px;
+                                    font-weight: 600;
                                     color: Tokens.text-primary;
                                     overflow: elide;
+                                    horizontal-alignment: root.is-persian ? right : left;
                                 }
                                 if root.active-project-meta != "": Text {
                                     text: root.active-project-meta;
-                                    font-size: 11px;
+                                    font-size: 10.5px;
                                     color: Tokens.text-muted;
                                     overflow: elide;
+                                    horizontal-alignment: root.is-persian ? right : left;
                                 }
                             }
-                            Rectangle {
-                                height: 34px;
+
+                            if !root.is-persian: Rectangle {
+                                height: 32px;
                                 y: 2px;
-                                border-radius: 17px;
-                                background: cont-ta.pressed ? #d4d4d8 : Tokens.text-primary;
+                                border-radius: Tokens.radius-sm;
+                                background: cont-en.pressed ? #d4d4d8 : Tokens.text-primary;
                                 animate background { duration: 120ms; }
                                 HorizontalLayout {
-                                    padding-left: 14px; padding-right: 14px;
+                                    padding-left: 12px; padding-right: 12px;
                                     Text {
-                                        text: root.is-persian ? "ادامه" : "Resume";
+                                        text: "Resume";
                                         font-family: root.ui-font-family;
-                                        font-size: 12px;
+                                        font-size: 11.5px;
                                         font-weight: 600;
                                         color: Tokens.text-on-primary;
                                         vertical-alignment: center;
                                     }
                                 }
-                                cont-ta := TouchArea { clicked => { root.open-editor(); } }
+                                cont-en := TouchArea { clicked => { root.open-editor(); } }
                             }
                         }
 
@@ -437,32 +518,59 @@ export component ProjectHubScreen inherits Rectangle {
                     }
                 }
 
-                // Recent Files Section
+                // Recent Files Section (studio table card matching Editor cue list aesthetic)
                 VerticalLayout {
-                    spacing: 10px;
+                    spacing: 8px;
 
-                    Text {
-                        text: root.is-persian ? "فایل‌های اخیر" : "Recent Files";
-                        font-family: root.ui-font-family;
-                        font-size: 18px;
-                        font-weight: 600;
-                        color: Tokens.text-primary;
-                        horizontal-alignment: root.is-persian ? right : left;
+                    HorizontalLayout {
+                        spacing: 6px;
+                        if root.is-persian && root.projects.length > 0: Text {
+                            text: root.projects.length + " پروژه";
+                            font-family: root.ui-font-family;
+                            font-size: 11px;
+                            color: Tokens.text-muted;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            text: root.is-persian ? "فایل‌های اخیر" : "RECENT FILES";
+                            font-family: root.ui-font-family;
+                            font-size: root.is-persian ? 13px : 11px;
+                            font-weight: 600;
+                            color: Tokens.text-secondary;
+                            horizontal-stretch: 1;
+                            horizontal-alignment: root.is-persian ? right : left;
+                            vertical-alignment: center;
+                        }
+                        if !root.is-persian && root.projects.length > 0: Text {
+                            text: root.projects.length;
+                            font-size: 11px;
+                            color: Tokens.text-muted;
+                            vertical-alignment: center;
+                        }
                     }
 
-                    if root.projects.length == 0: Text {
-                        text: root.is-persian
-                            ? "اینجا هنوز خبری از فایل‌هات نیست. یه زیرنویس باز کن تا از همین‌جا پیداش کنی."
-                            : "No recent files here yet. Open a subtitle or video and you will find it right here.";
-                        font-family: root.ui-font-family;
-                        font-size: 13px;
-                        color: Tokens.text-secondary;
-                        wrap: word-wrap;
-                        horizontal-alignment: root.is-persian ? right : left;
+                    if root.projects.length == 0: Rectangle {
+                        border-radius: Tokens.radius-md;
+                        background: Tokens.bg-card;
+                        border-width: 1px;
+                        border-color: Tokens.border-hairline;
+                        VerticalLayout {
+                            padding: 16px;
+                            Text {
+                                text: root.is-persian
+                                    ? "هنوز پروژه‌ای ثبت نشده است. با «زیرنویس رو باز کن» یا «زیرنویس تازه» شروع کنید."
+                                    : "No recent projects yet. Open a subtitle/video or start a new project above.";
+                                font-family: root.ui-font-family;
+                                font-size: 12px;
+                                color: Tokens.text-muted;
+                                wrap: word-wrap;
+                                horizontal-alignment: root.is-persian ? right : left;
+                            }
+                        }
                     }
 
                     if root.projects.length > 0: Rectangle {
-                        border-radius: 18px;
+                        border-radius: Tokens.radius-md;
                         background: Tokens.bg-card;
                         border-width: 1px;
                         border-color: Tokens.border-hairline;
@@ -471,7 +579,7 @@ export component ProjectHubScreen inherits Rectangle {
                         VerticalLayout {
                             alignment: start;
                             for p[i] in root.projects: Rectangle {
-                                height: p.video-name != "" ? 76px : 64px;
+                                height: p.video-name != "" ? 74px : 60px;
                                 background: touch.pressed ? Tokens.bg-active : (touch.has-hover ? Tokens.bg-raised : transparent);
                                 animate background { duration: 120ms; }
 
@@ -479,18 +587,18 @@ export component ProjectHubScreen inherits Rectangle {
                                 touch := TouchArea { clicked => { root.open-recent-project(i); } }
 
                                 HorizontalLayout {
-                                    padding-left: root.is-persian ? 8px : 16px;
-                                    padding-right: root.is-persian ? 16px : 8px;
+                                    padding-left: root.is-persian ? 6px : 12px;
+                                    padding-right: root.is-persian ? 12px : 6px;
                                     spacing: 8px;
 
                                     if root.is-persian: Rectangle {
-                                        width: 34px;
-                                        height: 34px;
+                                        width: 32px;
+                                        height: 32px;
                                         y: (parent.height - self.height) / 2;
-                                        border-radius: 17px;
+                                        border-radius: Tokens.radius-xs;
                                         background: rm-fa.pressed ? Tokens.bg-active : transparent;
                                         CloseIcon {
-                                            width: 14px; height: 14px;
+                                            width: 13px; height: 13px;
                                             x: (parent.width - self.width) / 2;
                                             y: (parent.height - self.height) / 2;
                                             icon-color: Tokens.text-muted;
@@ -502,8 +610,27 @@ export component ProjectHubScreen inherits Rectangle {
                                         alignment: center;
                                         spacing: 3px;
                                         horizontal-stretch: 1;
+
                                         HorizontalLayout {
                                             spacing: 6px;
+                                            if root.is-persian: Rectangle {
+                                                height: 17px;
+                                                y: (parent.height - self.height) / 2;
+                                                border-radius: Tokens.radius-xs;
+                                                background: Tokens.bg-raised;
+                                                border-width: 1px;
+                                                border-color: Tokens.border-hairline;
+                                                HorizontalLayout {
+                                                    padding-left: 5px; padding-right: 5px;
+                                                    Text {
+                                                        text: p.format;
+                                                        font-size: 9px;
+                                                        font-weight: 600;
+                                                        color: Tokens.text-secondary;
+                                                        vertical-alignment: center;
+                                                    }
+                                                }
+                                            }
                                             if root.is-persian && p.dirty: Rectangle {
                                                 width: 6px;
                                                 height: 6px;
@@ -528,7 +655,26 @@ export component ProjectHubScreen inherits Rectangle {
                                                 background: Tokens.qc-warn;
                                                 y: (parent.height - 6px) / 2;
                                             }
+                                            if !root.is-persian: Rectangle {
+                                                height: 17px;
+                                                y: (parent.height - self.height) / 2;
+                                                border-radius: Tokens.radius-xs;
+                                                background: Tokens.bg-raised;
+                                                border-width: 1px;
+                                                border-color: Tokens.border-hairline;
+                                                HorizontalLayout {
+                                                    padding-left: 5px; padding-right: 5px;
+                                                    Text {
+                                                        text: p.format;
+                                                        font-size: 9px;
+                                                        font-weight: 600;
+                                                        color: Tokens.text-secondary;
+                                                        vertical-alignment: center;
+                                                    }
+                                                }
+                                            }
                                         }
+
                                         if p.video-name != "": HorizontalLayout {
                                             spacing: 5px;
                                             alignment: root.is-persian ? end : start;
@@ -550,8 +696,11 @@ export component ProjectHubScreen inherits Rectangle {
                                                 icon-color: Tokens.qc-ok;
                                             }
                                         }
+
                                         Text {
-                                            text: p.format + " · " + p.cue-count + (root.is-persian ? " خط" : " cues") + " · " + p.progress + "% · " + p.updated;
+                                            text: root.is-persian
+                                                ? (p.cue-count + " خط · " + p.progress + "% · " + p.updated)
+                                                : (p.cue-count + " cues · " + p.progress + "% · " + p.updated);
                                             font-family: root.ui-font-family;
                                             font-size: 10.5px;
                                             color: Tokens.text-muted;
@@ -561,13 +710,13 @@ export component ProjectHubScreen inherits Rectangle {
                                     }
 
                                     if !root.is-persian: Rectangle {
-                                        width: 34px;
-                                        height: 34px;
+                                        width: 32px;
+                                        height: 32px;
                                         y: (parent.height - self.height) / 2;
-                                        border-radius: 17px;
+                                        border-radius: Tokens.radius-xs;
                                         background: rm-en.pressed ? Tokens.bg-active : transparent;
                                         CloseIcon {
-                                            width: 14px; height: 14px;
+                                            width: 13px; height: 13px;
                                             x: (parent.width - self.width) / 2;
                                             y: (parent.height - self.height) / 2;
                                             icon-color: Tokens.text-muted;
@@ -576,7 +725,7 @@ export component ProjectHubScreen inherits Rectangle {
                                     }
                                 }
 
-                                // Subtle translation progress micro-bar on recent card
+                                // Subtle translation progress micro-bar on recent row
                                 if p.progress > 0: Rectangle {
                                     x: 0px;
                                     y: parent.height - 2px;
@@ -596,71 +745,113 @@ export component ProjectHubScreen inherits Rectangle {
                 }
             }
         }
-    }
 
-    // Compact Floating Pill Bottom Navigation Bar (Settings | Home | Help)
-    Rectangle {
-        x: Math.max(16px, (parent.width - 310px) / 2);
-        y: parent.height - 62px;
-        width: Math.min(parent.width - 32px, 310px);
-        height: 48px;
-        border-radius: 24px;
-        background: #1b1e26;
-        border-width: 1px;
-        border-color: Tokens.border-strong;
+        // Docked Studio Bottom Bar (44px bg-deep + hairline — identical geometry to EditorScreen)
+        Rectangle { height: 1px; background: Tokens.border-hairline; }
+        Rectangle {
+            height: 44px;
+            background: Tokens.bg-deep;
 
-        HorizontalLayout {
-            padding: 5px;
-            spacing: 5px;
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 10px;
+                padding-top: 5px;
+                padding-bottom: 5px;
 
-            // Settings button
-            Rectangle {
-                horizontal-stretch: 1;
-                border-radius: 19px;
-                background: set-ta.pressed ? Tokens.bg-active : transparent;
-                animate background { duration: 120ms; }
-                SettingsIcon {
-                    width: 19px; height: 19px;
-                    x: (parent.width - self.width) / 2;
-                    y: (parent.height - self.height) / 2;
-                    icon-color: Tokens.text-secondary;
+                Rectangle {
+                    horizontal-stretch: 1;
+                    border-radius: Tokens.radius-md;
+                    background: Tokens.bg-card;
+                    border-width: 1px;
+                    border-color: Tokens.border-hairline;
+
+                    HorizontalLayout {
+                        padding: 2px;
+                        spacing: 2px;
+
+                        // Settings tab
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            border-radius: Tokens.radius-sm;
+                            background: set-ta.pressed ? Tokens.bg-active : transparent;
+                            animate background { duration: 120ms; }
+                            HorizontalLayout {
+                                alignment: center;
+                                spacing: 5px;
+                                SettingsIcon {
+                                    width: 15px; height: 15px;
+                                    y: (parent.height - self.height) / 2;
+                                    icon-color: Tokens.text-secondary;
+                                }
+                                Text {
+                                    text: root.is-persian ? "تنظیمات" : "Settings";
+                                    font-family: root.ui-font-family;
+                                    font-size: 11px;
+                                    color: Tokens.text-secondary;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            set-ta := TouchArea { clicked => { root.help-open = false; root.open-settings(); } }
+                        }
+
+                        // Home tab (active highlight matching EditorScreen)
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            border-radius: Tokens.radius-sm;
+                            background: !root.help-open ? Tokens.bg-active : transparent;
+                            animate background { duration: 140ms; easing: ease-out; }
+                            HorizontalLayout {
+                                alignment: center;
+                                spacing: 5px;
+                                HomeIcon {
+                                    width: 15px; height: 15px;
+                                    y: (parent.height - self.height) / 2;
+                                    icon-color: !root.help-open ? Tokens.text-primary : Tokens.text-secondary;
+                                }
+                                Text {
+                                    text: root.is-persian ? "پروژه‌ها" : "Projects";
+                                    font-family: root.ui-font-family;
+                                    font-size: 11px;
+                                    font-weight: !root.help-open ? 500 : 400;
+                                    color: !root.help-open ? Tokens.text-primary : Tokens.text-secondary;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            TouchArea { clicked => { root.help-open = false; } }
+                        }
+
+                        // Guide tab
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            border-radius: Tokens.radius-sm;
+                            background: root.help-open ? Tokens.bg-active : (hlp-ta.pressed ? Tokens.bg-active : transparent);
+                            animate background { duration: 140ms; easing: ease-out; }
+                            HorizontalLayout {
+                                alignment: center;
+                                spacing: 5px;
+                                HelpIcon {
+                                    width: 15px; height: 15px;
+                                    y: (parent.height - self.height) / 2;
+                                    icon-color: root.help-open ? Tokens.text-primary : Tokens.text-secondary;
+                                }
+                                Text {
+                                    text: root.is-persian ? "راهنما" : "Guide";
+                                    font-family: root.ui-font-family;
+                                    font-size: 11px;
+                                    font-weight: root.help-open ? 500 : 400;
+                                    color: root.help-open ? Tokens.text-primary : Tokens.text-secondary;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            hlp-ta := TouchArea { clicked => { root.help-open = !root.help-open; } }
+                        }
+                    }
                 }
-                set-ta := TouchArea { clicked => { root.help-open = false; root.open-settings(); } }
-            }
-
-            // Home button (active pill highlight)
-            Rectangle {
-                horizontal-stretch: 1;
-                border-radius: 19px;
-                background: !root.help-open ? #2a3140 : transparent;
-                animate background { duration: 150ms; easing: ease-out; }
-                HomeIcon {
-                    width: 19px; height: 19px;
-                    x: (parent.width - self.width) / 2;
-                    y: (parent.height - self.height) / 2;
-                    icon-color: !root.help-open ? Tokens.text-primary : Tokens.text-secondary;
-                }
-                TouchArea { clicked => { root.help-open = false; } }
-            }
-
-            // Help / Quick Guide button
-            Rectangle {
-                horizontal-stretch: 1;
-                border-radius: 19px;
-                background: root.help-open ? #2a3140 : (hlp-ta.pressed ? Tokens.bg-active : transparent);
-                animate background { duration: 150ms; easing: ease-out; }
-                HelpIcon {
-                    width: 19px; height: 19px;
-                    x: (parent.width - self.width) / 2;
-                    y: (parent.height - self.height) / 2;
-                    icon-color: root.help-open ? Tokens.text-primary : Tokens.text-secondary;
-                }
-                hlp-ta := TouchArea { clicked => { root.help-open = !root.help-open; } }
             }
         }
     }
 
-    // Quick Guide / Help Modal Overlay (when ? is tapped in floating bottom bar)
+    // Quick Guide Modal Overlay (crisp Tokens.radius-lg matching all other modal sheets)
     if root.help-open: Rectangle {
         width: 100%;
         height: 100%;
@@ -672,7 +863,7 @@ export component ProjectHubScreen inherits Rectangle {
             y: Math.max(40px, (parent.height - 360px) / 2);
             width: Math.min(parent.width - 32px, 440px);
             height: 360px;
-            border-radius: 20px;
+            border-radius: Tokens.radius-lg;
             background: Tokens.bg-card;
             border-width: 1px;
             border-color: Tokens.border-strong;
@@ -682,10 +873,10 @@ export component ProjectHubScreen inherits Rectangle {
 
             VerticalLayout {
                 Rectangle {
-                    height: 48px;
+                    height: 46px;
                     background: Tokens.bg-deep;
                     HorizontalLayout {
-                        padding-left: 16px; padding-right: 8px;
+                        padding-left: 14px; padding-right: 6px;
                         Text {
                             text: root.is-persian ? "راهنمای سریع" : "Quick Guide";
                             font-family: root.ui-font-family;
@@ -694,9 +885,10 @@ export component ProjectHubScreen inherits Rectangle {
                             color: Tokens.text-primary;
                             vertical-alignment: center;
                             horizontal-stretch: 1;
+                            horizontal-alignment: root.is-persian ? right : left;
                         }
                         Rectangle {
-                            width: 36px; height: 36px; y: 6px;
+                            width: 36px; height: 36px; y: 5px;
                             CloseIcon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.text-secondary; }
                             TouchArea { clicked => { root.help-open = false; } }
                         }
@@ -704,12 +896,12 @@ export component ProjectHubScreen inherits Rectangle {
                 }
                 Rectangle { height: 1px; background: Tokens.border-hairline; }
                 VerticalLayout {
-                    padding: 16px;
+                    padding: 14px;
                     spacing: 10px;
                     Text {
                         text: root.is-persian
-                            ? "• «زیرنویس رو باز کن»: باز کردن فایل SRT/ASS/VTT یا استخراج زیرنویس داخل فیلم MKV.\n• «زیرنویس تازه»: ساخت پروژه جدید از صفر با یک خط آماده.\n• «ابزارهای ویدیو»: تغییر ظرف فرمت ویدیو (ریماکس بدون افت کیفیت) و چسباندن زیرنویس سافت‌ساب به فیلم.\n• ویوفورم: لبه‌های زرد خط فعال را بکشید تا زمان شروع/پایان تغییر کند، یا با -/+ زوم کنید.\n• ابزارهای بالا: ذره‌بین برای جستجو/Regex، ساعت برای شیفت زمانی و تبدیل FPS."
-                            : "• Open Subtitle: Load SRT/ASS/VTT files or extract embedded tracks from MKV/MP4.\n• New Subtitle: Create a blank subtitle project ready to edit immediately.\n• Video Tools: Lossless container remux (MKV/MP4/MOV/TS) & fast softsub muxing.\n• Waveform: Drag the amber cue edges to resize start/end, or use -/+ to zoom.\n• Top Bar: Search/Regex (magnifier), Shift & FPS Sync (clock), Settings & Export.";
+                            ? "• «زیرنویس رو باز کن»: باز کردن فایل SRT/ASS/VTT یا استخراج زیرنویس داخل فیلم MKV.\n• «زیرنویس تازه»: ساخت پروژه جدید از صفر با یک خط آماده.\n• «ابزارهای ویدیو»: تغییر ظرف فرمت ویدیو (ریماکس بدون افت کیفیت) و چسباندن چند زیرنویس سافت‌ساب به فیلم.\n• ویوفورم: لبه‌های زرد خط فعال را بکشید تا زمان شروع/پایان تغییر کند، یا با -/+ زوم کنید.\n• منوی کناری و نوار بالا: جستجو/Regex، شیفت زمانی و تبدیل FPS، قفل زمان‌بندی و خروجی."
+                            : "• Open Subtitle: Load SRT/ASS/VTT files or extract embedded tracks from MKV/MP4.\n• New Subtitle: Create a blank subtitle project ready to edit immediately.\n• Video Tools: Lossless container remux (MKV/MP4/MOV/TS) & multi-track softsub muxing.\n• Waveform: Drag the amber cue edges to resize start/end, or use -/+ to zoom.\n• Top Bar & Drawer: Search/Regex, Shift & FPS Sync, Lock Timing, Settings & Export.";
                         font-family: root.ui-font-family;
                         font-size: 12px;
                         color: Tokens.text-secondary;

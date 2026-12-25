@@ -57,7 +57,7 @@ export component AppWindow inherits Window {
     in property <int> sub-font-en-idx: 0;
 
     // Auto-update state
-    in property <string> current-version: "0.2.5";
+    in property <string> current-version: "0.2.6";
     in property <bool> auto-check-updates: true;
     in property <bool> update-available: false;
     in property <string> update-tag: "";
@@ -626,14 +626,14 @@ export component AppWindow inherits Window {
                 save-update-config(u, t) => { root.save-update-config(u, t); }
             }
 
-            // Global Floating Toast Pill (non-blocking, auto-dismissed via Rust Timer)
+            // Global Floating Toast Bar (crisp studio 8px radius, uniform offset above 44px docked bottom bar)
             Rectangle {
-                x: Math.max(16px, (parent.width - self.width) / 2);
-                y: parent.height - (root.in-editor ? 56px : 72px) - self.height + (root.toast-visible ? 0px : 8px);
-                width: Math.min(parent.width - 32px, 340px);
-                height: 36px;
-                border-radius: 18px;
-                background: #1b1e26f2;
+                x: Math.max(14px, (parent.width - self.width) / 2);
+                y: parent.height - 54px - self.height + (root.toast-visible ? 0px : 8px);
+                width: Math.min(parent.width - 28px, 340px);
+                height: 34px;
+                border-radius: Tokens.radius-md;
+                background: #19191bf5;
                 border-width: 1px;
                 border-color: root.toast-kind == 1 ? #4cc38a99 :
                               root.toast-kind == 2 ? #d9a44199 :
