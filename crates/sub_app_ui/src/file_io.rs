@@ -217,7 +217,9 @@ pub fn align_reference_texts(target: &Subtitle, reference: &Subtitle) -> Vec<Str
         .collect()
 }
 
-/// Exports `subtitle` to `folder / file_name` with the chosen format, encoding, and BiDi mode.
+/// Exports `subtitle` to `folder / file_name` with the chosen format, encoding, BiDi mode,
+/// cross-format style conversion (`SRT ↔ ASS ↔ VTT`), and optional `strip_styles` plain TV-safe mode.
+#[allow(clippy::too_many_arguments)]
 pub fn export_subtitle_file(
     subtitle: &Subtitle,
     folder: &Path,
@@ -225,6 +227,8 @@ pub fn export_subtitle_file(
     format_idx: i32,
     encoding_idx: i32,
     rtl_mode_idx: i32,
+    strip_styles: bool,
+    default_font: &str,
 ) -> Result<(PathBuf, u64), String> {
     let (fmt_id, ext) = match format_idx {
         1 => ("ass", "ass"),
@@ -257,7 +261,8 @@ pub fn export_subtitle_file(
         clean_name = format!("{clean_name}.{ext}");
     }
 
-    let mut out_doc = subtitle.clone();
+    let mut out_doc =
+        sub_app_core::prepare_subtitle_for_export(subtitle, fmt_id, strip_styles, default_font);
     for cue in &mut out_doc.cues {
         cue.text = apply_bidi_mode(&cue.text, bidi);
     }

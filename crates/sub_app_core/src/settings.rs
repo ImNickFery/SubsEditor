@@ -216,6 +216,8 @@ pub struct AppSettings {
     pub sub_font_en: String,
     /// Subtitle direction override (`Auto` detects per cue independently of UI language).
     pub sub_dir_mode: TextDirection,
+    /// Automatically inherit color, italic/bold/underline, alignment, and ASS style from aligned bilingual reference cues.
+    pub auto_inherit_ref_style: bool,
     /// Check for updates automatically every time the app opens.
     pub auto_check_updates: bool,
     /// GitHub Releases API or `update.json` manifest URL.
@@ -233,6 +235,7 @@ impl Default for AppSettings {
             sub_font_fa: "Vazirmatn".to_string(),
             sub_font_en: String::new(),
             sub_dir_mode: TextDirection::Auto,
+            auto_inherit_ref_style: true,
             auto_check_updates: true,
             update_url:
                 "https://api.github.com/repos/ImNickFery/subs-editor-app/releases/latest"
@@ -301,13 +304,14 @@ impl AppSettings {
     /// Serializes settings into a tiny dependency-free UTF-8 `key=value` format.
     pub fn encode(&self) -> String {
         format!(
-            "ui_persian={}\nui_font_fa={}\nui_font_en={}\nsub_font_fa={}\nsub_font_en={}\nsub_dir_mode={}\nauto_check_updates={}\nupdate_url={}\nupdate_token={}\n",
+            "ui_persian={}\nui_font_fa={}\nui_font_en={}\nsub_font_fa={}\nsub_font_en={}\nsub_dir_mode={}\nauto_inherit_ref_style={}\nauto_check_updates={}\nupdate_url={}\nupdate_token={}\n",
             self.ui_persian,
             self.ui_font_fa,
             self.ui_font_en,
             self.sub_font_fa,
             self.sub_font_en,
             self.sub_dir_mode.as_str(),
+            self.auto_inherit_ref_style,
             self.auto_check_updates,
             self.update_url,
             self.update_token,
@@ -329,6 +333,7 @@ impl AppSettings {
                 "sub_font_fa" => s.sub_font_fa = v.to_string(),
                 "sub_font_en" => s.sub_font_en = v.to_string(),
                 "sub_dir_mode" => s.sub_dir_mode = TextDirection::parse(v),
+                "auto_inherit_ref_style" => s.auto_inherit_ref_style = v == "true" || v == "1",
                 "auto_check_updates" => s.auto_check_updates = v == "true" || v == "1",
                 "update_url" if !v.is_empty() => s.update_url = v.to_string(),
                 "update_token" => s.update_token = v.to_string(),
@@ -376,6 +381,7 @@ mod tests {
             sub_font_fa: "SF Arabic".to_string(),
             sub_font_en: "Vazirmatn".to_string(),
             sub_dir_mode: TextDirection::Rtl,
+            auto_inherit_ref_style: false,
             auto_check_updates: false,
             update_url: "https://example.com/update.json".to_string(),
             update_token: String::new(),

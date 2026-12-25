@@ -11,7 +11,7 @@ import "./fonts/Ravi-Regular.ttf";
 import "./fonts/Ravi-Bold.ttf";
 import "./fonts/FarKhodkar-Regular.ttf";
 
-import { Tokens, CueRowData, ProjectItemData, QcIssueItemData, FontOptionData, DirEntryData, ShortcutData, SubTrackData, SearchHitData, AttachedSubData, RulerTickData, WaveformBlockLabel, OverlaySpanData, OverlayLineData, OverlayCueData } from "tokens.slint";
+import { Tokens, CueRowData, ProjectItemData, QcIssueItemData, FontOptionData, DirEntryData, ShortcutData, SubTrackData, SearchHitData, AttachedSubData, RulerTickData, WaveformBlockLabel, OverlaySpanData, OverlayLineData, OverlayCueData, AssStyleItemData } from "tokens.slint";
 import { ProjectHubScreen } from "screens/project_hub.slint";
 import { EditorScreen } from "screens/editor.slint";
 import { SettingsSheet } from "screens/settings_sheet.slint";
@@ -21,8 +21,9 @@ import { ExportSheet } from "screens/export_sheet.slint";
 import { SyncSheet } from "screens/sync_sheet.slint";
 import { SearchSheet } from "screens/search_sheet.slint";
 import { VideoToolsSheet } from "screens/video_tools_sheet.slint";
+import { StylesSheet } from "screens/styles_sheet.slint";
 
-export { CueRowData, ProjectItemData, QcIssueItemData, FontOptionData, DirEntryData, ShortcutData, SubTrackData, SearchHitData, AttachedSubData, RulerTickData, WaveformBlockLabel, OverlaySpanData, OverlayLineData, OverlayCueData }
+export { CueRowData, ProjectItemData, QcIssueItemData, FontOptionData, DirEntryData, ShortcutData, SubTrackData, SearchHitData, AttachedSubData, RulerTickData, WaveformBlockLabel, OverlaySpanData, OverlayLineData, OverlayCueData, AssStyleItemData }
 
 export component AppWindow inherits Window {
     title: "Subs Editor";
@@ -42,6 +43,7 @@ export component AppWindow inherits Window {
     in-out property <bool> sync-open: false;
     in-out property <bool> search-open: false;
     in-out property <bool> video-tools-open: false;
+    in-out property <bool> styles-open: false;
     in-out property <bool> is-persian: false;
     in property <string> ui-font-family: "";
     in property <string> active-font-family: "Vazirmatn";
@@ -57,7 +59,7 @@ export component AppWindow inherits Window {
     in property <int> sub-font-en-idx: 0;
 
     // Auto-update state
-    in property <string> current-version: "0.2.9";
+    in property <string> current-version: "0.3.0";
     in property <bool> auto-check-updates: true;
     in property <bool> update-available: false;
     in property <string> update-tag: "";
@@ -90,6 +92,7 @@ export component AppWindow inherits Window {
     in property <int> export-format-idx: 0;
     in property <int> export-encoding-idx: 0;
     in property <int> export-rtl-mode-idx: 0;
+    in property <bool> export-strip-styles: false;
     in-out property <string> export-file-name: "translated.fa.srt";
     in property <string> export-folder: "";
     in property <string> export-status: "";
@@ -168,6 +171,15 @@ export component AppWindow inherits Window {
     in property <bool> active-is-multi-span: false;
     in property <bool> active-has-broken-tags: false;
     in property <bool> active-raw-mode: false;
+    in property <bool> auto-inherit-ref-style: true;
+    // Phase 2 ASS Styles & Smart Bulk Styling state
+    in property <[AssStyleItemData]> ass-styles;
+    in property <int> bulk-lyrics-count: 0;
+    in property <int> bulk-signs-count: 0;
+    in property <int> bulk-notes-count: 0;
+    in property <int> bulk-italic-count: 0;
+    in property <int> bulk-broken-tags-count: 0;
+    in property <bool> has-ref-sub: false;
     in property <[OverlayCueData]> overlay-top-cues;
     in property <[OverlayCueData]> overlay-mid-cues;
     in property <[OverlayCueData]> overlay-bot-cues;
@@ -251,6 +263,7 @@ export component AppWindow inherits Window {
     callback export-set-format(int);
     callback export-set-encoding(int);
     callback export-set-rtl-mode(int);
+    callback export-toggle-strip-styles();
     callback export-pick-folder();
     callback perform-export(string);
     callback open-sync();
@@ -319,6 +332,15 @@ export component AppWindow inherits Window {
     callback toggle-raw-mode();
     callback fix-active-tags();
     callback clear-active-styles();
+    callback open-styles-sheet();
+    callback close-styles-sheet();
+    callback toggle-auto-inherit-ref-style();
+    callback styles-create-preset(string);
+    callback styles-save-ass(string, string, int, string, string, bool, bool, bool, bool, int);
+    callback styles-apply-active(string);
+    callback styles-delete-ass(string);
+    callback styles-run-recipe(string);
+    callback styles-run-custom-bulk(int, string, int, int, int);
     callback mark-spot-toggle();
     callback zoom-in();
     callback zoom-out();
@@ -411,6 +433,7 @@ export component AppWindow inherits Window {
                 active-is-multi-span: root.active-is-multi-span;
                 active-has-broken-tags: root.active-has-broken-tags;
                 active-raw-mode: root.active-raw-mode;
+                auto-inherit-ref-style: root.auto-inherit-ref-style;
                 overlay-top-cues: root.overlay-top-cues;
                 overlay-mid-cues: root.overlay-mid-cues;
                 overlay-bot-cues: root.overlay-bot-cues;
@@ -489,6 +512,8 @@ export component AppWindow inherits Window {
                 toggle-raw-mode => { root.toggle-raw-mode(); }
                 fix-active-tags => { root.fix-active-tags(); }
                 clear-active-styles => { root.clear-active-styles(); }
+                open-styles-sheet => { root.open-styles-sheet(); }
+                toggle-auto-inherit-ref-style => { root.toggle-auto-inherit-ref-style(); }
                 mark-spot-toggle => { root.mark-spot-toggle(); }
                 zoom-in => { root.zoom-in(); }
                 zoom-out => { root.zoom-out(); }
@@ -530,6 +555,7 @@ export component AppWindow inherits Window {
                 format-idx: root.export-format-idx;
                 encoding-idx: root.export-encoding-idx;
                 rtl-mode-idx: root.export-rtl-mode-idx;
+                strip-styles: root.export-strip-styles;
                 export-file-name <=> root.export-file-name;
                 export-folder: root.export-folder;
                 export-status: root.export-status;
@@ -538,8 +564,30 @@ export component AppWindow inherits Window {
                 set-format(i) => { root.export-set-format(i); }
                 set-encoding(i) => { root.export-set-encoding(i); }
                 set-rtl-mode(i) => { root.export-set-rtl-mode(i); }
+                toggle-strip-styles => { root.export-toggle-strip-styles(); }
                 pick-folder => { root.export-pick-folder(); }
                 perform-export(name) => { root.perform-export(name); }
+            }
+
+            if root.styles-open: StylesSheet {
+                width: 100%; height: 100%;
+                is-persian: root.is-persian;
+                ui-font-family: root.ui-font-family;
+                ass-styles: root.ass-styles;
+                lyrics-count: root.bulk-lyrics-count;
+                signs-count: root.bulk-signs-count;
+                notes-count: root.bulk-notes-count;
+                italic-count: root.bulk-italic-count;
+                all-cues-count: root.total-cue-count;
+                broken-tags-count: root.bulk-broken-tags-count;
+                has-ref-sub: root.has-ref-sub;
+                close => { root.close-styles-sheet(); }
+                create-preset-style(k) => { root.styles-create-preset(k); }
+                save-ass-style(n, f, sz, pc, oc, b, i, u, bx, al) => { root.styles-save-ass(n, f, sz, pc, oc, b, i, u, bx, al); }
+                apply-ass-style-active(n) => { root.styles-apply-active(n); }
+                delete-ass-style(n) => { root.styles-delete-ass(n); }
+                run-quick-recipe(r) => { root.styles-run-recipe(r); }
+                run-custom-bulk(p, c, a, im, bm) => { root.styles-run-custom-bulk(p, c, a, im, bm); }
             }
 
             if root.sync-open: SyncSheet {

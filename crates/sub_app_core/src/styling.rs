@@ -640,6 +640,510 @@ pub fn compute_rich_video_overlay_at(sub: &Subtitle, playhead_ms: i64) -> RichVi
     RichVideoOverlay { cues, active_count }
 }
 
+// ---------------------------------------------------------------------------
+// Phase 2: ASS [V4+ Styles] Manager, Smart Bulk Styling, Bilingual Inherit & Export Conversion
+// ---------------------------------------------------------------------------
+
+/// Smart pattern selector for one-tap Bulk Styling across a subtitle file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BulkStylePattern {
+    /// Cues containing music note glyphs (`♪` or `♫`).
+    Lyrics,
+    /// Cues wrapped in square brackets (`[...]`) such as signs, locations, titles, and names.
+    Signs,
+    /// Cues wrapped in parentheses (`(...)`) such as scene notes and timestamps.
+    Parentheticals,
+    /// Cues styled as italic (`<i>` or `{\i1}`).
+    ItalicCues,
+    /// Every non-empty cue in the document.
+    AllCues,
+}
+
+impl BulkStylePattern {
+    /// Converts a UI integer selector (`0..=4`) into a [`BulkStylePattern`].
+    pub const fn from_idx(idx: i32) -> Self {
+        match idx {
+            0 => Self::Lyrics,
+            1 => Self::Signs,
+            2 => Self::Parentheticals,
+            3 => Self::ItalicCues,
+            _ => Self::AllCues,
+        }
+    }
+
+    /// Returns `true` when `cue` matches this pattern.
+    pub fn matches(&self, cue: &Cue, sub: &Subtitle) -> bool {
+        let env = CueStyleEnvelope::extract(cue, sub);
+        let trimmed = env.clean_text.trim();
+        if trimmed.is_empty() {
+            return false;
+        }
+        match self {
+            Self::Lyrics => trimmed.contains('♪') || trimmed.contains('♫'),
+            Self::Signs => trimmed.starts_with('[') && trimmed.ends_with(']'),
+            Self::Parentheticals => trimmed.starts_with('(') && trimmed.ends_with(')'),
+            Self::ItalicCues => env.style.italic,
+            Self::AllCues => true,
+        }
+    }
+}
+
+/// Bulk style mutation payload applied atomically to all matched cues.
+#[derive(Debug, Clone, Default)]
+pub struct BulkStyleSpec {
+    /// Optional color action: `None` = keep unchanged, `Some(None)` = reset to default, `Some(Some(c))` = set color.
+    pub color: Option<Option<Color>>,
+    /// Optional alignment override (`1..=9`). `Some(2)` resets to default bottom-center.
+    pub alignment: Option<u8>,
+    /// Optional explicit italic flag.
+    pub italic: Option<bool>,
+    /// Optional explicit bold flag.
+    pub bold: Option<bool>,
+    /// Optional explicit underline flag.
+    pub underline: Option<bool>,
+    /// Optional ASS named `Style` assignment (e.g. `Some("Sign")`, `Some("Default")`).
+    pub ass_style_name: Option<String>,
+}
+
+/// Ensures the subtitle contains a Persian-friendly `Default` ASS style when `sub.styles` is empty.
+pub fn ensure_default_ass_style(sub: &mut Subtitle, default_font: &str) {
+    if !sub.styles.is_empty() {
+        return;
+    }
+    let font = if default_font.trim().is_empty() {
+        "Vazirmatn"
+    } else {
+        default_font.trim()
+    };
+    sub.styles.push(StyleDef {
+        name: "Default".to_string(),
+        font_name: font.to_string(),
+        font_size: 48,
+        primary_color: Color::WHITE,
+        outline_color: Color::BLACK,
+        back_color: Color { r: 0, g: 0, b: 0, a: 140 },
+        outline_x10: 22,
+        shadow_x10: 10,
+        alignment: 2,
+        margin_l: 30,
+        margin_r: 30,
+        margin_v: 28,
+        encoding: 178, // Arabic/Persian charset
+        ..StyleDef::default()
+    });
+}
+
+/// Returns a broadcast-ready ASS preset style (`"sign"`, `"lyrics"`, `"thought"`).
+pub fn preset_ass_style(kind: &str, default_font: &str) -> StyleDef {
+    let font = if default_font.trim().is_empty() {
+        "Vazirmatn"
+    } else {
+        default_font.trim()
+    };
+    match kind {
+        "sign" => StyleDef {
+            name: "Sign".to_string(),
+            font_name: font.to_string(),
+            font_size: 44,
+            primary_color: Color::rgb(0x67, 0xE8, 0xF9), // Crisp Cyan
+            outline_color: Color::rgb(0x0B, 0x13, 0x20),
+            back_color: Color { r: 0, g: 0, b: 0, a: 165 },
+            bold: true,
+            border_style: 1,
+            outline_x10: 24,
+            shadow_x10: 8,
+            alignment: 8, // Top-Center
+            margin_v: 24,
+            encoding: 178,
+            ..StyleDef::default()
+        },
+        "lyrics" => StyleDef {
+            name: "Lyrics".to_string(),
+            font_name: font.to_string(),
+            font_size: 44,
+            primary_color: Color::rgb(0xFF, 0xE0, 0x66), // Soft Yellow
+            outline_color: Color::rgb(0x1A, 0x14, 0x05),
+            back_color: Color { r: 0, g: 0, b: 0, a: 150 },
+            italic: true,
+            outline_x10: 20,
+            shadow_x10: 10,
+            alignment: 8, // Top-Center
+            margin_v: 22,
+            encoding: 178,
+            ..StyleDef::default()
+        },
+        _ => StyleDef {
+            name: "Thought".to_string(),
+            font_name: font.to_string(),
+            font_size: 46,
+            primary_color: Color::rgb(0xD8, 0xB4, 0xFE), // Soft Lavender
+            outline_color: Color::BLACK,
+            back_color: Color { r: 0, g: 0, b: 0, a: 140 },
+            italic: true,
+            outline_x10: 20,
+            shadow_x10: 10,
+            alignment: 2,
+            margin_v: 28,
+            encoding: 178,
+            ..StyleDef::default()
+        },
+    }
+}
+
+/// Inserts or updates a named ASS `StyleDef` (case-insensitive on `name`).
+pub fn upsert_ass_style(sub: &mut Subtitle, style: StyleDef, default_font: &str) {
+    ensure_default_ass_style(sub, default_font);
+    if let Some(existing) = sub
+        .styles
+        .iter_mut()
+        .find(|s| s.name.eq_ignore_ascii_case(&style.name))
+    {
+        *existing = style;
+    } else {
+        sub.styles.push(style);
+    }
+}
+
+/// Deletes a named ASS `StyleDef` (refuses deleting `"Default"`), resetting cues using it back to `Default`.
+pub fn delete_ass_style(sub: &mut Subtitle, name: &str) -> bool {
+    if name.eq_ignore_ascii_case("default") {
+        return false;
+    }
+    let before = sub.styles.len();
+    sub.styles.retain(|s| !s.name.eq_ignore_ascii_case(name));
+    if sub.styles.len() == before {
+        return false;
+    }
+    for cue in &mut sub.cues {
+        if cue
+            .style
+            .as_deref()
+            .is_some_and(|s| s.eq_ignore_ascii_case(name))
+        {
+            cue.style = Some("Default".to_string());
+        }
+    }
+    true
+}
+
+/// Counts how many cues currently reference `style_name` (empty/`None` counts toward `"Default"`).
+pub fn count_cues_using_style(sub: &Subtitle, style_name: &str) -> usize {
+    let is_def = style_name.eq_ignore_ascii_case("default");
+    sub.cues
+        .iter()
+        .filter(|c| match c.style.as_deref() {
+            Some(s) if !s.trim().is_empty() => s.eq_ignore_ascii_case(style_name),
+            _ => is_def,
+        })
+        .count()
+}
+
+/// Counts how many cues match a [`BulkStylePattern`].
+pub fn count_bulk_matches(sub: &Subtitle, pattern: BulkStylePattern) -> usize {
+    sub.cues.iter().filter(|c| pattern.matches(c, sub)).count()
+}
+
+/// Counts how many cues across the document currently have unbalanced/broken HTML tags.
+pub fn count_broken_tag_cues(sub: &Subtitle) -> usize {
+    sub.cues
+        .iter()
+        .filter(|c| detect_unbalanced_html_tags(&c.text))
+        .count()
+}
+
+/// Applies `spec` cleanly to every cue matching `pattern`. Returns the number of modified cues.
+pub fn apply_bulk_style(
+    sub: &mut Subtitle,
+    pattern: BulkStylePattern,
+    spec: &BulkStyleSpec,
+) -> usize {
+    let mut changed = 0usize;
+    let is_ass_doc = matches!(
+        sub.source_format.as_deref().map(str::to_ascii_lowercase).as_deref(),
+        Some("ass" | "ssa")
+    );
+    let snapshot_styles: Vec<bool> = sub.cues.iter().map(|c| pattern.matches(c, sub)).collect();
+
+    for (cue, matched) in sub.cues.iter_mut().zip(snapshot_styles) {
+        if !matched {
+            continue;
+        }
+        let mut modified = false;
+
+        if let Some(ref style_name) = spec.ass_style_name {
+            let trimmed = style_name.trim();
+            if !trimmed.is_empty() && cue.style.as_deref() != Some(trimmed) {
+                cue.style = Some(trimmed.to_string());
+                modified = true;
+            }
+        }
+
+        let has_inline_change = spec.color.is_some()
+            || spec.alignment.is_some()
+            || spec.italic.is_some()
+            || spec.bold.is_some()
+            || spec.underline.is_some();
+
+        if has_inline_change {
+            let prefers_ass = is_ass_doc
+                || (!cue.text.contains('<')
+                    && (cue.text.contains("{\\c")
+                        || cue.text.contains("{\\1c")
+                        || cue.text.contains("{\\i1")));
+            let mut rt = RichText::parse(&cue.text);
+            if let Some(an) = spec.alignment {
+                rt.alignment = if (1..=9).contains(&an) && an != 2 {
+                    Some(an)
+                } else {
+                    None
+                };
+            }
+            for span in &mut rt.spans {
+                if let Some(col_opt) = spec.color {
+                    span.style.color = col_opt;
+                }
+                if let Some(it) = spec.italic {
+                    span.style.italic = it;
+                }
+                if let Some(bd) = spec.bold {
+                    span.style.bold = bd;
+                }
+                if let Some(ul) = spec.underline {
+                    span.style.underline = ul;
+                }
+            }
+            let next = if prefers_ass {
+                rt.to_ass_text()
+            } else {
+                rt.to_srt_html()
+            };
+            if next != cue.text {
+                cue.text = next;
+                modified = true;
+            }
+        }
+
+        if modified {
+            changed += 1;
+        }
+    }
+    changed
+}
+
+/// Repairs unbalanced HTML tags across the whole subtitle document. Returns count of fixed cues.
+pub fn repair_all_broken_tags(sub: &mut Subtitle) -> usize {
+    let mut fixed = 0usize;
+    let is_ass_doc = matches!(
+        sub.source_format.as_deref().map(str::to_ascii_lowercase).as_deref(),
+        Some("ass" | "ssa")
+    );
+    for cue in &mut sub.cues {
+        if !detect_unbalanced_html_tags(&cue.text) {
+            continue;
+        }
+        let next = repair_cue_tags(&cue.text, is_ass_doc);
+        if next != cue.text {
+            cue.text = next;
+            fixed += 1;
+        }
+    }
+    fixed
+}
+
+/// Strips all inline styles across every cue in `sub` (and resets ASS `Style` to `None`).
+pub fn clear_all_cue_styles(sub: &mut Subtitle) -> usize {
+    let mut cleared = 0usize;
+    for cue in &mut sub.cues {
+        let plain = clear_cue_inline_styles(&cue.text);
+        let style_reset = cue
+            .style
+            .as_deref()
+            .is_some_and(|s| !s.is_empty() && !s.eq_ignore_ascii_case("default"));
+        if plain != cue.text || style_reset {
+            cue.text = plain;
+            if style_reset {
+                cue.style = Some("Default".to_string());
+            }
+            cleared += 1;
+        }
+    }
+    cleared
+}
+
+/// Extracts an inheritable [`CueVisualStyle`] from an aligned bilingual reference cue
+/// (merging the reference's ASS `[V4+ Styles]` non-default color/italic/bold/alignment + inline tags).
+pub fn extract_inheritable_ref_style(ref_cue: &Cue, ref_sub: &Subtitle) -> Option<CueVisualStyle> {
+    let env = CueStyleEnvelope::extract(ref_cue, ref_sub);
+    let base = resolve_base_style(ref_cue, ref_sub);
+    let mut st = env.style;
+    if st.color.is_none()
+        && let Some(b) = base
+        && !is_default_white(b.primary_color)
+    {
+        st.color = Some(b.primary_color);
+    }
+    if !st.italic && base.is_some_and(|b| b.italic) {
+        st.italic = true;
+    }
+    if !st.bold && base.is_some_and(|b| b.bold) {
+        st.bold = true;
+    }
+    if !st.underline && base.is_some_and(|b| b.underline) {
+        st.underline = true;
+    }
+    if st.alignment.is_none()
+        && let Some(b) = base
+        && b.alignment != 2
+    {
+        st.alignment = Some(b.alignment);
+    }
+    if st.has_any_inline() || st.ass_style_name.is_some() {
+        Some(st)
+    } else {
+        None
+    }
+}
+
+/// Syncs styling (color, italic, bold, underline, `\an1..9`, ASS FX) from aligned reference cues
+/// onto all translated non-empty cues in `target` that don't yet carry their own styling.
+pub fn sync_styles_from_reference(target: &mut Subtitle, reference: &Subtitle) -> usize {
+    let mut updated = 0usize;
+    let is_ass_doc = matches!(
+        target.source_format.as_deref().map(str::to_ascii_lowercase).as_deref(),
+        Some("ass" | "ssa")
+    );
+    for tc in &mut target.cues {
+        if tc.text.trim().is_empty() {
+            continue;
+        }
+        let ts = tc.start.as_millis_rounded();
+        let te = tc.end.as_millis_rounded();
+        let best_ref = reference
+            .cues
+            .iter()
+            .filter_map(|rc| {
+                let rs = rc.start.as_millis_rounded();
+                let re = rc.end.as_millis_rounded();
+                let ov = (te.min(re) - ts.max(rs)).max(0);
+                (ov > 0).then_some((ov, rc))
+            })
+            .max_by_key(|(ov, _)| *ov)
+            .map(|(_, rc)| rc);
+
+        let Some(rc) = best_ref else {
+            continue;
+        };
+        let Some(ref_style) = extract_inheritable_ref_style(rc, reference) else {
+            continue;
+        };
+        let cur_env = CueStyleEnvelope::extract(tc, reference);
+        if cur_env.is_multi_span || cur_env.style.has_any_inline() {
+            continue;
+        }
+        let new_env = CueStyleEnvelope {
+            clean_text: cur_env.clean_text.clone(),
+            style: ref_style.clone(),
+            is_multi_span: false,
+            has_broken_tags: false,
+            prefers_ass: is_ass_doc,
+        };
+        let composed = new_env.compose(&cur_env.clean_text);
+        if composed != tc.text {
+            tc.text = composed;
+            if let Some(ref sn) = ref_style.ass_style_name {
+                tc.style = Some(sn.clone());
+            }
+            updated += 1;
+        }
+    }
+    updated
+}
+
+/// Prepares a cloned [`Subtitle`] for clean cross-format export (`"srt"`, `"ass"`, `"vtt"`)
+/// with optional full style stripping (`strip_styles = true` for plain TV-safe output).
+pub fn prepare_subtitle_for_export(
+    source: &Subtitle,
+    target_fmt: &str,
+    strip_styles: bool,
+    default_font: &str,
+) -> Subtitle {
+    let mut out = source.clone();
+
+    if strip_styles {
+        for cue in &mut out.cues {
+            cue.text = clear_cue_inline_styles(&cue.text);
+            cue.style = None;
+        }
+        out.styles.clear();
+        return out;
+    }
+
+    match target_fmt {
+        "ass" | "ssa" => {
+            ensure_default_ass_style(&mut out, default_font);
+            for cue in &mut out.cues {
+                if cue.text.contains('<') && cue.text.contains('>') {
+                    cue.text = RichText::parse(&cue.text).to_ass_text();
+                }
+            }
+        }
+        "vtt" => {
+            for cue in &mut out.cues {
+                if cue.text.contains("{\\") || cue.text.contains('<') {
+                    cue.text = RichText::parse(&cue.text).to_vtt_text();
+                }
+            }
+        }
+        _ => {
+            // Exporting to SRT: convert ASS overrides & fold non-Default ASS StyleDef properties into SRT HTML
+            let base_styles = out.styles.clone();
+            for cue in &mut out.cues {
+                let mut rt = RichText::parse(&cue.text);
+                let has_ass_tags = cue.text.contains("{\\") || cue.text.contains("\\N");
+                let named_style = cue
+                    .style
+                    .as_deref()
+                    .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("default"))
+                    .and_then(|name| {
+                        base_styles
+                            .iter()
+                            .find(|st| st.name.eq_ignore_ascii_case(name))
+                    });
+
+                if let Some(st) = named_style {
+                    if rt.alignment.is_none() && st.alignment != 2 {
+                        rt.alignment = Some(st.alignment);
+                    }
+                    for span in &mut rt.spans {
+                        if span.style.color.is_none() && !is_default_white(st.primary_color) {
+                            span.style.color = Some(st.primary_color);
+                        }
+                        if st.italic {
+                            span.style.italic = true;
+                        }
+                        if st.bold {
+                            span.style.bold = true;
+                        }
+                        if st.underline {
+                            span.style.underline = true;
+                        }
+                    }
+                    // Drop ASS-only FX tags like \fad/\blur on clean SRT output while keeping \an alignment
+                    rt.extra_ass_tags.clear();
+                    rt.position = None;
+                    cue.text = rt.to_srt_html();
+                } else if has_ass_tags {
+                    rt.extra_ass_tags.clear();
+                    rt.position = None;
+                    cue.text = rt.to_srt_html();
+                }
+            }
+        }
+    }
+
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -753,5 +1257,51 @@ mod tests {
         assert_eq!(ov.cues[0].lines[0].spans.len(), 2);
         assert_eq!(ov.cues[0].lines[0].spans[0].color, Color::rgb(0xFF, 0xE0, 0x66));
         assert_eq!(ov.cues[0].lines[0].spans[1].color, Color::WHITE);
+    }
+
+    #[test]
+    fn phase2_bulk_style_ass_presets_inherit_and_cross_format_export() {
+        let mut sub = Subtitle::new();
+        sub.source_format = Some("srt".into());
+        sub.push_cue(Timestamp::from_millis(0), Timestamp::from_millis(2000), "♪ در وجودم پیچیده‌ای ♪");
+        sub.push_cue(Timestamp::from_millis(2100), Timestamp::from_millis(4000), "[شو رولین، دادستان ارشد]");
+        sub.push_cue(Timestamp::from_millis(4100), Timestamp::from_millis(6000), "<i>-تمام شب زندونیش کردن...");
+
+        assert_eq!(count_bulk_matches(&sub, BulkStylePattern::Lyrics), 1);
+        assert_eq!(count_bulk_matches(&sub, BulkStylePattern::Signs), 1);
+        assert_eq!(count_broken_tag_cues(&sub), 1);
+
+        // Create Sign ASS style & bulk apply to [Signs]
+        let sign_st = preset_ass_style("sign", "Vazirmatn");
+        upsert_ass_style(&mut sub, sign_st, "Vazirmatn");
+        assert_eq!(sub.styles.len(), 2); // Default + Sign
+
+        let changed = apply_bulk_style(
+            &mut sub,
+            BulkStylePattern::Lyrics,
+            &BulkStyleSpec {
+                color: Some(Some(Color::rgb(0xFF, 0xE0, 0x66))),
+                alignment: Some(8),
+                italic: Some(true),
+                ..BulkStyleSpec::default()
+            },
+        );
+        assert_eq!(changed, 1);
+        assert!(sub.cues[0].text.contains("{\\an8}"));
+        assert!(sub.cues[0].text.contains("#FFE066"));
+        assert!(sub.cues[0].text.contains("<i>"));
+
+        assert_eq!(repair_all_broken_tags(&mut sub), 1);
+        assert_eq!(sub.cues[2].text, "<i>-تمام شب زندونیش کردن...</i>");
+
+        // Export to ASS converts HTML to ASS overrides and keeps Persian Default style
+        let ass_doc = prepare_subtitle_for_export(&sub, "ass", false, "Vazirmatn");
+        assert!(ass_doc.cues[0].text.contains("\\c&H66E0FF&"));
+        assert!(ass_doc.cues[0].text.contains("\\an8"));
+
+        // Strip Styles export produces 100% clean plain text
+        let plain_doc = prepare_subtitle_for_export(&sub, "srt", true, "Vazirmatn");
+        assert_eq!(plain_doc.cues[0].text, "♪ در وجودم پیچیده‌ای ♪");
+        assert_eq!(plain_doc.cues[2].text, "-تمام شب زندونیش کردن...");
     }
 }

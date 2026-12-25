@@ -54,6 +54,7 @@ export component EditorScreen inherits Rectangle {
     in property <bool> active-is-multi-span: false;
     in property <bool> active-has-broken-tags: false;
     in property <bool> active-raw-mode: false;
+    in property <bool> auto-inherit-ref-style: true;
     // Decoupled rich multi-cue, multi-span live video overlay (9-grid \an1..9 + \pos + real colors)
     in property <[OverlayCueData]> overlay-top-cues;
     in property <[OverlayCueData]> overlay-mid-cues;
@@ -137,6 +138,8 @@ export component EditorScreen inherits Rectangle {
     callback toggle-raw-mode();
     callback fix-active-tags();
     callback clear-active-styles();
+    callback open-styles-sheet();
+    callback toggle-auto-inherit-ref-style();
     callback mark-spot-toggle();
     callback zoom-in();
     callback zoom-out();
@@ -618,6 +621,7 @@ export component EditorScreen inherits Rectangle {
                                             toggle-raw-mode => { root.toggle-raw-mode(); }
                                             fix-broken-tags => { root.fix-active-tags(); }
                                             clear-styles => { root.clear-active-styles(); }
+                                            open-styles-sheet => { root.open-styles-sheet(); }
                                         }
                                     }
                                 }
@@ -1465,13 +1469,34 @@ export component EditorScreen inherits Rectangle {
                             HorizontalLayout {
                                 spacing: 6px;
                                 Text {
-                                    text: root.is-persian ? "متن اصلی (انگلیسی / مرجع)" : "Original Reference (Source)";
+                                    text: root.is-persian ? "متن اصلی (مرجع)" : "Reference (Source)";
                                     font-family: root.ui-font-family;
                                     font-size: 10px;
                                     font-weight: 500;
                                     color: #93c5fd;
                                     horizontal-stretch: 1;
                                     vertical-alignment: center;
+                                }
+                                Rectangle {
+                                    height: 22px;
+                                    border-radius: 6px;
+                                    background: root.auto-inherit-ref-style ? #22352c : Tokens.bg-raised;
+                                    border-width: 1px;
+                                    border-color: root.auto-inherit-ref-style ? #34d39966 : Tokens.border-hairline;
+                                    HorizontalLayout {
+                                        padding-left: 7px; padding-right: 7px;
+                                        Text {
+                                            text: root.auto-inherit-ref-style
+                                                ? (root.is-persian ? "ارث‌بری استایل ✓" : "Inherit Style ✓")
+                                                : (root.is-persian ? "ارث‌بری: خاموش" : "Inherit: Off");
+                                            font-family: root.ui-font-family;
+                                            font-size: 9.5px;
+                                            font-weight: root.auto-inherit-ref-style ? 600 : 400;
+                                            color: root.auto-inherit-ref-style ? #6ee7b7 : Tokens.text-muted;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                    TouchArea { clicked => { root.toggle-auto-inherit-ref-style(); } }
                                 }
                                 Rectangle {
                                     height: 22px;
@@ -1617,6 +1642,7 @@ export component EditorScreen inherits Rectangle {
                                 toggle-raw-mode => { root.toggle-raw-mode(); }
                                 fix-broken-tags => { root.fix-active-tags(); }
                                 clear-styles => { root.clear-active-styles(); }
+                                open-styles-sheet => { root.open-styles-sheet(); }
                             }
 
                             // Framed TextInput (Visual Clean Mode by default, or </> Raw Markup Mode) + Vertical Stepper
@@ -2529,6 +2555,28 @@ export component EditorScreen inherits Rectangle {
                                 if root.is-persian: SearchIcon { width: 18px; height: 18px; y: (parent.height - self.height) / 2; icon-color: Tokens.text-secondary; }
                             }
                             d-srch := TouchArea { clicked => { root.drawer-open = false; root.open-search(); } }
+                        }
+
+                        // 6b. ASS Styles & Smart Bulk Styling
+                        Rectangle {
+                            height: 46px;
+                            border-radius: Tokens.radius-md;
+                            background: d-sty.pressed ? Tokens.bg-active : transparent;
+                            HorizontalLayout {
+                                padding-left: 10px; padding-right: 10px; spacing: 10px;
+                                if !root.is-persian: EditIcon { width: 18px; height: 18px; y: (parent.height - self.height) / 2; icon-color: #67e8f9; }
+                                Text {
+                                    text: root.is-persian ? "استایل‌های ASS و استایل‌دهی دسته‌ای" : "ASS Styles & Bulk Styling";
+                                    font-family: root.ui-font-family;
+                                    font-size: 13px;
+                                    color: Tokens.text-primary;
+                                    horizontal-stretch: 1;
+                                    vertical-alignment: center;
+                                    horizontal-alignment: root.is-persian ? right : left;
+                                }
+                                if root.is-persian: EditIcon { width: 18px; height: 18px; y: (parent.height - self.height) / 2; icon-color: #67e8f9; }
+                            }
+                            d-sty := TouchArea { clicked => { root.drawer-open = false; root.open-styles-sheet(); } }
                         }
 
                         // 7. Lock Timing Toggle Row

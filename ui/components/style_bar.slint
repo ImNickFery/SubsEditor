@@ -73,6 +73,7 @@ export component CueStyleBar inherits VerticalLayout {
     callback toggle-raw-mode();
     callback fix-broken-tags();
     callback clear-styles();
+    callback open-styles-sheet();
 
     private property <int> open-tray: 0; // 0=closed, 1=color palette, 2=3x3 alignment grid
     private property <string> custom-hex: "#FFE066";
@@ -135,6 +136,28 @@ export component CueStyleBar inherits VerticalLayout {
                 }
             }
             TouchArea { clicked => { root.open-tray = root.open-tray == 2 ? 0 : 2; } }
+        }
+
+        // 2b. Quick ASS Styles & Bulk Styling Studio trigger
+        Rectangle {
+            height: 28px;
+            border-radius: Tokens.radius-xs;
+            background: Tokens.bg-base;
+            border-width: 1px;
+            border-color: Tokens.border-hairline;
+            HorizontalLayout {
+                padding-left: 7px;
+                padding-right: 7px;
+                Text {
+                    text: root.is-persian ? "استایل‌ها" : "Styles";
+                    font-family: root.ui-font-family;
+                    font-size: 9.5px;
+                    font-weight: 500;
+                    color: Tokens.text-secondary;
+                    vertical-alignment: center;
+                }
+            }
+            TouchArea { clicked => { root.open-styles-sheet(); } }
         }
 
         // 3. Optional ASS Style Name badge

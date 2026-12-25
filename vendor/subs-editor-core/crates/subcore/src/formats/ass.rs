@@ -434,13 +434,15 @@ fn format_ass_ssa(sub: &Subtitle, is_ass: bool) -> Result<String> {
         let style = cue.style.as_deref().unwrap_or("Default");
         let actor = cue.actor.as_deref().unwrap_or("");
         let effect = cue.effect.as_deref().unwrap_or("");
-        // Only run HTML->ASS conversion when real HTML tags exist and no advanced ASS overrides would be stripped.
-        let body = if !cue.text.contains("{\\")
-            && (cue.text.contains("<i>")
-                || cue.text.contains("<b>")
-                || cue.text.contains("<u>")
-                || cue.text.contains("<s>")
-                || cue.text.contains("<font"))
+        // Convert HTML tags to ASS overrides (RichText now preserves \an, \pos, and advanced ASS FX tags).
+        let body = if cue.text.contains("<i>")
+            || cue.text.contains("<b>")
+            || cue.text.contains("<u>")
+            || cue.text.contains("<s>")
+            || cue.text.contains("<font")
+            || cue.text.contains("<FONT")
+            || cue.text.contains("<I>")
+            || cue.text.contains("<B>")
         {
             crate::richtext::srt_html_to_ass(&cue.text)
         } else {

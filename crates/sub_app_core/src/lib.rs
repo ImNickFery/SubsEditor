@@ -22,11 +22,15 @@ pub use settings::{
     detect_bidi_direction, wrap_bidi_text,
 };
 pub use styling::{
-    CueRowStyleSummary, CueStyleEnvelope, CueVisualStyle, RichOverlayCue, RichOverlayLine,
-    RichOverlaySpan, RichVideoOverlay, SUBTITLE_COLOR_SWATCHES, StyleFlag,
-    clear_cue_inline_styles, compute_rich_video_overlay_at, cue_prefers_ass,
-    detect_unbalanced_html_tags, readable_dark_ui_color, repair_cue_tags, resolve_base_style,
-    set_cue_alignment, set_cue_inline_color, summarize_cue_row_style, toggle_cue_style_flag,
+    BulkStylePattern, BulkStyleSpec, CueRowStyleSummary, CueStyleEnvelope, CueVisualStyle,
+    RichOverlayCue, RichOverlayLine, RichOverlaySpan, RichVideoOverlay, SUBTITLE_COLOR_SWATCHES,
+    StyleFlag, apply_bulk_style, clear_all_cue_styles, clear_cue_inline_styles,
+    compute_rich_video_overlay_at, count_broken_tag_cues, count_bulk_matches,
+    count_cues_using_style, cue_prefers_ass, delete_ass_style, detect_unbalanced_html_tags,
+    ensure_default_ass_style, extract_inheritable_ref_style, prepare_subtitle_for_export,
+    preset_ass_style, readable_dark_ui_color, repair_all_broken_tags, repair_cue_tags,
+    resolve_base_style, set_cue_alignment, set_cue_inline_color, summarize_cue_row_style,
+    sync_styles_from_reference, toggle_cue_style_flag, upsert_ass_style,
 };
 pub use sub_media;
 pub use subbitmap;

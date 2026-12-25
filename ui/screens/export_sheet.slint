@@ -9,6 +9,7 @@ export component ExportSheet inherits Rectangle {
     in property <int> format-idx: 0;   // 0=SRT, 1=ASS, 2=VTT
     in property <int> encoding-idx: 0; // 0=UTF-8, 1=UTF-8 BOM, 2=Windows-1256
     in property <int> rtl-mode-idx: 0; // 0=Clean, 1=RLM, 2=RLE+PDF
+    in property <bool> strip-styles: false;
     in-out property <string> export-file-name: "translated.fa.srt";
     in property <string> export-folder: "";
     in property <string> export-status: "";
@@ -18,6 +19,7 @@ export component ExportSheet inherits Rectangle {
     callback set-format(int);
     callback set-encoding(int);
     callback set-rtl-mode(int);
+    callback toggle-strip-styles();
     callback pick-folder();
     callback perform-export(string);
 
@@ -115,6 +117,54 @@ export component ExportSheet inherits Rectangle {
                             Text { text: lbl; font-size: 12px; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; }
                             TouchArea { clicked => { root.set-rtl-mode(i); } }
                         }
+                    }
+
+                    // Strip All Styles (Plain TV-Safe Export) Toggle
+                    Rectangle {
+                        height: 46px;
+                        border-radius: Tokens.radius-md;
+                        background: root.strip-styles ? #241f14 : Tokens.bg-base;
+                        border-width: 1px;
+                        border-color: root.strip-styles ? Tokens.qc-warn : Tokens.border-hairline;
+                        HorizontalLayout {
+                            padding-left: 12px; padding-right: 12px; spacing: 8px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                spacing: 2px;
+                                Text {
+                                    text: root.is-persian ? "حذف تمام استایل‌ها و رنگ‌ها (خروجی ساده تلویزیون)" : "Strip all styles & colors (Plain TV-safe)";
+                                    font-family: root.ui-font-family;
+                                    font-size: 11.5px;
+                                    font-weight: 500;
+                                    color: root.strip-styles ? Tokens.qc-warn : Tokens.text-primary;
+                                    horizontal-alignment: root.is-persian ? right : left;
+                                }
+                                Text {
+                                    text: root.strip-styles
+                                        ? (root.is-persian ? "خروجی متن خالص بدون تگ HTML/ASS" : "Outputs clean plain text without HTML/ASS tags")
+                                        : (root.is-persian ? "حفظ و تبدیل هوشمند استایل‌ها بین SRT ↔ ASS" : "Preserves & converts styles cleanly across SRT ↔ ASS");
+                                    font-family: root.ui-font-family;
+                                    font-size: 9.5px;
+                                    color: Tokens.text-muted;
+                                    horizontal-alignment: root.is-persian ? right : left;
+                                }
+                            }
+                            Rectangle {
+                                width: 40px; height: 22px; y: 12px;
+                                border-radius: 11px;
+                                background: root.strip-styles ? Tokens.qc-warn : Tokens.bg-raised;
+                                Rectangle {
+                                    x: root.strip-styles ? 20px : 2px;
+                                    y: 2px;
+                                    width: 18px; height: 18px;
+                                    border-radius: 9px;
+                                    background: Tokens.text-primary;
+                                    animate x { duration: 120ms; easing: ease-out; }
+                                }
+                            }
+                        }
+                        TouchArea { clicked => { root.toggle-strip-styles(); } }
                     }
 
                     // Output Filename

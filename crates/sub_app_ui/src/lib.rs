@@ -26,12 +26,15 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use sub_app_core::{
-    AppController, AppSettings, CueStyleEnvelope, CueVisualStyle, LATIN_FONTS, MAX_RECENT_PROJECTS,
-    PERSIAN_FONTS, RecentProject, ReleaseInfo, SearchQuery, StyleFlag, TextDirection,
-    clear_cue_inline_styles, compute_cue_telemetry, compute_rich_video_overlay_at, cue_prefers_ass,
-    readable_dark_ui_color, repair_cue_tags, resolve_base_style, set_cue_alignment,
-    set_cue_inline_color, stable_autosave_filename, summarize_cue_row_style, toggle_cue_style_flag,
-    upsert_recent_project,
+    AppController, AppSettings, BulkStylePattern, BulkStyleSpec, CueStyleEnvelope, CueVisualStyle,
+    LATIN_FONTS, MAX_RECENT_PROJECTS, PERSIAN_FONTS, RecentProject, ReleaseInfo, SearchQuery,
+    StyleFlag, TextDirection, apply_bulk_style, clear_all_cue_styles, clear_cue_inline_styles,
+    compute_cue_telemetry, compute_rich_video_overlay_at, count_broken_tag_cues,
+    count_bulk_matches, count_cues_using_style, cue_prefers_ass, delete_ass_style,
+    ensure_default_ass_style, extract_inheritable_ref_style, preset_ass_style,
+    readable_dark_ui_color, repair_all_broken_tags, repair_cue_tags, resolve_base_style,
+    set_cue_alignment, set_cue_inline_color, stable_autosave_filename, summarize_cue_row_style,
+    sync_styles_from_reference, toggle_cue_style_flag, upsert_ass_style, upsert_recent_project,
 };
 use sub_media::{VadSegment, WaveformMipmap};
 use subcore::formats::{FormatRegistry, SaveOptions};
@@ -121,6 +124,7 @@ struct UiState {
     export_format_idx: i32,
     export_encoding_idx: i32,
     export_rtl_mode_idx: i32,
+    export_strip_styles: bool,
     shift_scope: i32,
     search_query: SearchQuery,
     selected_main_track: i32,
@@ -200,6 +204,7 @@ impl UiState {
             export_format_idx: 0,
             export_encoding_idx: 0,
             export_rtl_mode_idx: 0,
+            export_strip_styles: false,
             shift_scope: 0,
             search_query: SearchQuery::default(),
             selected_main_track: -1,
@@ -1053,15 +1058,101 @@ fn subcore_color_to_slint(c: subcore::model::Color) -> slint::Color {
     slint::Color::from_argb_u8(c.a, c.r, c.g, c.b)
 }
 
+fn find_aligned_ref_cue<'a>(
+    cue: &subcore::model::Cue,
+    ref_sub: &'a Subtitle,
+) -> Option<&'a subcore::model::Cue> {
+    let ts = cue.start.as_millis_rounded();
+    let te = cue.end.as_millis_rounded();
+    ref_sub
+        .cues
+        .iter()
+        .filter_map(|rc| {
+            let rs = rc.start.as_millis_rounded();
+            let re = rc.end.as_millis_rounded();
+            let ov = (te.min(re) - ts.max(rs)).max(0);
+            (ov > 0).then_some((ov, rc))
+        })
+        .max_by_key(|(ov, _)| *ov)
+        .map(|(_, rc)| rc)
+}
+
 fn resolve_active_envelope(state: &UiState, cue: &subcore::model::Cue) -> CueStyleEnvelope {
     let mut env = CueStyleEnvelope::extract(cue, &state.ctrl.subtitle);
-    if cue.text.trim().is_empty()
-        && let Some((pid, ref pst)) = state.pending_style
-        && pid == cue.id
-    {
-        env.style = pst.clone();
+    if cue.text.trim().is_empty() {
+        if let Some((pid, ref pst)) = state.pending_style
+            && pid == cue.id
+        {
+            env.style = pst.clone();
+        } else if state.settings.auto_inherit_ref_style
+            && let Some(ref ref_sub) = state.ref_sub
+            && let Some(rc) = find_aligned_ref_cue(cue, ref_sub)
+            && let Some(inherited) = extract_inheritable_ref_style(rc, ref_sub)
+        {
+            env.style = inherited;
+        }
     }
     env
+}
+
+fn sync_styles_sheet_data(ui: &AppWindow, state: &UiState) {
+    let sub = &state.ctrl.subtitle;
+    let active_style_name = sub
+        .cues
+        .iter()
+        .find(|c| c.id == state.active_cue_id)
+        .and_then(|c| c.style.as_deref())
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("Default");
+
+    let mut default_fallback = subcore::model::StyleDef {
+        name: "Default".to_string(),
+        font_name: if state.settings.sub_font_fa.trim().is_empty() {
+            "Vazirmatn".to_string()
+        } else {
+            state.settings.sub_font_fa.clone()
+        },
+        encoding: 178,
+        ..subcore::model::StyleDef::default()
+    };
+    default_fallback.outline_x10 = 22;
+    let styles_slice: &[subcore::model::StyleDef] = if sub.styles.is_empty() {
+        std::slice::from_ref(&default_fallback)
+    } else {
+        &sub.styles
+    };
+
+    let items: Vec<AssStyleItemData> = styles_slice
+        .iter()
+        .map(|st| AssStyleItemData {
+            name: SharedString::from(st.name.as_str()),
+            font_name: SharedString::from(st.font_name.as_str()),
+            font_size: st.font_size,
+            primary_color: subcore_color_to_slint(readable_dark_ui_color(st.primary_color)),
+            primary_hex: SharedString::from(st.primary_color.to_hex_rgb()),
+            outline_color: subcore_color_to_slint(st.outline_color),
+            outline_hex: SharedString::from(st.outline_color.to_hex_rgb()),
+            bold: st.bold,
+            italic: st.italic,
+            underline: st.underline,
+            opaque_box: st.border_style == 3,
+            alignment: st.alignment as i32,
+            align_label: SharedString::from(CueStyleEnvelope::format_align_label(st.alignment)),
+            outline_px: (st.outline_x10 / 10).max(0),
+            shadow_px: (st.shadow_x10 / 10).max(0),
+            usage_count: count_cues_using_style(sub, &st.name) as i32,
+            is_active: st.name.eq_ignore_ascii_case(active_style_name),
+            is_default: st.name.eq_ignore_ascii_case("default"),
+        })
+        .collect();
+
+    ui.set_ass_styles(ModelRc::new(VecModel::from(items)));
+    ui.set_bulk_lyrics_count(count_bulk_matches(sub, BulkStylePattern::Lyrics) as i32);
+    ui.set_bulk_signs_count(count_bulk_matches(sub, BulkStylePattern::Signs) as i32);
+    ui.set_bulk_notes_count(count_bulk_matches(sub, BulkStylePattern::Parentheticals) as i32);
+    ui.set_bulk_italic_count(count_bulk_matches(sub, BulkStylePattern::ItalicCues) as i32);
+    ui.set_bulk_broken_tags_count(count_broken_tag_cues(sub) as i32);
+    ui.set_has_ref_sub(state.ref_sub.is_some());
 }
 
 fn sync_active_style_props(
@@ -1586,6 +1677,11 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
     ui.set_export_format_idx(state.export_format_idx);
     ui.set_export_encoding_idx(state.export_encoding_idx);
     ui.set_export_rtl_mode_idx(state.export_rtl_mode_idx);
+    ui.set_export_strip_styles(state.export_strip_styles);
+    ui.set_auto_inherit_ref_style(state.settings.auto_inherit_ref_style);
+    if ui.get_styles_open() {
+        sync_styles_sheet_data(ui, state);
+    }
     ui.set_export_folder(SharedString::from(state.export_folder.to_string_lossy().as_ref()));
     ui.set_video_path(SharedString::from(
         state
@@ -3950,6 +4046,9 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
     wire!(on_export_set_rtl_mode, |s: &mut UiState, idx: i32| {
         s.export_rtl_mode_idx = idx;
     });
+    wire0!(on_export_toggle_strip_styles, |s: &mut UiState| {
+        s.export_strip_styles = !s.export_strip_styles;
+    });
     {
         let st = Rc::clone(&state);
         let uw = ui_weak.clone();
@@ -3963,6 +4062,8 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 s.export_format_idx,
                 s.export_encoding_idx,
                 s.export_rtl_mode_idx,
+                s.export_strip_styles,
+                &s.settings.sub_font_fa,
             );
             match res {
                 Ok((dest, bytes)) => {
@@ -4206,10 +4307,15 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             };
             if s.ctrl.subtitle.cues[idx].text != new_raw {
                 s.ctrl.subtitle.cues[idx].text = new_raw;
-                if !next.trim().is_empty()
-                    && s.pending_style.as_ref().is_some_and(|(pid, _)| *pid == active_id)
-                {
-                    s.pending_style = None;
+                if !next.trim().is_empty() {
+                    if s.ctrl.subtitle.cues[idx].style.is_none()
+                        && let Some(ref sn) = env.style.ass_style_name
+                    {
+                        s.ctrl.subtitle.cues[idx].style = Some(sn.clone());
+                    }
+                    if s.pending_style.as_ref().is_some_and(|(pid, _)| *pid == active_id) {
+                        s.pending_style = None;
+                    }
                 }
                 s.mark_dirty();
                 if let Some(u) = uw.upgrade() {
@@ -4941,12 +5047,28 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 s.pending_style = None;
             }
             if let Some(idx) = s.ctrl.subtitle.cues.iter().position(|c| c.id == active_id) {
-                let plain = clear_cue_inline_styles(&s.ctrl.subtitle.cues[idx].text);
-                if plain != s.ctrl.subtitle.cues[idx].text {
-                    let ctrl = &mut s.ctrl;
-                    ctrl.history.checkpoint("Clear cue styles", &ctrl.subtitle);
-                    ctrl.subtitle.cues[idx].text = plain;
-                    s.mark_dirty();
+                let is_empty = s.ctrl.subtitle.cues[idx].text.trim().is_empty();
+                if is_empty {
+                    // Explicit plain override suppresses bilingual auto-inherit on this empty cue
+                    s.pending_style = Some((active_id, CueVisualStyle::default()));
+                } else {
+                    if s.pending_style.as_ref().is_some_and(|(pid, _)| *pid == active_id) {
+                        s.pending_style = None;
+                    }
+                    let plain = clear_cue_inline_styles(&s.ctrl.subtitle.cues[idx].text);
+                    let had_style = s.ctrl.subtitle.cues[idx]
+                        .style
+                        .as_deref()
+                        .is_some_and(|n| !n.is_empty() && !n.eq_ignore_ascii_case("default"));
+                    if plain != s.ctrl.subtitle.cues[idx].text || had_style {
+                        let ctrl = &mut s.ctrl;
+                        ctrl.history.checkpoint("Clear cue styles", &ctrl.subtitle);
+                        ctrl.subtitle.cues[idx].text = plain;
+                        if had_style {
+                            ctrl.subtitle.cues[idx].style = Some("Default".to_string());
+                        }
+                        s.mark_dirty();
+                    }
                 }
             }
             if let Some(u) = uw.upgrade() {
@@ -4955,6 +5077,329 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                     &u,
                     if is_fa { "استایل‌های خط پاک شدند" } else { "Line styles cleared" },
                     TOAST_INFO,
+                );
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_toggle_auto_inherit_ref_style(move || {
+            let mut s = st.borrow_mut();
+            s.settings.auto_inherit_ref_style = !s.settings.auto_inherit_ref_style;
+            let on = s.settings.auto_inherit_ref_style;
+            let is_fa = s.settings.ui_persian;
+            let _ = save_settings(&s.settings);
+            if let Some(u) = uw.upgrade() {
+                sync_to_window(&u, &s);
+                show_toast(
+                    &u,
+                    if on {
+                        if is_fa { "ارث‌بری خودکار استایل خط مرجع روشن شد ✓" } else { "Auto-inherit reference style ON ✓" }
+                    } else if is_fa {
+                        "ارث‌بری خودکار استایل خاموش شد"
+                    } else {
+                        "Auto-inherit reference style OFF"
+                    },
+                    TOAST_INFO,
+                );
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_open_styles_sheet(move || {
+            let s = st.borrow();
+            if let Some(u) = uw.upgrade() {
+                sync_styles_sheet_data(&u, &s);
+                u.set_styles_open(true);
+            }
+        });
+    }
+    {
+        let uw = ui_weak.clone();
+        ui.on_close_styles_sheet(move || {
+            if let Some(u) = uw.upgrade() {
+                u.set_styles_open(false);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_styles_create_preset(move |kind| {
+            let mut s = st.borrow_mut();
+            let is_fa = s.settings.ui_persian;
+            let def_font = s.settings.sub_font_fa.clone();
+            let preset = preset_ass_style(kind.as_str(), &def_font);
+            let pname = preset.name.clone();
+            {
+                let ctrl = &mut s.ctrl;
+                ctrl.history.checkpoint("Add ASS preset style", &ctrl.subtitle);
+                upsert_ass_style(&mut ctrl.subtitle, preset, &def_font);
+            }
+            s.mark_dirty();
+            if let Some(u) = uw.upgrade() {
+                sync_to_window(&u, &s);
+                show_toast(
+                    &u,
+                    if is_fa {
+                        format!("استایل ASS «{pname}» اضافه شد ✓")
+                    } else {
+                        format!("Added ASS style \"{pname}\" ✓")
+                    },
+                    TOAST_OK,
+                );
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_styles_save_ass(move |name, font, size, phex, ohex, bold, italic, underline, opaque_box, align| {
+            let mut s = st.borrow_mut();
+            let is_fa = s.settings.ui_persian;
+            let clean_name = name.trim();
+            if clean_name.is_empty() {
+                return;
+            }
+            let def_font = s.settings.sub_font_fa.clone();
+            let primary = subcore::model::Color::parse(phex.as_str()).unwrap_or(subcore::model::Color::WHITE);
+            let outline = subcore::model::Color::parse(ohex.as_str()).unwrap_or(subcore::model::Color::BLACK);
+            let style = subcore::model::StyleDef {
+                name: clean_name.to_string(),
+                font_name: if font.trim().is_empty() { def_font.clone() } else { font.trim().to_string() },
+                font_size: size.clamp(16, 120),
+                primary_color: primary,
+                outline_color: outline,
+                bold,
+                italic,
+                underline,
+                border_style: if opaque_box { 3 } else { 1 },
+                alignment: align.clamp(1, 9) as u8,
+                encoding: 178,
+                ..subcore::model::StyleDef::default()
+            };
+            {
+                let ctrl = &mut s.ctrl;
+                ctrl.history.checkpoint("Save ASS style", &ctrl.subtitle);
+                upsert_ass_style(&mut ctrl.subtitle, style, &def_font);
+            }
+            s.mark_dirty();
+            if let Some(u) = uw.upgrade() {
+                sync_to_window(&u, &s);
+                show_toast(
+                    &u,
+                    if is_fa {
+                        format!("استایل «{clean_name}» ذخیره شد ✓")
+                    } else {
+                        format!("Saved ASS style \"{clean_name}\" ✓")
+                    },
+                    TOAST_OK,
+                );
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_styles_apply_active(move |style_name| {
+            let mut s = st.borrow_mut();
+            let is_fa = s.settings.ui_persian;
+            let active_id = s.active_cue_id;
+            let def_font = s.settings.sub_font_fa.clone();
+            let Some(idx) = s.ctrl.subtitle.cues.iter().position(|c| c.id == active_id) else {
+                return;
+            };
+            {
+                let ctrl = &mut s.ctrl;
+                ctrl.history.checkpoint("Assign ASS style", &ctrl.subtitle);
+                ensure_default_ass_style(&mut ctrl.subtitle, &def_font);
+                ctrl.subtitle.cues[idx].style = Some(style_name.to_string());
+            }
+            s.mark_dirty();
+            if let Some(u) = uw.upgrade() {
+                sync_to_window(&u, &s);
+                show_toast(
+                    &u,
+                    if is_fa {
+                        format!("استایل «{style_name}» به خط فعلی اعمال شد ✓")
+                    } else {
+                        format!("Applied style \"{style_name}\" to active cue ✓")
+                    },
+                    TOAST_OK,
+                );
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_styles_delete_ass(move |style_name| {
+            let mut s = st.borrow_mut();
+            let is_fa = s.settings.ui_persian;
+            let deleted = {
+                let ctrl = &mut s.ctrl;
+                ctrl.history.checkpoint("Delete ASS style", &ctrl.subtitle);
+                delete_ass_style(&mut ctrl.subtitle, style_name.as_str())
+            };
+            if deleted {
+                s.mark_dirty();
+                if let Some(u) = uw.upgrade() {
+                    sync_to_window(&u, &s);
+                    show_toast(
+                        &u,
+                        if is_fa {
+                            format!("استایل «{style_name}» حذف شد")
+                        } else {
+                            format!("Deleted style \"{style_name}\"")
+                        },
+                        TOAST_INFO,
+                    );
+                }
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_styles_run_recipe(move |recipe| {
+            let mut s = st.borrow_mut();
+            let is_fa = s.settings.ui_persian;
+            let (changed, msg_fa, msg_en) = match recipe.as_str() {
+                "lyrics_yellow" => {
+                    let spec = BulkStyleSpec {
+                        color: Some(Some(subcore::model::Color::rgb(0xFF, 0xE0, 0x66))),
+                        alignment: Some(8),
+                        italic: Some(true),
+                        ..BulkStyleSpec::default()
+                    };
+                    let mut next_doc = s.ctrl.subtitle.clone();
+                    let n = apply_bulk_style(&mut next_doc, BulkStylePattern::Lyrics, &spec);
+                    if n > 0 {
+                        let ctrl = &mut s.ctrl;
+                        ctrl.history.checkpoint("Bulk style lyrics", &ctrl.subtitle);
+                        ctrl.subtitle = next_doc;
+                    }
+                    (n, format!("{n} خط شعر استایل‌دهی شد ✓"), format!("Styled {n} lyric cues ✓"))
+                }
+                "signs_cyan" => {
+                    let spec = BulkStyleSpec {
+                        color: Some(Some(subcore::model::Color::rgb(0x67, 0xE8, 0xF9))),
+                        alignment: Some(8),
+                        ..BulkStyleSpec::default()
+                    };
+                    let mut next_doc = s.ctrl.subtitle.clone();
+                    let n = apply_bulk_style(&mut next_doc, BulkStylePattern::Signs, &spec);
+                    if n > 0 {
+                        let ctrl = &mut s.ctrl;
+                        ctrl.history.checkpoint("Bulk style signs", &ctrl.subtitle);
+                        ctrl.subtitle = next_doc;
+                    }
+                    (n, format!("{n} تابلو استایل‌دهی شد ✓"), format!("Styled {n} sign cues ✓"))
+                }
+                "repair_tags" => {
+                    let mut next_doc = s.ctrl.subtitle.clone();
+                    let n = repair_all_broken_tags(&mut next_doc);
+                    if n > 0 {
+                        let ctrl = &mut s.ctrl;
+                        ctrl.history.checkpoint("Repair all broken tags", &ctrl.subtitle);
+                        ctrl.subtitle = next_doc;
+                    }
+                    (n, format!("{n} خط دارای تگ شکسته تعمیر شد ✓"), format!("Repaired {n} cues with broken tags ✓"))
+                }
+                "sync_ref" => {
+                    let n = if let Some(ref ref_sub) = s.ref_sub {
+                        let mut next_doc = s.ctrl.subtitle.clone();
+                        let cnt = sync_styles_from_reference(&mut next_doc, ref_sub);
+                        if cnt > 0 {
+                            let ctrl = &mut s.ctrl;
+                            ctrl.history.checkpoint("Sync styles from reference", &ctrl.subtitle);
+                            ctrl.subtitle = next_doc;
+                        }
+                        cnt
+                    } else {
+                        0
+                    };
+                    (n, format!("استایل {n} خط از مرجع منتقل شد ✓"), format!("Synced styles onto {n} cues from reference ✓"))
+                }
+                "clear_all" => {
+                    let mut next_doc = s.ctrl.subtitle.clone();
+                    let n = clear_all_cue_styles(&mut next_doc);
+                    if n > 0 {
+                        let ctrl = &mut s.ctrl;
+                        ctrl.history.checkpoint("Strip all styles", &ctrl.subtitle);
+                        ctrl.subtitle = next_doc;
+                    }
+                    (n, format!("استایل {n} خط پاک‌سازی شد"), format!("Cleared styles from {n} cues"))
+                }
+                _ => (0, String::new(), String::new()),
+            };
+            if changed > 0 {
+                s.mark_dirty();
+            }
+            if let Some(u) = uw.upgrade() {
+                sync_to_window(&u, &s);
+                let txt = if changed > 0 {
+                    if is_fa { msg_fa } else { msg_en }
+                } else if is_fa {
+                    "خط منطبق جدیدی برای تغییر وجود نداشت".to_string()
+                } else {
+                    "No matching cues needed changes".to_string()
+                };
+                show_toast(&u, txt, if changed > 0 { TOAST_OK } else { TOAST_INFO });
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_styles_run_custom_bulk(move |pat_idx, color_cmd, align_val, italic_mode, bold_mode| {
+            let mut s = st.borrow_mut();
+            let is_fa = s.settings.ui_persian;
+            let pattern = BulkStylePattern::from_idx(pat_idx);
+            let color = match color_cmd.trim() {
+                "keep" => None,
+                "reset" => Some(None),
+                hex => subcore::model::Color::parse(hex).map(Some),
+            };
+            let spec = BulkStyleSpec {
+                color,
+                alignment: if (1..=9).contains(&align_val) { Some(align_val as u8) } else { None },
+                italic: match italic_mode {
+                    1 => Some(true),
+                    0 => Some(false),
+                    _ => None,
+                },
+                bold: match bold_mode {
+                    1 => Some(true),
+                    0 => Some(false),
+                    _ => None,
+                },
+                underline: None,
+                ass_style_name: None,
+            };
+            let mut next_doc = s.ctrl.subtitle.clone();
+            let n = apply_bulk_style(&mut next_doc, pattern, &spec);
+            if n > 0 {
+                let ctrl = &mut s.ctrl;
+                ctrl.history.checkpoint("Custom bulk style", &ctrl.subtitle);
+                ctrl.subtitle = next_doc;
+                s.mark_dirty();
+            }
+            if let Some(u) = uw.upgrade() {
+                sync_to_window(&u, &s);
+                show_toast(
+                    &u,
+                    if n > 0 {
+                        if is_fa { format!("استایل روی {n} خط اعمال شد ✓") } else { format!("Applied style to {n} cues ✓") }
+                    } else if is_fa {
+                        "تغییری اعمال نشد".to_string()
+                    } else {
+                        "No cues changed".to_string()
+                    },
+                    if n > 0 { TOAST_OK } else { TOAST_INFO },
                 );
             }
         });
