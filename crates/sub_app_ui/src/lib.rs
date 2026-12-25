@@ -5097,7 +5097,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             s.settings.auto_inherit_ref_style = !s.settings.auto_inherit_ref_style;
             let on = s.settings.auto_inherit_ref_style;
             let is_fa = s.settings.ui_persian;
-            let _ = save_settings(&s.settings);
+            save_settings(&s.settings);
             if let Some(u) = uw.upgrade() {
                 sync_to_window(&u, &s);
                 show_toast(
