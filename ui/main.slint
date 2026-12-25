@@ -57,7 +57,7 @@ export component AppWindow inherits Window {
     in property <int> sub-font-en-idx: 0;
 
     // Auto-update state
-    in property <string> current-version: "0.2.4";
+    in property <string> current-version: "0.2.5";
     in property <bool> auto-check-updates: true;
     in property <bool> update-available: false;
     in property <string> update-tag: "";
@@ -185,7 +185,15 @@ export component AppWindow inherits Window {
     in property <bool> snap-cut: true;
     in property <bool> snap-vad: true;
 
+    // Non-blocking floating Toast feedback
+    in property <bool> toast-visible: false;
+    in property <string> toast-text: "";
+    in property <int> toast-kind: 0; // 0=info, 1=success, 2=warn, 3=error
+
+    callback dismiss-toast();
     callback open-editor();
+    callback open-recent-project(int);
+    callback remove-recent-project(int);
     callback create-new-project();
     callback open-import();
     callback open-video-tools();
@@ -326,6 +334,8 @@ export component AppWindow inherits Window {
                 update-downloading: root.update-downloading;
                 update-progress: root.update-progress;
                 open-editor => { root.open-editor(); }
+                open-recent-project(i) => { root.open-recent-project(i); }
+                remove-recent-project(i) => { root.remove-recent-project(i); }
                 create-new-project => { root.create-new-project(); }
                 open-import => { root.open-import(); }
                 open-video-tools => { root.open-video-tools(); }
@@ -614,6 +624,65 @@ export component AppWindow inherits Window {
                 check-updates-now => { root.check-updates-now(); }
                 download-install-update => { root.download-install-update(); }
                 save-update-config(u, t) => { root.save-update-config(u, t); }
+            }
+
+            // Global Floating Toast Pill (non-blocking, auto-dismissed via Rust Timer)
+            Rectangle {
+                x: Math.max(16px, (parent.width - self.width) / 2);
+                y: parent.height - (root.in-editor ? 56px : 72px) - self.height + (root.toast-visible ? 0px : 8px);
+                width: Math.min(parent.width - 32px, 340px);
+                height: 36px;
+                border-radius: 18px;
+                background: #1b1e26f2;
+                border-width: 1px;
+                border-color: root.toast-kind == 1 ? #4cc38a99 :
+                              root.toast-kind == 2 ? #d9a44199 :
+                              root.toast-kind == 3 ? #e5484d99 : Tokens.border-strong;
+                opacity: root.toast-visible ? 1.0 : 0.0;
+                animate opacity, y { duration: 180ms; easing: ease-out; }
+                clip: true;
+
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    spacing: 8px;
+
+                    if !root.is-persian: Rectangle {
+                        width: 7px;
+                        height: 7px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: 4px;
+                        background: root.toast-kind == 1 ? Tokens.qc-ok :
+                                    root.toast-kind == 2 ? Tokens.qc-warn :
+                                    root.toast-kind == 3 ? Tokens.qc-err : Tokens.text-secondary;
+                    }
+
+                    Text {
+                        text: root.toast-text;
+                        font-family: root.ui-font-family;
+                        font-size: 11px;
+                        font-weight: 500;
+                        color: Tokens.text-primary;
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                        horizontal-alignment: root.is-persian ? right : left;
+                        overflow: elide;
+                    }
+
+                    if root.is-persian: Rectangle {
+                        width: 7px;
+                        height: 7px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: 4px;
+                        background: root.toast-kind == 1 ? Tokens.qc-ok :
+                                    root.toast-kind == 2 ? Tokens.qc-warn :
+                                    root.toast-kind == 3 ? Tokens.qc-err : Tokens.text-secondary;
+                    }
+                }
+
+                if root.toast-visible: TouchArea {
+                    clicked => { root.dismiss-toast(); }
+                }
             }
         }
     }

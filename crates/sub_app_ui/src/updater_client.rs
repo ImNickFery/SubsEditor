@@ -5,8 +5,11 @@ use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::sync::OnceLock;
-use std::time::Duration;
-use sub_app_core::{AppSettings, ReleaseInfo, is_newer_version, parse_release_json};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use sub_app_core::{
+    AppSettings, RecentProject, ReleaseInfo, decode_recent_projects, encode_recent_projects,
+    is_newer_version, parse_release_json,
+};
 
 /// Build-time application version injected by CI from the release tag (fallback: `Cargo.toml`).
 pub fn current_version() -> &'static str {
@@ -110,6 +113,45 @@ pub fn app_temp_dir() -> PathBuf {
     let dir = data_dir().join("tmp");
     let _ = fs::create_dir_all(&dir);
     dir
+}
+
+/// Returns the writable autosave directory for persistent recent-project recovery snapshots.
+pub fn autosave_dir() -> PathBuf {
+    let dir = data_dir().join("autosave");
+    let _ = fs::create_dir_all(&dir);
+    dir
+}
+
+/// Current Unix timestamp in seconds.
+pub fn now_epoch_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// Loads persisted recent projects from device storage.
+pub fn load_recent_projects() -> Vec<RecentProject> {
+    let path = data_dir().join("recent_projects.tsv");
+    match fs::read_to_string(path) {
+        Ok(raw) => decode_recent_projects(&raw),
+        Err(_) => Vec::new(),
+    }
+}
+
+/// Persists recent projects list atomically to device storage.
+pub fn save_recent_projects(list: &[RecentProject]) {
+    let path = data_dir().join("recent_projects.tsv");
+    let tmp = data_dir().join("recent_projects.tsv.tmp");
+    let encoded = encode_recent_projects(list);
+    if fs::write(&tmp, &encoded).is_ok() {
+        if fs::rename(&tmp, &path).is_err() {
+            let _ = fs::write(&path, &encoded);
+            let _ = fs::remove_file(&tmp);
+        }
+    } else {
+        let _ = fs::write(&path, &encoded);
+    }
 }
 
 /// Loads persisted user settings (fonts, BiDi mode, updater preferences).

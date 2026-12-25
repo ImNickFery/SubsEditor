@@ -6,10 +6,15 @@
 //! for layout classes, Priority Shedding Ladder, asymmetric overlapping timeline lanes,
 //! live QC/CPS telemetry, glossary consistency, snapshots, and TalkBack semantics.
 
+pub mod recent;
 pub mod search_engine;
 pub mod settings;
 pub mod updater;
 
+pub use recent::{
+    MAX_RECENT_PROJECTS, RecentProject, decode_recent_projects, encode_recent_projects,
+    stable_autosave_filename, upsert_recent_project,
+};
 pub use search_engine::{SearchHit, SearchQuery, SearchReport, execute_replace_all, preview_search};
 pub use settings::{
     AppSettings, FontChoice, LATIN_FONTS, PERSIAN_FONTS, TextDirection, contains_rtl_script,

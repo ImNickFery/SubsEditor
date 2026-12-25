@@ -23,21 +23,23 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use sub_app_core::{
-    AppController, AppSettings, LATIN_FONTS, PERSIAN_FONTS, ReleaseInfo, SearchQuery,
-    TextDirection, compute_asymmetric_lanes, compute_cue_telemetry,
+    AppController, AppSettings, LATIN_FONTS, MAX_RECENT_PROJECTS, PERSIAN_FONTS, RecentProject,
+    ReleaseInfo, SearchQuery, TextDirection, compute_asymmetric_lanes, compute_cue_telemetry,
+    stable_autosave_filename, upsert_recent_project,
 };
 use sub_media::{VadSegment, WaveformMipmap};
+use subcore::formats::{FormatRegistry, SaveOptions};
 use subcore::model::Subtitle;
 use subcore::qc::{QcProfile, QcSeverity};
 use subcore::time::{FrameRate, Timestamp};
 use updater_client::{
-    UpdateCheckOutcome, app_temp_dir, check_for_update_blocking, current_version,
+    UpdateCheckOutcome, app_temp_dir, autosave_dir, check_for_update_blocking, current_version,
     download_asset_blocking, ensure_android_storage_access, install_downloaded_package,
-    load_settings, save_settings,
+    load_recent_projects, load_settings, now_epoch_secs, save_recent_projects, save_settings,
 };
 use video_tools::{
     OutputContainer, SoftsubSource, SoftsubTrackSpec, VideoJobCancelHandle, VideoJobOutcome,
@@ -93,6 +95,11 @@ struct UiState {
     shot_changes_ms: Vec<i64>,
     file_name: String,
     file_meta: String,
+    active_project_id: String,
+    project_format: String,
+    project_dirty: bool,
+    autosave_pending: bool,
+    autosave_ticks: u8,
     // Media & Import/Export state
     video_path: Option<PathBuf>,
     video_w: u32,
@@ -103,6 +110,8 @@ struct UiState {
     ref_sub: Option<Subtitle>,
     ref_sub_path: String,
     trans_sub_path: String,
+    disk_sub_path: Option<PathBuf>,
+    disk_ref_path: Option<PathBuf>,
     browse_purpose: BrowsePurpose,
     browser_dir: PathBuf,
     export_folder: PathBuf,
@@ -114,7 +123,7 @@ struct UiState {
     selected_main_track: i32,
     selected_ref_track: i32,
     embedded_track_labels: Vec<String>,
-    recent_projects: Vec<ProjectItemData>,
+    recent_projects: Vec<RecentProject>,
     // Continuous playback state
     is_playing: bool,
     play_origin_ms: i64,
@@ -161,6 +170,11 @@ impl UiState {
             shot_changes_ms: Vec::new(),
             file_name: String::new(),
             file_meta: String::new(),
+            active_project_id: String::new(),
+            project_format: "SRT".to_string(),
+            project_dirty: false,
+            autosave_pending: false,
+            autosave_ticks: 0,
             video_path: None,
             video_w: 1280,
             video_h: 720,
@@ -170,6 +184,8 @@ impl UiState {
             ref_sub: None,
             ref_sub_path: String::new(),
             trans_sub_path: String::new(),
+            disk_sub_path: None,
+            disk_ref_path: None,
             browse_purpose: BrowsePurpose::Video,
             browser_dir: start_dir.clone(),
             export_folder: start_dir.clone(),
@@ -181,7 +197,7 @@ impl UiState {
             selected_main_track: -1,
             selected_ref_track: -1,
             embedded_track_labels: Vec::new(),
-            recent_projects: Vec::new(),
+            recent_projects: load_recent_projects(),
             is_playing: false,
             play_origin_ms: 0,
             play_started_at: None,
@@ -369,37 +385,142 @@ impl UiState {
         }
     }
 
-    fn record_recent_project(&mut self, name: &str, format: &str, cue_count: usize) {
-        let video_name = self
-            .video_path
-            .as_ref()
-            .and_then(|p| p.file_name())
-            .and_then(|f| f.to_str())
-            .unwrap_or("")
-            .to_string();
-        let non_empty = self
+    fn mark_dirty(&mut self) {
+        self.project_dirty = true;
+        self.autosave_pending = true;
+    }
+
+    fn compute_project_key(&self) -> String {
+        if let Some(ref p) = self.disk_sub_path {
+            return format!("sub:{}", p.to_string_lossy());
+        }
+        if let Some(ref vp) = self.video_path {
+            return format!(
+                "vid:{}#m:{}#r:{}",
+                vp.to_string_lossy(),
+                self.selected_main_track,
+                self.selected_ref_track
+            );
+        }
+        if let Some(ref rp) = self.disk_ref_path {
+            return format!("ref:{}", rp.to_string_lossy());
+        }
+        format!("new:{}:{}", self.file_name, now_epoch_secs())
+    }
+
+    fn save_active_project_snapshot(&mut self, write_autosave_file: bool) {
+        if self.file_name.is_empty() || self.ctrl.subtitle.cues.is_empty() {
+            return;
+        }
+        if self.active_project_id.is_empty() {
+            self.active_project_id = self.compute_project_key();
+        }
+        let autosave_file = stable_autosave_filename(&self.active_project_id);
+        if write_autosave_file {
+            let reg = FormatRegistry::default_registry();
+            if let Ok(bytes) = reg.save("srt", &self.ctrl.subtitle, &SaveOptions::default()) {
+                let dest = autosave_dir().join(&autosave_file);
+                let tmp = autosave_dir().join(format!("{autosave_file}.tmp"));
+                if std::fs::write(&tmp, &bytes).is_ok() {
+                    if std::fs::rename(&tmp, &dest).is_err() {
+                        let _ = std::fs::write(&dest, &bytes);
+                        let _ = std::fs::remove_file(&tmp);
+                    }
+                } else {
+                    let _ = std::fs::write(&dest, &bytes);
+                }
+            }
+        }
+        let cue_count = self.ctrl.subtitle.cues.len();
+        let translated_count = self
             .ctrl
             .subtitle
             .cues
             .iter()
             .filter(|c| !c.text.trim().is_empty())
             .count();
-        let progress = (non_empty * 100).checked_div(cue_count).unwrap_or(0) as i32;
-        self.recent_projects.retain(|p| p.name.as_str() != name);
-        self.recent_projects.insert(
-            0,
-            ProjectItemData {
-                name: name.into(),
-                video_name: video_name.into(),
-                format: format.to_ascii_uppercase().into(),
-                cue_count: cue_count as i32,
-                progress,
-                dirty: false,
-                updated: "Just now".into(),
-            },
-        );
-        self.recent_projects.truncate(8);
+        let last_cue_index = self
+            .ctrl
+            .subtitle
+            .cues
+            .iter()
+            .position(|c| c.id == self.active_cue_id)
+            .unwrap_or(0);
+        let rec = RecentProject {
+            id: self.active_project_id.clone(),
+            name: self.file_name.clone(),
+            format: self.project_format.to_ascii_uppercase(),
+            sub_path: self
+                .disk_sub_path
+                .as_ref()
+                .map(|p| p.to_string_lossy().to_string())
+                .unwrap_or_default(),
+            ref_path: self
+                .disk_ref_path
+                .as_ref()
+                .map(|p| p.to_string_lossy().to_string())
+                .unwrap_or_default(),
+            video_path: self
+                .video_path
+                .as_ref()
+                .map(|p| p.to_string_lossy().to_string())
+                .unwrap_or_default(),
+            autosave_file,
+            embedded_main_track: self.selected_main_track,
+            embedded_ref_track: self.selected_ref_track,
+            cue_count,
+            translated_count,
+            last_cue_index,
+            dirty: self.project_dirty,
+            updated_epoch_secs: now_epoch_secs(),
+        };
+        upsert_recent_project(&mut self.recent_projects, rec, MAX_RECENT_PROJECTS);
+        save_recent_projects(&self.recent_projects);
+        self.autosave_pending = false;
     }
+
+    fn record_recent_project(&mut self, name: &str, format: &str, _cue_count: usize) {
+        self.file_name = name.to_string();
+        self.project_format = format.to_ascii_uppercase();
+        self.active_project_id = self.compute_project_key();
+        self.project_dirty = false;
+        self.save_active_project_snapshot(true);
+    }
+}
+
+const TOAST_INFO: i32 = 0;
+const TOAST_OK: i32 = 1;
+const TOAST_WARN: i32 = 2;
+const TOAST_ERR: i32 = 3;
+
+static TOAST_SEQ: AtomicU64 = AtomicU64::new(0);
+
+fn show_toast(ui: &AppWindow, text: impl AsRef<str>, kind: i32) {
+    let seq = TOAST_SEQ.fetch_add(1, Ordering::SeqCst) + 1;
+    ui.set_toast_text(SharedString::from(text.as_ref()));
+    ui.set_toast_kind(kind);
+    ui.set_toast_visible(true);
+    let uw = ui.as_weak();
+    let ms = if kind == TOAST_ERR { 2800 } else { 1900 };
+    slint::Timer::single_shot(std::time::Duration::from_millis(ms), move || {
+        if TOAST_SEQ.load(Ordering::SeqCst) == seq
+            && let Some(u) = uw.upgrade()
+        {
+            u.set_toast_visible(false);
+        }
+    });
+}
+
+fn show_locked_toast(ui: &AppWindow, is_persian: bool) {
+    show_toast(
+        ui,
+        if is_persian {
+            "زمان‌بندی قفل است — ابتدا از منو باز کنید"
+        } else {
+            "Timing is locked — unlock from drawer first"
+        },
+        TOAST_WARN,
+    );
 }
 
 fn severity_to_int(s: QcSeverity) -> i32 {
@@ -932,7 +1053,21 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
     let untranslated = total_cues.saturating_sub(non_empty);
     let pct = (non_empty * 100).checked_div(total_cues).unwrap_or(0) as i32;
     ui.set_active_project_progress(pct);
-    ui.set_projects(ModelRc::new(VecModel::from(state.recent_projects.clone())));
+    let now_ts = now_epoch_secs();
+    let recent_rows: Vec<ProjectItemData> = state
+        .recent_projects
+        .iter()
+        .map(|p| ProjectItemData {
+            name: SharedString::from(p.name.as_str()),
+            video_name: SharedString::from(p.video_display_name()),
+            format: SharedString::from(p.format.as_str()),
+            cue_count: p.cue_count as i32,
+            progress: p.progress_percent(),
+            dirty: p.dirty,
+            updated: SharedString::from(p.relative_updated_label(now_ts, state.settings.ui_persian)),
+        })
+        .collect();
+    ui.set_projects(ModelRc::new(VecModel::from(recent_rows)));
     ui.set_selected_main_track(state.selected_main_track);
     ui.set_selected_ref_track(state.selected_ref_track);
     ui.set_shift_scope(state.shift_scope);
@@ -1267,7 +1402,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
     ui.set_update_token(SharedString::from(state.borrow().settings.update_token.as_str()));
     sync_to_window(&ui, &state.borrow());
 
-    // Pull completed real FFmpeg waveform back onto UI thread periodically when ready
+    // Pull completed real FFmpeg waveform back onto UI thread & flush periodic crash-safe autosave
     let wf_timer = slint::Timer::default();
     {
         let sw = Arc::clone(&shared_waveform);
@@ -1282,10 +1417,31 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                     let mut s = st.borrow_mut();
                     s.real_waveform = Some(wf);
                     s.real_vad = vad;
+                    let is_fa = s.settings.ui_persian;
                     if let Some(u) = uw.upgrade() {
                         u.set_import_status(SharedString::from("Audio waveform & VAD ready"));
                         sync_to_window(&u, &s);
+                        show_toast(
+                            &u,
+                            if is_fa {
+                                "موج صدا و VAD آماده شد"
+                            } else {
+                                "Audio waveform & VAD ready"
+                            },
+                            TOAST_OK,
+                        );
                     }
+                    return;
+                }
+                let mut s = st.borrow_mut();
+                if s.autosave_pending {
+                    s.autosave_ticks = s.autosave_ticks.saturating_add(1);
+                    if s.autosave_ticks >= 5 {
+                        s.autosave_ticks = 0;
+                        s.save_active_project_snapshot(true);
+                    }
+                } else {
+                    s.autosave_ticks = 0;
                 }
             },
         );
@@ -1396,6 +1552,15 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
 
     {
         let uw = ui_weak.clone();
+        ui.on_dismiss_toast(move || {
+            TOAST_SEQ.fetch_add(1, Ordering::SeqCst);
+            if let Some(u) = uw.upgrade() {
+                u.set_toast_visible(false);
+            }
+        });
+    }
+    {
+        let uw = ui_weak.clone();
         ui.on_open_editor(move || {
             if let Some(u) = uw.upgrade() {
                 u.set_in_editor(true);
@@ -1405,9 +1570,263 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
     {
         let st = Rc::clone(&state);
         let pb = Rc::clone(&playback);
+        let sw = Arc::clone(&shared_waveform);
+        let uw = ui_weak.clone();
+        ui.on_open_recent_project(move |idx| {
+            let mut s = st.borrow_mut();
+            let is_fa = s.settings.ui_persian;
+            let Some(rec) = s.recent_projects.get(idx as usize).cloned() else {
+                return;
+            };
+            // Already open in memory? Resume immediately with zero reload!
+            if rec.id == s.active_project_id && !s.ctrl.subtitle.cues.is_empty() {
+                if let Some(u) = uw.upgrade() {
+                    u.set_in_editor(true);
+                    show_toast(
+                        &u,
+                        if is_fa {
+                            format!("ادامه پروژه: {}", rec.name)
+                        } else {
+                            format!("Resumed: {}", rec.name)
+                        },
+                        TOAST_INFO,
+                    );
+                }
+                return;
+            }
+            // Persist current active session before switching projects
+            s.save_active_project_snapshot(true);
+            if s.is_playing {
+                s.is_playing = false;
+                s.play_started_at = None;
+                s.play_stop_at_ms = None;
+                pb.stop();
+            }
+
+            let autosave_path = (!rec.autosave_file.is_empty())
+                .then(|| autosave_dir().join(&rec.autosave_file))
+                .filter(|p| p.is_file());
+            let disk_sub_pb = (!rec.sub_path.is_empty())
+                .then(|| PathBuf::from(&rec.sub_path))
+                .filter(|p| p.is_file());
+            let video_pb = (!rec.video_path.is_empty())
+                .then(|| PathBuf::from(&rec.video_path))
+                .filter(|p| p.is_file());
+            let disk_ref_pb = (!rec.ref_path.is_empty())
+                .then(|| PathBuf::from(&rec.ref_path))
+                .filter(|p| p.is_file());
+
+            // 1. Resolve main subtitle: prefer autosave when dirty, else disk file, else autosave, else embedded track
+            let mut loaded_main: Option<(Subtitle, String)> = None;
+            if rec.dirty
+                && let Some(ref ap) = autosave_path
+                && let Ok(rep) = import_subtitle_file(ap)
+            {
+                loaded_main = Some((rep.subtitle, rec.format.clone()));
+            }
+            if loaded_main.is_none()
+                && let Some(ref sp) = disk_sub_pb
+                && let Ok(rep) = import_subtitle_file(sp)
+            {
+                loaded_main = Some((rep.subtitle, rep.format_id.to_ascii_uppercase()));
+            }
+            if loaded_main.is_none()
+                && let Some(ref ap) = autosave_path
+                && let Ok(rep) = import_subtitle_file(ap)
+            {
+                loaded_main = Some((rep.subtitle, rec.format.clone()));
+            }
+            if loaded_main.is_none()
+                && rec.embedded_main_track >= 0
+                && let Some(ref vp) = video_pb
+                && let Ok(bytes) = extract_embedded_subtitle(vp, rec.embedded_main_track as usize)
+                && let Ok(rep) = import_subtitle_bytes(&bytes)
+            {
+                loaded_main = Some((rep.subtitle, "SRT".to_string()));
+            }
+
+            // 2. Resolve optional reference subtitle (disk or embedded track)
+            let mut loaded_ref: Option<Subtitle> = None;
+            if let Some(ref rp) = disk_ref_pb
+                && let Ok(rep) = import_subtitle_file(rp)
+            {
+                loaded_ref = Some(rep.subtitle);
+            } else if rec.embedded_ref_track >= 0
+                && let Some(ref vp) = video_pb
+                && let Ok(bytes) = extract_embedded_subtitle(vp, rec.embedded_ref_track as usize)
+                && let Ok(rep) = import_subtitle_bytes(&bytes)
+            {
+                loaded_ref = Some(rep.subtitle);
+            }
+
+            // If only embedded/disk reference exists and main was never saved, seed blank bilingual cues
+            if loaded_main.is_none()
+                && let Some(ref rsub) = loaded_ref
+            {
+                let mut blank = Subtitle::new();
+                for c in &rsub.cues {
+                    blank.push_cue(c.start, c.end, "");
+                }
+                loaded_main = Some((blank, "SRT".to_string()));
+            }
+
+            let Some((main_sub, fmt_tag)) = loaded_main else {
+                if let Some(u) = uw.upgrade() {
+                    show_toast(
+                        &u,
+                        if is_fa {
+                            "فایل پروژه روی حافظه پیدا نشد"
+                        } else {
+                            "Project file no longer found on storage"
+                        },
+                        TOAST_ERR,
+                    );
+                }
+                return;
+            };
+
+            // 3. Apply loaded project state
+            let n = main_sub.cues.len();
+            s.ctrl.subtitle = main_sub;
+            s.ctrl.history.clear();
+            let target_idx = rec.last_cue_index.min(n.saturating_sub(1));
+            s.active_cue_id = s
+                .ctrl
+                .subtitle
+                .cues
+                .get(target_idx)
+                .map(|c| c.id)
+                .unwrap_or(0);
+            s.playhead_ms = s
+                .ctrl
+                .subtitle
+                .cues
+                .get(target_idx)
+                .map(|c| c.start.as_millis_rounded())
+                .unwrap_or(0);
+            s.center_ms = s.playhead_ms;
+            s.browse_filter = 0;
+            s.active_project_id = rec.id.clone();
+            s.file_name = rec.name.clone();
+            s.project_format = fmt_tag.clone();
+            s.project_dirty = rec.dirty;
+            s.autosave_pending = false;
+            s.disk_sub_path = disk_sub_pb;
+            s.trans_sub_path = rec.sub_path.clone();
+            s.disk_ref_path = disk_ref_pb;
+            s.ref_sub_path = rec.ref_path.clone();
+            s.ref_sub = loaded_ref;
+            s.selected_main_track = rec.embedded_main_track;
+            s.selected_ref_track = rec.embedded_ref_track;
+            s.file_meta = if s.ref_sub.is_some() {
+                format!("{fmt_tag} · UTF-8 · {n} cues (Bilingual)")
+            } else {
+                format!("{fmt_tag} · UTF-8 · {n} cues")
+            };
+
+            // 4. Reattach video + probe + waveform if video still exists on disk
+            s.real_waveform = None;
+            s.real_vad.clear();
+            s.embedded_track_labels.clear();
+            if let Some(vp) = video_pb {
+                s.video_path = Some(vp.clone());
+                if let Ok(info) = probe_video(&vp) {
+                    s.video_w = info.width;
+                    s.video_h = info.height;
+                    s.video_duration_ms = info.duration_ms;
+                    let tracks: Vec<SubTrackData> = info
+                        .sub_tracks
+                        .into_iter()
+                        .map(|t| {
+                            let lbl = format!("#{} · {} ({})", t.sub_index + 1, t.language, t.codec);
+                            s.embedded_track_labels.push(lbl.clone());
+                            SubTrackData {
+                                sub_index: t.sub_index as i32,
+                                label: lbl.into(),
+                            }
+                        })
+                        .collect();
+                    if let Some(u) = uw.upgrade() {
+                        u.set_embedded_tracks(ModelRc::new(VecModel::from(tracks)));
+                    }
+                    spawn_video_frame_fetch(
+                        uw.clone(),
+                        vp.clone(),
+                        s.playhead_ms,
+                        info.width,
+                        info.height,
+                    );
+                }
+                let sw_bg = Arc::clone(&sw);
+                let path_bg = vp;
+                std::thread::spawn(move || {
+                    if let Ok(res) = extract_audio_waveform(&path_bg)
+                        && let Ok(mut slot) = sw_bg.lock()
+                    {
+                        *slot = Some(res);
+                    }
+                });
+            } else {
+                s.video_path = None;
+                if let Some(u) = uw.upgrade() {
+                    u.set_has_video_frame(false);
+                    u.set_embedded_tracks(ModelRc::new(VecModel::from(Vec::<SubTrackData>::new())));
+                }
+            }
+
+            s.save_active_project_snapshot(false);
+            if let Some(u) = uw.upgrade() {
+                u.set_export_file_name(SharedString::from(s.file_name.as_str()));
+                sync_to_window(&u, &s);
+                u.set_in_editor(true);
+                show_toast(
+                    &u,
+                    if is_fa {
+                        format!("پروژه باز شد: {}", s.file_name)
+                    } else {
+                        format!("Opened: {}", s.file_name)
+                    },
+                    TOAST_OK,
+                );
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_remove_recent_project(move |idx| {
+            let mut s = st.borrow_mut();
+            let i = idx as usize;
+            if i < s.recent_projects.len() {
+                let removed = s.recent_projects.remove(i);
+                // Clean up orphaned autosave file if not currently open
+                if removed.id != s.active_project_id && !removed.autosave_file.is_empty() {
+                    let _ = std::fs::remove_file(autosave_dir().join(&removed.autosave_file));
+                }
+                save_recent_projects(&s.recent_projects);
+                let is_fa = s.settings.ui_persian;
+                if let Some(u) = uw.upgrade() {
+                    sync_to_window(&u, &s);
+                    show_toast(
+                        &u,
+                        if is_fa {
+                            "از فهرست فایل‌های اخیر حذف شد"
+                        } else {
+                            "Removed from recent files"
+                        },
+                        TOAST_INFO,
+                    );
+                }
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let pb = Rc::clone(&playback);
         let uw = ui_weak.clone();
         ui.on_create_new_project(move || {
             let mut s = st.borrow_mut();
+            s.save_active_project_snapshot(true);
             if s.is_playing {
                 s.is_playing = false;
                 s.play_started_at = None;
@@ -1427,13 +1846,31 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             s.ref_sub = None;
             s.ref_sub_path.clear();
             s.trans_sub_path.clear();
+            s.disk_sub_path = None;
+            s.disk_ref_path = None;
+            s.video_path = None;
+            s.real_waveform = None;
+            s.real_vad.clear();
+            s.selected_main_track = -1;
+            s.selected_ref_track = -1;
             s.file_name = "untitled.srt".to_string();
             s.file_meta = "SRT · UTF-8 · 1 cue".to_string();
             s.record_recent_project("untitled.srt", "SRT", 1);
+            let is_fa = s.settings.ui_persian;
             if let Some(u) = uw.upgrade() {
+                u.set_has_video_frame(false);
                 u.set_export_file_name(SharedString::from("untitled.srt"));
                 sync_to_window(&u, &s);
                 u.set_in_editor(true);
+                show_toast(
+                    &u,
+                    if is_fa {
+                        "پروژه جدید آماده ویرایش است"
+                    } else {
+                        "New subtitle project created"
+                    },
+                    TOAST_OK,
+                );
             }
         });
     }
@@ -1449,8 +1886,10 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 s.play_stop_at_ms = None;
                 pb.stop();
             }
+            s.save_active_project_snapshot(true);
             if let Some(u) = uw.upgrade() {
                 u.set_is_playing(false);
+                sync_to_window(&u, &s);
                 u.set_in_editor(false);
             }
         });
@@ -1685,8 +2124,12 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         ui.on_search_replace_all(move || {
             let mut s = st.borrow_mut();
             let q = s.search_query.clone();
+            let is_fa = s.settings.ui_persian;
             match s.ctrl.replace_all_with_query(&q) {
                 Ok((occ, cues)) => {
+                    if occ > 0 {
+                        s.mark_dirty();
+                    }
                     if let Some(u) = uw.upgrade() {
                         u.set_search_is_error(false);
                         u.set_search_status(SharedString::from(format!(
@@ -1694,6 +2137,17 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                         )));
                         sync_to_window(&u, &s);
                         refresh_search_ui(&u, &s);
+                        if occ > 0 {
+                            show_toast(
+                                &u,
+                                if is_fa {
+                                    format!("{occ} مورد در {cues} خط جایگزین شد")
+                                } else {
+                                    format!("Replaced {occ} in {cues} cue(s)")
+                                },
+                                TOAST_OK,
+                            );
+                        }
                     }
                 }
                 Err(e) => {
@@ -1732,12 +2186,19 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         let uw = ui_weak.clone();
         ui.on_sync_apply_shift(move |delta_ms| {
             let mut s = st.borrow_mut();
+            let is_fa = s.settings.ui_persian;
             if s.lock_timing {
+                if let Some(u) = uw.upgrade() {
+                    show_locked_toast(&u, is_fa);
+                }
                 return;
             }
             let scope = s.shift_scope;
             let active_id = s.active_cue_id;
             let n = s.ctrl.shift_scope_ms(scope, active_id, delta_ms as i64);
+            if n > 0 {
+                s.mark_dirty();
+            }
             if let Some(c) = s.ctrl.subtitle.cues.iter().find(|c| c.id == s.active_cue_id) {
                 s.playhead_ms = c.start.as_millis_rounded();
                 s.center_ms = s.playhead_ms;
@@ -1751,6 +2212,15 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                     "Shifted {n} cue(s) by {sign}{delta_ms} ms"
                 )));
                 sync_to_window(&u, &s);
+                show_toast(
+                    &u,
+                    if is_fa {
+                        format!("{n} خط به اندازه {sign}{delta_ms}ms جابه‌جا شد")
+                    } else {
+                        format!("Shifted {n} cue(s) by {sign}{delta_ms} ms")
+                    },
+                    TOAST_OK,
+                );
             }
         });
     }
@@ -1766,12 +2236,19 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             };
             let delta = if forward { raw.abs() } else { -raw.abs() };
             let mut s = st.borrow_mut();
+            let is_fa = s.settings.ui_persian;
             if s.lock_timing {
+                if let Some(u) = uw.upgrade() {
+                    show_locked_toast(&u, is_fa);
+                }
                 return;
             }
             let scope = s.shift_scope;
             let active_id = s.active_cue_id;
             let n = s.ctrl.shift_scope_ms(scope, active_id, delta);
+            if n > 0 {
+                s.mark_dirty();
+            }
             if let Some(c) = s.ctrl.subtitle.cues.iter().find(|c| c.id == s.active_cue_id) {
                 s.playhead_ms = c.start.as_millis_rounded();
                 s.center_ms = s.playhead_ms;
@@ -1785,6 +2262,15 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                     "Shifted {n} cue(s) by {sign}{delta} ms"
                 )));
                 sync_to_window(&u, &s);
+                show_toast(
+                    &u,
+                    if is_fa {
+                        format!("{n} خط به اندازه {sign}{delta}ms جابه‌جا شد")
+                    } else {
+                        format!("Shifted {n} cue(s) by {sign}{delta} ms")
+                    },
+                    TOAST_OK,
+                );
             }
         });
     }
@@ -1793,7 +2279,11 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         let uw = ui_weak.clone();
         ui.on_sync_convert_fps(move |preset| {
             let mut s = st.borrow_mut();
+            let is_fa = s.settings.ui_persian;
             if s.lock_timing {
+                if let Some(u) = uw.upgrade() {
+                    show_locked_toast(&u, is_fa);
+                }
                 return;
             }
             let (from, to, label) = match preset {
@@ -1804,9 +2294,12 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 4 => (FrameRate::FPS_25, FrameRate::FPS_29_97_NDF, "25 → 29.97 fps"),
                 _ => (FrameRate::FPS_29_97_NDF, FrameRate::FPS_25, "29.97 → 25 fps"),
             };
-            let msg = match s.ctrl.convert_fps(from, to) {
-                Ok(()) => format!("Converted FPS ({label})"),
-                Err(e) => format!("FPS error: {e}"),
+            let (msg, ok) = match s.ctrl.convert_fps(from, to) {
+                Ok(()) => {
+                    s.mark_dirty();
+                    (format!("Converted FPS ({label})"), true)
+                }
+                Err(e) => (format!("FPS error: {e}"), false),
             };
             if let Some(c) = s.ctrl.subtitle.cues.iter().find(|c| c.id == s.active_cue_id) {
                 s.playhead_ms = c.start.as_millis_rounded();
@@ -1815,6 +2308,17 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             if let Some(u) = uw.upgrade() {
                 u.set_sync_status(SharedString::from(msg));
                 sync_to_window(&u, &s);
+                if ok {
+                    show_toast(
+                        &u,
+                        if is_fa {
+                            format!("تبدیل FPS انجام شد ({label})")
+                        } else {
+                            format!("Converted FPS ({label})")
+                        },
+                        TOAST_OK,
+                    );
+                }
             }
         });
     }
@@ -1823,15 +2327,37 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         let uw = ui_weak.clone();
         ui.on_sync_fix_overlaps(move || {
             let mut s = st.borrow_mut();
+            let is_fa = s.settings.ui_persian;
             if s.lock_timing {
+                if let Some(u) = uw.upgrade() {
+                    show_locked_toast(&u, is_fa);
+                }
                 return;
             }
             let fixed = s.ctrl.fix_overlaps();
+            if fixed > 0 {
+                s.mark_dirty();
+            }
             if let Some(u) = uw.upgrade() {
                 u.set_sync_status(SharedString::from(format!(
                     "Fixed {fixed} overlapping cue(s)"
                 )));
                 sync_to_window(&u, &s);
+                show_toast(
+                    &u,
+                    if is_fa {
+                        if fixed > 0 {
+                            format!("{fixed} هم‌پوشانی زمانی رفع شد")
+                        } else {
+                            "هم‌پوشانی زمانی یافت نشد ✓".to_string()
+                        }
+                    } else if fixed > 0 {
+                        format!("Fixed {fixed} overlap(s)")
+                    } else {
+                        "No timing overlaps found ✓".to_string()
+                    },
+                    TOAST_OK,
+                );
             }
         });
     }
@@ -1840,20 +2366,38 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         let uw = ui_weak.clone();
         ui.on_sync_merge_next(move || {
             let mut s = st.borrow_mut();
+            let is_fa = s.settings.ui_persian;
             if s.lock_timing {
+                if let Some(u) = uw.upgrade() {
+                    show_locked_toast(&u, is_fa);
+                }
                 return;
             }
-            let msg = if let Some(idx) = s.ctrl.subtitle.cues.iter().position(|c| c.id == s.active_cue_id) {
+            let (msg, ok) = if let Some(idx) = s.ctrl.subtitle.cues.iter().position(|c| c.id == s.active_cue_id) {
                 match s.ctrl.merge_next(idx, false) {
-                    Ok(()) => "Merged active cue with next".to_string(),
-                    Err(e) => format!("Merge error: {e}"),
+                    Ok(()) => {
+                        s.mark_dirty();
+                        ("Merged active cue with next".to_string(), true)
+                    }
+                    Err(e) => (format!("Merge error: {e}"), false),
                 }
             } else {
-                "No active cue".to_string()
+                ("No active cue".to_string(), false)
             };
             if let Some(u) = uw.upgrade() {
                 u.set_sync_status(SharedString::from(msg));
                 sync_to_window(&u, &s);
+                if ok {
+                    show_toast(
+                        &u,
+                        if is_fa {
+                            "با خط بعدی ادغام شد"
+                        } else {
+                            "Merged with next cue"
+                        },
+                        TOAST_OK,
+                    );
+                }
             }
         });
     }
@@ -1862,7 +2406,11 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         let uw = ui_weak.clone();
         ui.on_sync_delete_active(move || {
             let mut s = st.borrow_mut();
+            let is_fa = s.settings.ui_persian;
             if s.lock_timing {
+                if let Some(u) = uw.upgrade() {
+                    show_locked_toast(&u, is_fa);
+                }
                 return;
             }
             let id = s.active_cue_id;
@@ -1871,9 +2419,19 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             } else {
                 s.active_cue_id = 0;
             }
+            s.mark_dirty();
             if let Some(u) = uw.upgrade() {
                 u.set_sync_status(SharedString::from("Deleted active cue (Undo available)"));
                 sync_to_window(&u, &s);
+                show_toast(
+                    &u,
+                    if is_fa {
+                        "خط فعال حذف شد (قابل بازگشت)"
+                    } else {
+                        "Active cue deleted (Undo available)"
+                    },
+                    TOAST_INFO,
+                );
             }
         });
     }
@@ -1882,11 +2440,16 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         let uw = ui_weak.clone();
         ui.on_nudge_start(move |delta_ms| {
             let mut s = st.borrow_mut();
+            let is_fa = s.settings.ui_persian;
             if s.lock_timing {
+                if let Some(u) = uw.upgrade() {
+                    show_locked_toast(&u, is_fa);
+                }
                 return;
             }
             let id = s.active_cue_id;
             if s.ctrl.nudge_cue_start(id, delta_ms as i64) {
+                s.mark_dirty();
                 if let Some(c) = s.ctrl.subtitle.cues.iter().find(|c| c.id == id) {
                     s.playhead_ms = c.start.as_millis_rounded();
                     s.center_ms = s.playhead_ms;
@@ -1905,11 +2468,16 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         let uw = ui_weak.clone();
         ui.on_nudge_end(move |delta_ms| {
             let mut s = st.borrow_mut();
+            let is_fa = s.settings.ui_persian;
             if s.lock_timing {
+                if let Some(u) = uw.upgrade() {
+                    show_locked_toast(&u, is_fa);
+                }
                 return;
             }
             let id = s.active_cue_id;
             if s.ctrl.nudge_cue_end(id, delta_ms as i64) {
+                s.mark_dirty();
                 if let Some(c) = s.ctrl.subtitle.cues.iter().find(|c| c.id == id) {
                     s.playhead_ms = c.end.as_millis_rounded();
                 }
@@ -1927,12 +2495,28 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         let uw = ui_weak.clone();
         ui.on_set_start_playhead(move || {
             let mut s = st.borrow_mut();
-            if !s.lock_timing {
-                let id = s.active_cue_id;
-                let ph = s.playhead_ms;
-                s.ctrl.set_cue_start_ms(id, ph);
+            let is_fa = s.settings.ui_persian;
+            if s.lock_timing {
+                if let Some(u) = uw.upgrade() {
+                    show_locked_toast(&u, is_fa);
+                }
+                return;
+            }
+            let id = s.active_cue_id;
+            let ph = s.playhead_ms;
+            if s.ctrl.set_cue_start_ms(id, ph) {
+                s.mark_dirty();
                 if let Some(u) = uw.upgrade() {
                     sync_to_window(&u, &s);
+                    show_toast(
+                        &u,
+                        if is_fa {
+                            "زمان شروع روی مکان‌نما تنظیم شد"
+                        } else {
+                            "Start set to playhead"
+                        },
+                        TOAST_OK,
+                    );
                 }
             }
         });
@@ -1942,12 +2526,28 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         let uw = ui_weak.clone();
         ui.on_set_end_playhead(move || {
             let mut s = st.borrow_mut();
-            if !s.lock_timing {
-                let id = s.active_cue_id;
-                let ph = s.playhead_ms;
-                s.ctrl.set_cue_end_ms(id, ph);
+            let is_fa = s.settings.ui_persian;
+            if s.lock_timing {
+                if let Some(u) = uw.upgrade() {
+                    show_locked_toast(&u, is_fa);
+                }
+                return;
+            }
+            let id = s.active_cue_id;
+            let ph = s.playhead_ms;
+            if s.ctrl.set_cue_end_ms(id, ph) {
+                s.mark_dirty();
                 if let Some(u) = uw.upgrade() {
                     sync_to_window(&u, &s);
+                    show_toast(
+                        &u,
+                        if is_fa {
+                            "زمان پایان روی مکان‌نما تنظیم شد"
+                        } else {
+                            "End set to playhead"
+                        },
+                        TOAST_OK,
+                    );
                 }
             }
         });
@@ -2340,6 +2940,15 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                                     skipped_bitmap_subs,
                                     is_persian,
                                 )));
+                                show_toast(
+                                    &u,
+                                    if is_persian {
+                                        "پردازش ویدیو با موفقیت انجام شد ✓"
+                                    } else {
+                                        "Video processing completed ✓"
+                                    },
+                                    TOAST_OK,
+                                );
                             }
                             VideoJobOutcome::Cancelled => {
                                 u.set_vt_result_ok(false);
@@ -2349,11 +2958,21 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                                 } else {
                                     "Operation cancelled and partial file cleaned up"
                                 }));
+                                show_toast(
+                                    &u,
+                                    if is_persian {
+                                        "عملیات ویدیو لغو شد"
+                                    } else {
+                                        "Video job cancelled"
+                                    },
+                                    TOAST_INFO,
+                                );
                             }
                             VideoJobOutcome::Failed(err) => {
                                 u.set_vt_result_ok(false);
                                 u.set_vt_result_is_error(true);
-                                u.set_vt_result_status(SharedString::from(err));
+                                u.set_vt_result_status(SharedString::from(err.as_str()));
+                                show_toast(&u, err, TOAST_ERR);
                             }
                         }
                     }
@@ -2449,10 +3068,21 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                         pb.stop();
                     }
                     s.video_path = Some(path.clone());
+                    s.save_active_project_snapshot(false);
+                    let is_fa = s.settings.ui_persian;
                     if let Some(u) = uw.upgrade() {
                         u.set_browser_open(false);
                         u.set_import_status(SharedString::from("Probing video & extracting audio waveform..."));
                         sync_to_window(&u, &s);
+                        show_toast(
+                            &u,
+                            if is_fa {
+                                "ویدیو متصل شد — در حال استخراج موج صدا..."
+                            } else {
+                                "Video attached — extracting waveform..."
+                            },
+                            TOAST_INFO,
+                        );
                     }
                     // Probe video metadata & embedded subtitle tracks
                     s.selected_main_track = -1;
@@ -2498,10 +3128,14 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 }
                 BrowsePurpose::ReferenceSub => {
                     let mut s = st.borrow_mut();
+                    let is_fa = s.settings.ui_persian;
                     match import_subtitle_file(&path) {
                         Ok(report) => {
                             let n = report.subtitle.cues.len();
                             let seeded = s.ctrl.subtitle.cues.is_empty();
+                            s.disk_ref_path = Some(path.clone());
+                            s.ref_sub_path = path.to_string_lossy().to_string();
+                            s.selected_ref_track = -1;
                             if seeded {
                                 let mut blank = Subtitle::new();
                                 for c in &report.subtitle.cues {
@@ -2529,9 +3163,10 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                                 if let Some(u) = uw.upgrade() {
                                     u.set_export_file_name(SharedString::from(name));
                                 }
+                            } else {
+                                s.save_active_project_snapshot(false);
                             }
                             s.ref_sub = Some(report.subtitle);
-                            s.ref_sub_path = path.to_string_lossy().to_string();
                             if let Some(u) = uw.upgrade() {
                                 u.set_browser_open(false);
                                 u.set_import_status(SharedString::from(if seeded {
@@ -2544,18 +3179,29 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                                     )
                                 }));
                                 sync_to_window(&u, &s);
+                                show_toast(
+                                    &u,
+                                    if is_fa {
+                                        format!("زیرنویس مرجع بارگذاری شد ({n} خط)")
+                                    } else {
+                                        format!("Reference loaded ({n} cues)")
+                                    },
+                                    TOAST_OK,
+                                );
                             }
                         }
                         Err(e) => {
                             if let Some(u) = uw.upgrade() {
                                 u.set_browser_open(false);
-                                u.set_import_status(SharedString::from(e));
+                                u.set_import_status(SharedString::from(e.as_str()));
+                                show_toast(&u, e, TOAST_ERR);
                             }
                         }
                     }
                 }
                 BrowsePurpose::TranslatedSub => {
                     let mut s = st.borrow_mut();
+                    let is_fa = s.settings.ui_persian;
                     match import_subtitle_file(&path) {
                         Ok(report) => {
                             let n = report.subtitle.cues.len();
@@ -2580,6 +3226,8 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                                 report.format_id.to_ascii_uppercase(),
                                 report.encoding.name()
                             );
+                            s.disk_sub_path = Some(path.clone());
+                            s.selected_main_track = -1;
                             s.trans_sub_path = path.to_string_lossy().to_string();
                             s.record_recent_project(&name, report.format_id, n);
                             if let Some(u) = uw.upgrade() {
@@ -2591,12 +3239,22 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                                     report.encoding.name()
                                 )));
                                 sync_to_window(&u, &s);
+                                show_toast(
+                                    &u,
+                                    if is_fa {
+                                        format!("فایل زیرنویس بارگذاری شد ({n} خط)")
+                                    } else {
+                                        format!("Subtitle loaded ({n} cues)")
+                                    },
+                                    TOAST_OK,
+                                );
                             }
                         }
                         Err(e) => {
                             if let Some(u) = uw.upgrade() {
                                 u.set_browser_open(false);
-                                u.set_import_status(SharedString::from(e));
+                                u.set_import_status(SharedString::from(e.as_str()));
+                                show_toast(&u, e, TOAST_ERR);
                             }
                         }
                     }
@@ -2659,6 +3317,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                     s.center_ms = s.playhead_ms;
                     s.file_name = name.clone();
                     s.file_meta = format!("SRT · UTF-8 · {n} cues");
+                    s.disk_sub_path = None;
                     s.trans_sub_path = s
                         .embedded_track_labels
                         .get(sub_idx as usize)
@@ -2666,6 +3325,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                         .unwrap_or_else(|| format!("Embedded track #{}", sub_idx + 1));
                     s.selected_main_track = sub_idx;
                     s.record_recent_project(&name, "SRT", n);
+                    let is_fa = s.settings.ui_persian;
                     spawn_video_frame_fetch(uw.clone(), vpath, s.playhead_ms, s.video_w, s.video_h);
                     if let Some(u) = uw.upgrade() {
                         u.set_export_file_name(SharedString::from(name));
@@ -2674,6 +3334,15 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                             sub_idx + 1
                         )));
                         sync_to_window(&u, &s);
+                        show_toast(
+                            &u,
+                            if is_fa {
+                                format!("ترک #{} بارگذاری شد ({n} خط)", sub_idx + 1)
+                            } else {
+                                format!("Loaded track #{} ({n} cues)", sub_idx + 1)
+                            },
+                            TOAST_OK,
+                        );
                     }
                 }
                 Err(e) => {
@@ -2698,6 +3367,14 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 Ok(report) => {
                     let n = report.subtitle.cues.len();
                     let seeded = s.ctrl.subtitle.cues.is_empty();
+                    let is_fa = s.settings.ui_persian;
+                    s.disk_ref_path = None;
+                    s.selected_ref_track = sub_idx;
+                    s.ref_sub_path = s
+                        .embedded_track_labels
+                        .get(sub_idx as usize)
+                        .cloned()
+                        .unwrap_or_else(|| format!("Embedded track #{}", sub_idx + 1));
                     if seeded {
                         let mut blank = Subtitle::new();
                         for c in &report.subtitle.cues {
@@ -2723,14 +3400,10 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                         if let Some(u) = uw.upgrade() {
                             u.set_export_file_name(SharedString::from(name));
                         }
+                    } else {
+                        s.save_active_project_snapshot(false);
                     }
                     s.ref_sub = Some(report.subtitle);
-                    s.ref_sub_path = s
-                        .embedded_track_labels
-                        .get(sub_idx as usize)
-                        .cloned()
-                        .unwrap_or_else(|| format!("Embedded track #{}", sub_idx + 1));
-                    s.selected_ref_track = sub_idx;
                     if let Some(u) = uw.upgrade() {
                         u.set_import_status(SharedString::from(if seeded {
                             format!(
@@ -2744,6 +3417,15 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                             )
                         }));
                         sync_to_window(&u, &s);
+                        show_toast(
+                            &u,
+                            if is_fa {
+                                format!("ترک مرجع #{} آماده ترجمه دوزبانه ({n} خط)", sub_idx + 1)
+                            } else {
+                                format!("Reference track #{} ready ({n} cues)", sub_idx + 1)
+                            },
+                            TOAST_OK,
+                        );
                     }
                 }
                 Err(e) => {
@@ -2768,7 +3450,8 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         let st = Rc::clone(&state);
         let uw = ui_weak.clone();
         ui.on_perform_export(move |file_name| {
-            let s = st.borrow();
+            let mut s = st.borrow_mut();
+            let is_fa = s.settings.ui_persian;
             let res = export_subtitle_file(
                 &s.ctrl.subtitle,
                 &s.export_folder,
@@ -2777,19 +3460,39 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 s.export_encoding_idx,
                 s.export_rtl_mode_idx,
             );
-            if let Some(u) = uw.upgrade() {
-                match res {
-                    Ok((dest, bytes)) => {
+            match res {
+                Ok((dest, bytes)) => {
+                    s.disk_sub_path = Some(dest.clone());
+                    s.trans_sub_path = dest.to_string_lossy().to_string();
+                    if let Some(fname) = dest.file_name().and_then(|f| f.to_str()) {
+                        s.file_name = fname.to_string();
+                    }
+                    s.project_dirty = false;
+                    s.save_active_project_snapshot(true);
+                    if let Some(u) = uw.upgrade() {
                         u.set_export_ok(true);
                         u.set_export_status(SharedString::from(format!(
                             "Saved {} ({} bytes)",
                             dest.display(),
                             bytes
                         )));
+                        sync_to_window(&u, &s);
+                        show_toast(
+                            &u,
+                            if is_fa {
+                                format!("فایل ذخیره شد: {}", s.file_name)
+                            } else {
+                                format!("Saved {}", s.file_name)
+                            },
+                            TOAST_OK,
+                        );
                     }
-                    Err(e) => {
+                }
+                Err(e) => {
+                    if let Some(u) = uw.upgrade() {
                         u.set_export_ok(false);
-                        u.set_export_status(SharedString::from(e));
+                        u.set_export_status(SharedString::from(e.as_str()));
+                        show_toast(&u, e, TOAST_ERR);
                     }
                 }
             }
@@ -2937,6 +3640,9 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
 
     // Core Editor actions (trigger real FFmpeg video frame sync when a video is loaded)
     wire!(on_select_mobile_tab, |s: &mut UiState, tab: i32| {
+        if s.autosave_pending {
+            s.save_active_project_snapshot(true);
+        }
         s.mobile_tab = tab;
     });
     wire!(on_set_browse_filter, |s: &mut UiState, filter: i32| {
@@ -2979,8 +3685,11 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         });
     }
     wire!(on_text_edited, |s: &mut UiState, next: SharedString| {
-        if let Some(c) = s.ctrl.subtitle.cues.iter_mut().find(|c| c.id == s.active_cue_id) {
+        if let Some(c) = s.ctrl.subtitle.cues.iter_mut().find(|c| c.id == s.active_cue_id)
+            && c.text != next.as_str()
+        {
             c.text = next.to_string();
+            s.mark_dirty();
         }
     });
     {
@@ -3108,9 +3817,12 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         let uw = ui_weak.clone();
         ui.on_waveform_up(move || {
             let mut s = st.borrow_mut();
-            let was_active = s.waveform_drag != WaveformDragMode::None;
+            let prev_drag = s.waveform_drag;
             s.waveform_drag = WaveformDragMode::None;
-            if was_active && !s.is_playing
+            if matches!(prev_drag, WaveformDragMode::ResizeStart | WaveformDragMode::ResizeEnd) {
+                s.mark_dirty();
+            }
+            if prev_drag != WaveformDragMode::None && !s.is_playing
                 && let Some(ref vp) = s.video_path
             {
                 spawn_video_frame_fetch(uw.clone(), vp.clone(), s.playhead_ms, s.video_w, s.video_h);
@@ -3173,15 +3885,60 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         };
         save_settings(&s.settings);
     });
-    wire0!(on_undo, |s: &mut UiState| {
-        s.ctrl.undo();
-    });
-    wire0!(on_redo, |s: &mut UiState| {
-        s.ctrl.redo();
-    });
-    wire0!(on_toggle_lock, |s: &mut UiState| {
-        s.lock_timing = !s.lock_timing;
-    });
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_undo(move || {
+            let mut s = st.borrow_mut();
+            let is_fa = s.settings.ui_persian;
+            if s.ctrl.undo().is_some() {
+                s.mark_dirty();
+                if let Some(u) = uw.upgrade() {
+                    sync_to_window(&u, &s);
+                    show_toast(&u, if is_fa { "بازگشت انجام شد" } else { "Undone" }, TOAST_INFO);
+                }
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_redo(move || {
+            let mut s = st.borrow_mut();
+            let is_fa = s.settings.ui_persian;
+            if s.ctrl.redo().is_some() {
+                s.mark_dirty();
+                if let Some(u) = uw.upgrade() {
+                    sync_to_window(&u, &s);
+                    show_toast(&u, if is_fa { "انجام مجدد" } else { "Redone" }, TOAST_INFO);
+                }
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_toggle_lock(move || {
+            let mut s = st.borrow_mut();
+            s.lock_timing = !s.lock_timing;
+            let locked = s.lock_timing;
+            let is_fa = s.settings.ui_persian;
+            if let Some(u) = uw.upgrade() {
+                sync_to_window(&u, &s);
+                show_toast(
+                    &u,
+                    if locked {
+                        if is_fa { "زمان‌بندی قفل شد" } else { "Timing locked" }
+                    } else if is_fa {
+                        "قفل زمان‌بندی باز شد"
+                    } else {
+                        "Timing unlocked"
+                    },
+                    if locked { TOAST_WARN } else { TOAST_OK },
+                );
+            }
+        });
+    }
     wire0!(on_toggle_inspector, |s: &mut UiState| {
         s.inspector_open = !s.inspector_open;
     });
@@ -3203,18 +3960,58 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
     wire0!(on_insert_zwnj, |s: &mut UiState| {
         if let Some(c) = s.ctrl.subtitle.cues.iter_mut().find(|c| c.id == s.active_cue_id) {
             c.text.push('\u{200c}');
+            s.mark_dirty();
         }
     });
-    wire0!(on_auto_balance, |s: &mut UiState| {
-        if let Some(idx) = s.ctrl.subtitle.cues.iter().position(|c| c.id == s.active_cue_id) {
-            s.ctrl.auto_break_cue(idx);
-        }
-    });
-    wire0!(on_split_cue, |s: &mut UiState| {
-        if let Some(idx) = s.ctrl.subtitle.cues.iter().position(|c| c.id == s.active_cue_id) {
-            let _ = s.ctrl.split_at(idx);
-        }
-    });
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_auto_balance(move || {
+            let mut s = st.borrow_mut();
+            let is_fa = s.settings.ui_persian;
+            if let Some(idx) = s.ctrl.subtitle.cues.iter().position(|c| c.id == s.active_cue_id) {
+                let changed = s.ctrl.auto_break_cue(idx);
+                if changed {
+                    s.mark_dirty();
+                }
+                if let Some(u) = uw.upgrade() {
+                    sync_to_window(&u, &s);
+                    show_toast(
+                        &u,
+                        if changed {
+                            if is_fa { "تراز ۲ سطر انجام شد" } else { "Balanced to 2 lines" }
+                        } else if is_fa {
+                            "خط از قبل تراز است ✓"
+                        } else {
+                            "Line is already balanced ✓"
+                        },
+                        if changed { TOAST_OK } else { TOAST_INFO },
+                    );
+                }
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_split_cue(move || {
+            let mut s = st.borrow_mut();
+            let is_fa = s.settings.ui_persian;
+            if let Some(idx) = s.ctrl.subtitle.cues.iter().position(|c| c.id == s.active_cue_id)
+                && s.ctrl.split_at(idx).is_ok()
+            {
+                s.mark_dirty();
+                if let Some(u) = uw.upgrade() {
+                    sync_to_window(&u, &s);
+                    show_toast(
+                        &u,
+                        if is_fa { "خط به دو بخش تقسیم شد" } else { "Cue split into two" },
+                        TOAST_OK,
+                    );
+                }
+            }
+        });
+    }
     {
         let st = Rc::clone(&state);
         let uw = ui_weak.clone();
@@ -3280,29 +4077,51 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             s.active_cue_id = id;
             s.playhead_ms = start_ms;
             s.center_ms = start_ms;
+            s.mark_dirty();
+            let is_fa = s.settings.ui_persian;
             if let Some(ref vp) = s.video_path {
                 spawn_video_frame_fetch(uw.clone(), vp.clone(), s.playhead_ms, s.video_w, s.video_h);
             }
             if let Some(u) = uw.upgrade() {
                 sync_to_window(&u, &s);
+                show_toast(
+                    &u,
+                    if is_fa { "خط جدید اضافه شد" } else { "New cue added" },
+                    TOAST_OK,
+                );
             }
         });
     }
-    wire0!(on_copy_ref_to_active, |s: &mut UiState| {
-        let Some(ref ref_sub) = s.ref_sub else {
-            return;
-        };
-        let aligned = align_reference_texts(&s.ctrl.subtitle, ref_sub);
-        let active_id = s.active_cue_id;
-        if let Some(idx) = s.ctrl.subtitle.cues.iter().position(|c| c.id == active_id)
-            && let Some(ref_txt) = aligned.get(idx)
-            && !ref_txt.is_empty()
-        {
-            let ctrl = &mut s.ctrl;
-            ctrl.history.checkpoint("Copy reference", &ctrl.subtitle);
-            ctrl.subtitle.cues[idx].text = ref_txt.clone();
-        }
-    });
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_copy_ref_to_active(move || {
+            let mut s = st.borrow_mut();
+            let is_fa = s.settings.ui_persian;
+            let Some(ref ref_sub) = s.ref_sub else {
+                return;
+            };
+            let aligned = align_reference_texts(&s.ctrl.subtitle, ref_sub);
+            let active_id = s.active_cue_id;
+            if let Some(idx) = s.ctrl.subtitle.cues.iter().position(|c| c.id == active_id)
+                && let Some(ref_txt) = aligned.get(idx)
+                && !ref_txt.is_empty()
+            {
+                let ctrl = &mut s.ctrl;
+                ctrl.history.checkpoint("Copy reference", &ctrl.subtitle);
+                ctrl.subtitle.cues[idx].text = ref_txt.clone();
+                s.mark_dirty();
+                if let Some(u) = uw.upgrade() {
+                    sync_to_window(&u, &s);
+                    show_toast(
+                        &u,
+                        if is_fa { "متن اصلی در ترجمه کپی شد" } else { "Reference copied to editor" },
+                        TOAST_INFO,
+                    );
+                }
+            }
+        });
+    }
     wire!(on_format_active, |s: &mut UiState, kind: SharedString| {
         let active_id = s.active_cue_id;
         let Some(idx) = s.ctrl.subtitle.cues.iter().position(|c| c.id == active_id) else {
@@ -3342,6 +4161,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             }
             _ => {}
         }
+        s.mark_dirty();
     });
     wire0!(on_next_qc, |s: &mut UiState| {
         let qc = s.ctrl.run_qc();
@@ -3376,19 +4196,45 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             s.center_ms = s.playhead_ms;
         }
     });
-    wire0!(on_mark_spot_toggle, |s: &mut UiState| {
-        if s.lock_timing {
-            return;
-        }
-        if let Some(start) = s.spotting_start_ms.take() {
-            let id = s
-                .ctrl
-                .commit_spotted_cue(start, s.playhead_ms.max(start + 900), 0, "New cue");
-            s.active_cue_id = id;
-        } else {
-            s.spotting_start_ms = Some(s.playhead_ms);
-        }
-    });
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_mark_spot_toggle(move || {
+            let mut s = st.borrow_mut();
+            let is_fa = s.settings.ui_persian;
+            if s.lock_timing {
+                if let Some(u) = uw.upgrade() {
+                    show_locked_toast(&u, is_fa);
+                }
+                return;
+            }
+            let committed = if let Some(start) = s.spotting_start_ms.take() {
+                let id = s
+                    .ctrl
+                    .commit_spotted_cue(start, s.playhead_ms.max(start + 900), 0, "New cue");
+                s.active_cue_id = id;
+                s.mark_dirty();
+                true
+            } else {
+                s.spotting_start_ms = Some(s.playhead_ms);
+                false
+            };
+            if let Some(u) = uw.upgrade() {
+                sync_to_window(&u, &s);
+                show_toast(
+                    &u,
+                    if committed {
+                        if is_fa { "خط جدید روی تایم‌لاین ثبت شد" } else { "Spotted new cue on timeline" }
+                    } else if is_fa {
+                        "زمان شروع ثبت شد — برای ثبت پایان بزنید"
+                    } else {
+                        "In-point marked — tap again for Out"
+                    },
+                    if committed { TOAST_OK } else { TOAST_INFO },
+                );
+            }
+        });
+    }
 
     ui.run()
 }
