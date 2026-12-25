@@ -128,6 +128,8 @@ pub fn handle_install_callback_intent(app: &slint::android::AndroidApp) -> bool 
             .and_then(|v| v.i())
             .unwrap_or(-99);
 
+        eprintln!("SubsEditor installer callback: status={status}");
+
         // PackageInstaller.STATUS_PENDING_USER_ACTION == -1 -> open native system confirm sheet
         if status == -1
             && let Ok(key_intent) = env.new_string("android.intent.extra.INTENT")
@@ -666,12 +668,57 @@ pub fn install_downloaded_package(apk_path: &std::path::Path, is_persian: bool) 
         &[JValue::Object(&action.into())],
     );
 
+    // Android 14/15 (API 34+): explicitly opt in PendingIntent creator BAL privileges
+    // (`ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED = 1`) so PackageInstaller
+    // can launch our NativeActivity trampoline while Subs Editor is visible.
+    let opts_bundle: Option<JObject> = env
+        .find_class("android/app/ActivityOptions")
+        .ok()
+        .and_then(|ao_cls| {
+            let opts = env
+                .call_static_method(ao_cls, "makeBasic", "()Landroid/app/ActivityOptions;", &[])
+                .ok()?
+                .l()
+                .ok()?;
+            if env
+                .call_method(
+                    &opts,
+                    "setPendingIntentCreatorBackgroundActivityStartMode",
+                    "(I)Landroid/app/ActivityOptions;",
+                    &[JValue::Int(1)],
+                )
+                .is_err()
+            {
+                let _ = env.exception_clear();
+            }
+            env.call_method(&opts, "toBundle", "()Landroid/os/Bundle;", &[])
+                .ok()?
+                .l()
+                .ok()
+        });
+    if env.exception_check().unwrap_or(false) {
+        let _ = env.exception_clear();
+    }
+
     let pi_cls = env
         .find_class("android/app/PendingIntent")
         .map_err(|e| format!("find_class PendingIntent failed: {e}"))?;
     // FLAG_UPDATE_CURRENT (0x0800_0000) | FLAG_MUTABLE (0x0200_0000)
-    let pending = env
-        .call_static_method(
+    let pending = if let Some(bundle) = opts_bundle {
+        env.call_static_method(
+            &pi_cls,
+            "getActivity",
+            "(Landroid/content/Context;ILandroid/content/Intent;ILandroid/os/Bundle;)Landroid/app/PendingIntent;",
+            &[
+                JValue::Object(activity),
+                JValue::Int(session_id),
+                JValue::Object(&status_intent),
+                JValue::Int(0x0A00_0000),
+                JValue::Object(&bundle),
+            ],
+        )
+    } else {
+        env.call_static_method(
             &pi_cls,
             "getActivity",
             "(Landroid/content/Context;ILandroid/content/Intent;I)Landroid/app/PendingIntent;",
@@ -682,8 +729,9 @@ pub fn install_downloaded_package(apk_path: &std::path::Path, is_persian: bool) 
                 JValue::Int(0x0A00_0000),
             ],
         )
-        .and_then(|v| v.l())
-        .map_err(|e| format!("PendingIntent.getActivity failed: {e}"))?;
+    }
+    .and_then(|v| v.l())
+    .map_err(|e| format!("PendingIntent.getActivity failed: {e}"))?;
 
     let sender = env
         .call_method(
