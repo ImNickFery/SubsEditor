@@ -426,24 +426,6 @@ fn fmt_tc_short(ms: i64) -> String {
     format!("{m:02}:{s:02}.{t}")
 }
 
-/// Crisp 5x7 pixel bitmap font for `0-9` and `:` rendered directly onto the waveform time ruler.
-fn glyph_5x7(ch: char) -> [u8; 7] {
-    match ch {
-        '0' => [0b01110, 0b10001, 0b10011, 0b10101, 0b11001, 0b10001, 0b01110],
-        '1' => [0b00100, 0b01100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110],
-        '2' => [0b01110, 0b10001, 0b00001, 0b00110, 0b01000, 0b10000, 0b11111],
-        '3' => [0b01110, 0b10001, 0b00001, 0b00110, 0b00001, 0b10001, 0b01110],
-        '4' => [0b00010, 0b00110, 0b01010, 0b10010, 0b11111, 0b00010, 0b00010],
-        '5' => [0b11111, 0b10000, 0b11110, 0b00001, 0b00001, 0b10001, 0b01110],
-        '6' => [0b00110, 0b01000, 0b10000, 0b11110, 0b10001, 0b10001, 0b01110],
-        '7' => [0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b01000, 0b01000],
-        '8' => [0b01110, 0b10001, 0b10001, 0b01110, 0b10001, 0b10001, 0b01110],
-        '9' => [0b01110, 0b10001, 0b10001, 0b01111, 0b00001, 0b00010, 0b01100],
-        ':' => [0b00000, 0b00100, 0b00100, 0b00000, 0b00100, 0b00100, 0b00000],
-        _ => [0; 7],
-    }
-}
-
 fn fmt_ruler_label(ms: i64) -> String {
     let abs = ms.unsigned_abs();
     let h = abs / 3_600_000;
@@ -456,8 +438,49 @@ fn fmt_ruler_label(ms: i64) -> String {
     }
 }
 
-/// Subtitle Edit-inspired pure Rust waveform renderer:
-/// - Studio-dark canvas with 1s/5s vertical grid & crisp `MM:SS` time ruler
+/// Computes native vector time-ruler tick positions (`0..1` ratios) aligned with the waveform grid.
+fn compute_ruler_ticks(state: &UiState) -> Vec<RulerTickData> {
+    let span_ms = (14_000.0 / state.zoom.clamp(0.5, 8.0)) as i64;
+    let start_ms = state.center_ms - (span_ms as f64 * 0.45) as i64;
+    let end_ms = start_ms + span_ms;
+    let major = if span_ms > 18_000 {
+        5_000
+    } else if span_ms > 7_000 {
+        2_000
+    } else {
+        1_000
+    };
+    let minor = major / 4;
+    let mut tick = (start_ms / minor) * minor;
+    let mut out = Vec::new();
+    let mut last_label_ratio = -1.0f32;
+    while tick <= end_ms {
+        let ratio = (tick - start_ms) as f32 / span_ms as f32;
+        if (0.0..=1.0).contains(&ratio) {
+            let is_major = tick % major == 0;
+            let show_label = is_major
+                && tick >= 0
+                && ratio - last_label_ratio >= 0.14
+                && ratio <= 0.86;
+            let label = if show_label {
+                last_label_ratio = ratio;
+                fmt_ruler_label(tick)
+            } else {
+                String::new()
+            };
+            out.push(RulerTickData {
+                ratio,
+                label: SharedString::from(label),
+                is_major,
+            });
+        }
+        tick += minor;
+    }
+    out
+}
+
+/// Subtitle Edit-inspired pure Rust waveform renderer (pure bars/blocks — time ruler is native vector Text):
+/// - Studio-dark canvas with 1s/5s vertical grid lines
 /// - Auto-gained, pixel-dense emerald-green Peak + RMS audio envelope (classic Subtitle Edit feel)
 /// - Clean translucent overlaid subtitle cue blocks (no harsh top/bottom lines) + side boundary edges
 /// - Golden shot-change markers + bottom Speech VAD strip
@@ -494,17 +517,7 @@ fn render_waveform_image(state: &UiState, width: u32, height: u32) -> Image {
     let ms_to_x =
         |ms: i64| -> i32 { (((ms - start_ms) as f64 / span_ms as f64) * width as f64) as i32 };
 
-    // 1. Time Ruler (top 22px) with crisp MM:SS labels + subtle 1s / 5s vertical grid lines
-    let ruler_h = 22i32;
-    for y in 0..ruler_h {
-        for x in 0..width as i32 {
-            set_px(pixels, x, y, 16, 20, 26);
-        }
-    }
-    for x in 0..width as i32 {
-        set_px(pixels, x, ruler_h, 34, 42, 52);
-    }
-
+    // 1. Subtle 1s / 2s / 5s vertical grid lines aligned with the native vector time ruler above
     let major = if span_ms > 18_000 {
         5_000
     } else if span_ms > 7_000 {
@@ -514,37 +527,12 @@ fn render_waveform_image(state: &UiState, width: u32, height: u32) -> Image {
     };
     let minor = major / 4;
     let mut tick = (start_ms / minor) * minor;
-    let mut last_label_right_x = -100i32;
     while tick <= end_ms {
         let tx = ms_to_x(tick);
         let is_major = tick % major == 0;
-        let top = if is_major { 4 } else { 15 };
-        let (tr, tg, tb) = if is_major { (110, 124, 142) } else { (48, 56, 68) };
-        for y in top..ruler_h {
-            set_px(pixels, tx, y, tr, tg, tb);
-        }
-        // Render crisp MM:SS bitmap label beside major ticks when non-negative & non-overlapping
-        if is_major && tick >= 0 && tx + 5 > last_label_right_x && tx + 42 < width as i32 {
-            let label = fmt_ruler_label(tick);
-            let mut cx = tx + 5;
-            let cy = 6;
-            for ch in label.chars() {
-                let rows = glyph_5x7(ch);
-                for (ry, bits) in rows.iter().enumerate() {
-                    for rx in 0..5 {
-                        if (bits >> (4 - rx)) & 1 == 1 {
-                            set_px(pixels, cx + rx, cy + ry as i32, 168, 178, 192);
-                        }
-                    }
-                }
-                cx += if ch == ':' { 5 } else { 7 };
-            }
-            last_label_right_x = cx + 10;
-        }
-        // Subtle vertical grid lines through the waveform area
         if is_major || minor >= 500 {
             let (gr, gg, gb) = if is_major { (26, 33, 42) } else { (17, 22, 28) };
-            for y in (ruler_h + 1)..(height as i32 - 5) {
+            for y in 0..(height as i32 - 5) {
                 set_px(pixels, tx, y, gr, gg, gb);
             }
         }
@@ -552,7 +540,7 @@ fn render_waveform_image(state: &UiState, width: u32, height: u32) -> Image {
     }
 
     // 2. Subtitle Edit-style full-height auto-gained emerald Peak + RMS waveform
-    let wave_top = ruler_h + 4;
+    let wave_top = 4i32;
     let wave_bot = (height as i32 - 8).max(wave_top + 20);
     let wave_h = wave_bot - wave_top;
     let mid_y = wave_top + wave_h / 2;
@@ -685,7 +673,7 @@ fn render_waveform_image(state: &UiState, width: u32, height: u32) -> Image {
         for &sc in &state.shot_changes_ms {
             if sc >= start_ms && sc <= end_ms {
                 let sx = ms_to_x(sc);
-                for y in (ruler_h + 1)..wave_bot {
+                for y in 0..wave_bot {
                     if (y / 4) % 2 == 0 {
                         set_px(pixels, sx, y, 217, 164, 65);
                     }
@@ -1121,6 +1109,7 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
     ui.set_waveform_scroll_ratio(scroll_ratio);
     ui.set_waveform_thumb_ratio(thumb_ratio);
     ui.set_playhead_tc(SharedString::from(fmt_tc_short(state.playhead_ms)));
+    ui.set_ruler_ticks(ModelRc::new(VecModel::from(compute_ruler_ticks(state))));
     ui.set_waveform_image(render_waveform_image(state, 960, 168));
 }
 

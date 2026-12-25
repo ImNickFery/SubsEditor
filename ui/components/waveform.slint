@@ -1,9 +1,10 @@
-import { Tokens } from "../tokens.slint";
+import { Tokens, RulerTickData } from "../tokens.slint";
 
 // Subtitle Edit-inspired studio waveform timeline backed by pure Rust RGBA buffer
 // from `crates/sub_media::WaveformMipmap`. Time axis is strictly LTR even in Persian RTL UI.
 export component WaveformTimeline inherits Rectangle {
     in property <image> waveform-image;
+    in property <[RulerTickData]> ruler-ticks;
     in property <string> playhead-tc: "00:00.0";
     in property <float> playhead-ratio: 0.45; // 0..1 across visible window
     in property <string> zoom-label: "1.0x";
@@ -120,15 +121,62 @@ export component WaveformTimeline inherits Rectangle {
 
         if !root.compact: Rectangle { height: 1px; background: Tokens.border-hairline; }
 
-        // Subtitle Edit-inspired Waveform & translucent overlaid cue blocks
+        // Subtitle Edit-inspired Native Vector Time Ruler + Waveform Canvas
         Rectangle {
             vertical-stretch: 1;
             clip: true;
             background: #0b0e12;
 
-            Image {
+            // Fixed-height crisp vector MM:SS Time Ruler (never stretches with waveform height)
+            Rectangle {
+                x: 0;
+                y: 0;
                 width: parent.width;
-                height: parent.height;
+                height: 20px;
+                background: #10141a;
+                clip: true;
+
+                // Bottom hairline separator
+                Rectangle {
+                    x: 0;
+                    y: parent.height - 1px;
+                    width: parent.width;
+                    height: 1px;
+                    background: #222a34;
+                }
+
+                // Crisp vector tick marks and unstretched MM:SS labels
+                for t in root.ruler-ticks: Rectangle {
+                    x: parent.width * t.ratio;
+                    y: 0;
+                    width: 48px;
+                    height: parent.height;
+
+                    Rectangle {
+                        x: 0;
+                        y: t.is-major ? 3px : 13px;
+                        width: 1px;
+                        height: t.is-major ? 16px : 6px;
+                        background: t.is-major ? #6e7c8e : #303844;
+                    }
+
+                    if t.label != "": Text {
+                        x: 4px;
+                        y: 3px;
+                        text: t.label;
+                        color: #a8b2c0;
+                        font-size: 9px;
+                        font-weight: 500;
+                    }
+                }
+            }
+
+            // Pure audio waveform + translucent cue blocks + VAD strip (no text inside bitmap)
+            Image {
+                x: 0;
+                y: 20px;
+                width: parent.width;
+                height: Math.max(1px, parent.height - 20px);
                 source: root.waveform-image;
                 image-fit: fill;
             }
@@ -143,12 +191,12 @@ export component WaveformTimeline inherits Rectangle {
                 animate x { duration: 65ms; easing: ease-out; }
             }
 
-            // Playhead cap pill
+            // Playhead cap pill on the native ruler bar
             Rectangle {
                 x: Math.clamp(parent.width * root.playhead-ratio - 28px, 4px, parent.width - 60px);
-                y: root.compact ? 2px : 3px;
+                y: 2px;
                 width: 56px;
-                height: 15px;
+                height: 16px;
                 border-radius: 3px;
                 background: #f43f5e;
                 animate x { duration: 65ms; easing: ease-out; }
