@@ -161,6 +161,7 @@ export component ProjectHubScreen inherits Rectangle {
                     // Left Card: New Subtitle in FA (RTL), Open Subtitle in EN (LTR)
                     Rectangle {
                         horizontal-stretch: 1;
+                        preferred-width: 0px;
                         height: 178px;
                         border-radius: 22px;
                         background: left-ta.pressed ? Tokens.bg-active : #1b1e26;
@@ -219,6 +220,7 @@ export component ProjectHubScreen inherits Rectangle {
                     // Right Card: Open Subtitle in FA (RTL), New Subtitle in EN (LTR)
                     Rectangle {
                         horizontal-stretch: 1;
+                        preferred-width: 0px;
                         height: 178px;
                         border-radius: 22px;
                         background: right-ta.pressed ? Tokens.bg-active : #1b1e26;
@@ -327,8 +329,8 @@ export component ProjectHubScreen inherits Rectangle {
 
                             Text {
                                 text: root.is-persian
-                                    ? "ریماکس فرمت · چسباندن چند زیرنویس سافت‌ساب · حالت ترکیبی"
-                                    : "Lossless remux · Multi-softsub attach · Single-pass combined";
+                                    ? "ریماکس فرمت · چند زیرنویس · حالت ترکیبی"
+                                    : "Remux · Multi-softsub · Combined";
                                 font-family: root.ui-font-family;
                                 font-size: 11px;
                                 color: Tokens.text-secondary;
