@@ -4046,9 +4046,17 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
     wire!(on_export_set_rtl_mode, |s: &mut UiState, idx: i32| {
         s.export_rtl_mode_idx = idx;
     });
-    wire0!(on_export_toggle_strip_styles, |s: &mut UiState| {
-        s.export_strip_styles = !s.export_strip_styles;
-    });
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_export_toggle_strip_styles(move || {
+            let mut s = st.borrow_mut();
+            s.export_strip_styles = !s.export_strip_styles;
+            if let Some(u) = uw.upgrade() {
+                sync_to_window(&u, &s);
+            }
+        });
+    }
     {
         let st = Rc::clone(&state);
         let uw = ui_weak.clone();
