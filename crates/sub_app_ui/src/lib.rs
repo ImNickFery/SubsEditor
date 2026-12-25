@@ -417,8 +417,8 @@ impl UiState {
         }
         let autosave_file = stable_autosave_filename(&self.active_project_id);
         if write_autosave_file {
-            let reg = FormatRegistry::default_registry();
-            if let Ok(bytes) = reg.save("srt", &self.ctrl.subtitle, &SaveOptions::default()) {
+            let reg = FormatRegistry::with_builtins();
+            if let Ok(bytes) = reg.save_bytes(&self.ctrl.subtitle, "srt", &SaveOptions::default()) {
                 let dest = autosave_dir().join(&autosave_file);
                 let tmp = autosave_dir().join(format!("{autosave_file}.tmp"));
                 if std::fs::write(&tmp, &bytes).is_ok() {
@@ -4209,9 +4209,8 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 return;
             }
             let committed = if let Some(start) = s.spotting_start_ms.take() {
-                let id = s
-                    .ctrl
-                    .commit_spotted_cue(start, s.playhead_ms.max(start + 900), 0, "New cue");
+                let end_ms = s.playhead_ms.max(start + 900);
+                let id = s.ctrl.commit_spotted_cue(start, end_ms, 0, "New cue");
                 s.active_cue_id = id;
                 s.mark_dirty();
                 true
