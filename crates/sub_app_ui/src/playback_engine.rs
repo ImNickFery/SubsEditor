@@ -17,7 +17,7 @@ const PLAYBACK_FPS: u64 = 16;
 const PLAYBACK_WIDTH: u32 = 480;
 
 #[cfg(target_os = "android")]
-type TrackSlot = Arc<Mutex<Option<jni::objects::GlobalRef>>>;
+type TrackSlot = Arc<Mutex<Option<jni::refs::Global<jni::objects::JObject<'static>>>>>;
 
 /// Manages continuous background audio + video streaming with synchronized clock and instant teardown.
 pub struct PlaybackEngine {
@@ -167,6 +167,8 @@ fn kill_child_slot(slot: &Arc<Mutex<Option<Child>>>) {
 
 #[cfg(target_os = "android")]
 fn flush_active_audio_track(track_slot: &TrackSlot) {
+    use jni::{jni_sig, jni_str};
+
     let Some(vm) = crate::updater_client::android_java_vm() else {
         return;
     };
@@ -176,13 +178,14 @@ fn flush_active_audio_track(track_slot: &TrackSlot) {
     let Some(ref global_track) = *guard else {
         return;
     };
-    if let Ok(mut env) = vm.attach_current_thread() {
-        let obj = global_track.as_obj();
-        let _ = env.call_method(obj, "pause", "()V", &[]);
-        let _ = env.exception_clear();
-        let _ = env.call_method(obj, "flush", "()V", &[]);
-        let _ = env.exception_clear();
-    }
+    let obj = global_track.as_obj();
+    let _ = vm.attach_current_thread(|env| -> jni::errors::Result<()> {
+        let _ = env.call_method(obj, jni_str!("pause"), jni_sig!("()V"), &[]);
+        env.exception_clear();
+        let _ = env.call_method(obj, jni_str!("flush"), jni_sig!("()V"), &[]);
+        env.exception_clear();
+        Ok(())
+    });
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -319,14 +322,12 @@ fn run_android_audio_stream(
     track_slot: TrackSlot,
 ) {
     use jni::objects::JValue;
+    use jni::{jni_sig, jni_str};
 
     if gen_counter.load(Ordering::SeqCst) != my_gen {
         return;
     }
     let Some(vm) = crate::updater_client::android_java_vm() else {
-        return;
-    };
-    let Ok(mut env) = vm.attach_current_thread() else {
         return;
     };
 
@@ -337,221 +338,243 @@ fn run_android_audio_stream(
     const USAGE_MEDIA: i32 = 1;
     const CONTENT_TYPE_MOVIE: i32 = 3;
 
-    let Ok(at_cls) = env.find_class("android/media/AudioTrack") else {
-        return;
-    };
-    let min_buf = env
-        .call_static_method(
-            &at_cls,
-            "getMinBufferSize",
-            "(III)I",
-            &[
-                JValue::Int(SAMPLE_RATE),
-                JValue::Int(CHANNEL_OUT_MONO),
-                JValue::Int(ENCODING_PCM_16BIT),
-            ],
-        )
-        .and_then(|v| v.i())
-        .unwrap_or(4096)
-        .max(3840);
-    // Tight buffer keeps pause/seek teardown instantaneous while preventing underruns
-    let buf_size = min_buf.max(7680);
+    let _ = vm.attach_current_thread(|env| -> jni::errors::Result<()> {
+        let Ok(at_cls) = env.find_class(jni_str!("android/media/AudioTrack")) else {
+            return Ok(());
+        };
+        let min_buf = env
+            .call_static_method(
+                &at_cls,
+                jni_str!("getMinBufferSize"),
+                jni_sig!("(III)I"),
+                &[
+                    JValue::Int(SAMPLE_RATE),
+                    JValue::Int(CHANNEL_OUT_MONO),
+                    JValue::Int(ENCODING_PCM_16BIT),
+                ],
+            )
+            .and_then(|v| v.i())
+            .unwrap_or(4096)
+            .max(3840);
+        // Tight buffer keeps pause/seek teardown instantaneous while preventing underruns
+        let buf_size = min_buf.max(7680);
 
-    // Build modern AudioAttributes + AudioFormat + AudioTrack.Builder (API 28+, zero deprecation warnings)
-    let track_res: Result<jni::objects::JObject<'_>, jni::errors::Error> = (|| {
-        let attr_b_cls = env.find_class("android/media/AudioAttributes$Builder")?;
-        let attr_b = env.new_object(attr_b_cls, "()V", &[])?;
-        let _ = env.call_method(
-            &attr_b,
-            "setUsage",
-            "(I)Landroid/media/AudioAttributes$Builder;",
-            &[JValue::Int(USAGE_MEDIA)],
-        )?;
-        let _ = env.call_method(
-            &attr_b,
-            "setContentType",
-            "(I)Landroid/media/AudioAttributes$Builder;",
-            &[JValue::Int(CONTENT_TYPE_MOVIE)],
-        )?;
-        let attrs = env
-            .call_method(&attr_b, "build", "()Landroid/media/AudioAttributes;", &[])?
-            .l()?;
+        // Build modern AudioAttributes + AudioFormat + AudioTrack.Builder (API 28+, zero deprecation warnings)
+        let track_res: jni::errors::Result<jni::objects::JObject<'_>> = (|| {
+            let attr_b_cls = env.find_class(jni_str!("android/media/AudioAttributes$Builder"))?;
+            let attr_b = env.new_object(&attr_b_cls, jni_sig!("()V"), &[])?;
+            let _ = env.call_method(
+                &attr_b,
+                jni_str!("setUsage"),
+                jni_sig!("(I)Landroid/media/AudioAttributes$Builder;"),
+                &[JValue::Int(USAGE_MEDIA)],
+            )?;
+            let _ = env.call_method(
+                &attr_b,
+                jni_str!("setContentType"),
+                jni_sig!("(I)Landroid/media/AudioAttributes$Builder;"),
+                &[JValue::Int(CONTENT_TYPE_MOVIE)],
+            )?;
+            let attrs = env
+                .call_method(
+                    &attr_b,
+                    jni_str!("build"),
+                    jni_sig!("()Landroid/media/AudioAttributes;"),
+                    &[],
+                )?
+                .l()?;
 
-        let fmt_b_cls = env.find_class("android/media/AudioFormat$Builder")?;
-        let fmt_b = env.new_object(fmt_b_cls, "()V", &[])?;
-        let _ = env.call_method(
-            &fmt_b,
-            "setSampleRate",
-            "(I)Landroid/media/AudioFormat$Builder;",
-            &[JValue::Int(SAMPLE_RATE)],
-        )?;
-        let _ = env.call_method(
-            &fmt_b,
-            "setEncoding",
-            "(I)Landroid/media/AudioFormat$Builder;",
-            &[JValue::Int(ENCODING_PCM_16BIT)],
-        )?;
-        let _ = env.call_method(
-            &fmt_b,
-            "setChannelMask",
-            "(I)Landroid/media/AudioFormat$Builder;",
-            &[JValue::Int(CHANNEL_OUT_MONO)],
-        )?;
-        let fmt = env
-            .call_method(&fmt_b, "build", "()Landroid/media/AudioFormat;", &[])?
-            .l()?;
+            let fmt_b_cls = env.find_class(jni_str!("android/media/AudioFormat$Builder"))?;
+            let fmt_b = env.new_object(&fmt_b_cls, jni_sig!("()V"), &[])?;
+            let _ = env.call_method(
+                &fmt_b,
+                jni_str!("setSampleRate"),
+                jni_sig!("(I)Landroid/media/AudioFormat$Builder;"),
+                &[JValue::Int(SAMPLE_RATE)],
+            )?;
+            let _ = env.call_method(
+                &fmt_b,
+                jni_str!("setEncoding"),
+                jni_sig!("(I)Landroid/media/AudioFormat$Builder;"),
+                &[JValue::Int(ENCODING_PCM_16BIT)],
+            )?;
+            let _ = env.call_method(
+                &fmt_b,
+                jni_str!("setChannelMask"),
+                jni_sig!("(I)Landroid/media/AudioFormat$Builder;"),
+                &[JValue::Int(CHANNEL_OUT_MONO)],
+            )?;
+            let fmt = env
+                .call_method(
+                    &fmt_b,
+                    jni_str!("build"),
+                    jni_sig!("()Landroid/media/AudioFormat;"),
+                    &[],
+                )?
+                .l()?;
 
-        let trk_b_cls = env.find_class("android/media/AudioTrack$Builder")?;
-        let trk_b = env.new_object(trk_b_cls, "()V", &[])?;
-        let _ = env.call_method(
-            &trk_b,
-            "setAudioAttributes",
-            "(Landroid/media/AudioAttributes;)Landroid/media/AudioTrack$Builder;",
-            &[JValue::Object(&attrs)],
-        )?;
-        let _ = env.call_method(
-            &trk_b,
-            "setAudioFormat",
-            "(Landroid/media/AudioFormat;)Landroid/media/AudioTrack$Builder;",
-            &[JValue::Object(&fmt)],
-        )?;
-        let _ = env.call_method(
-            &trk_b,
-            "setBufferSizeInBytes",
-            "(I)Landroid/media/AudioTrack$Builder;",
-            &[JValue::Int(buf_size)],
-        )?;
-        let _ = env.call_method(
-            &trk_b,
-            "setTransferMode",
-            "(I)Landroid/media/AudioTrack$Builder;",
-            &[JValue::Int(MODE_STREAM)],
-        )?;
-        env.call_method(&trk_b, "build", "()Landroid/media/AudioTrack;", &[])?
+            let trk_b_cls = env.find_class(jni_str!("android/media/AudioTrack$Builder"))?;
+            let trk_b = env.new_object(&trk_b_cls, jni_sig!("()V"), &[])?;
+            let _ = env.call_method(
+                &trk_b,
+                jni_str!("setAudioAttributes"),
+                jni_sig!("(Landroid/media/AudioAttributes;)Landroid/media/AudioTrack$Builder;"),
+                &[JValue::Object(&attrs)],
+            )?;
+            let _ = env.call_method(
+                &trk_b,
+                jni_str!("setAudioFormat"),
+                jni_sig!("(Landroid/media/AudioFormat;)Landroid/media/AudioTrack$Builder;"),
+                &[JValue::Object(&fmt)],
+            )?;
+            let _ = env.call_method(
+                &trk_b,
+                jni_str!("setBufferSizeInBytes"),
+                jni_sig!("(I)Landroid/media/AudioTrack$Builder;"),
+                &[JValue::Int(buf_size)],
+            )?;
+            let _ = env.call_method(
+                &trk_b,
+                jni_str!("setTransferMode"),
+                jni_sig!("(I)Landroid/media/AudioTrack$Builder;"),
+                &[JValue::Int(MODE_STREAM)],
+            )?;
+            env.call_method(
+                &trk_b,
+                jni_str!("build"),
+                jni_sig!("()Landroid/media/AudioTrack;"),
+                &[],
+            )?
             .l()
-    })();
+        })();
 
-    let Ok(track) = track_res else {
-        let _ = env.exception_clear();
-        return;
-    };
+        let Ok(track) = track_res else {
+            env.exception_clear();
+            return Ok(());
+        };
 
-    if (speed - 1.0).abs() > 0.01 {
-        let rate = ((SAMPLE_RATE as f32) * speed).round() as i32;
-        let _ = env.call_method(&track, "setPlaybackRate", "(I)I", &[JValue::Int(rate)]);
-        let _ = env.exception_clear();
-    }
+        if (speed - 1.0).abs() > 0.01 {
+            let rate = ((SAMPLE_RATE as f32) * speed).round() as i32;
+            let _ = env.call_method(
+                &track,
+                jni_str!("setPlaybackRate"),
+                jni_sig!("(I)I"),
+                &[JValue::Int(rate)],
+            );
+            env.exception_clear();
+        }
 
-    let Ok(global_track) = env.new_global_ref(&track) else {
-        let _ = env.call_method(&track, "release", "()V", &[]);
-        return;
-    };
+        let Ok(global_track) = env.new_global_ref(&track) else {
+            let _ = env.call_method(&track, jni_str!("release"), jni_sig!("()V"), &[]);
+            return Ok(());
+        };
 
-    let Ok(mut child) = Command::new(&ffmpeg)
-        .args([
-            "-nostdin",
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-ss",
-            &ss,
-            "-i",
-        ])
-        .arg(&video_path)
-        .args([
-            "-vn",
-            "-sn",
-            "-ac",
-            "1",
-            "-ar",
-            "24000",
-            "-f",
-            "s16le",
-            "pipe:1",
-        ])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-    else {
-        let _ = env.call_method(&track, "release", "()V", &[]);
-        return;
-    };
+        let Ok(mut child) = Command::new(&ffmpeg)
+            .args([
+                "-nostdin",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-ss",
+                &ss,
+                "-i",
+            ])
+            .arg(&video_path)
+            .args([
+                "-vn",
+                "-sn",
+                "-ac",
+                "1",
+                "-ar",
+                "24000",
+                "-f",
+                "s16le",
+                "pipe:1",
+            ])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+        else {
+            let _ = env.call_method(&track, jni_str!("release"), jni_sig!("()V"), &[]);
+            return Ok(());
+        };
 
-    let Some(mut stdout) = child.stdout.take() else {
-        let _ = child.kill();
-        let _ = env.call_method(&track, "release", "()V", &[]);
-        return;
-    };
-
-    if let Ok(mut slot) = a_slot.lock() {
-        if gen_counter.load(Ordering::SeqCst) != my_gen {
+        let Some(mut stdout) = child.stdout.take() else {
             let _ = child.kill();
-            let _ = child.wait();
-            let _ = env.call_method(&track, "release", "()V", &[]);
-            return;
+            let _ = env.call_method(&track, jni_str!("release"), jni_sig!("()V"), &[]);
+            return Ok(());
+        };
+
+        if let Ok(mut slot) = a_slot.lock() {
+            if gen_counter.load(Ordering::SeqCst) != my_gen {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = env.call_method(&track, jni_str!("release"), jni_sig!("()V"), &[]);
+                return Ok(());
+            }
+            *slot = Some(child);
         }
-        *slot = Some(child);
-    }
 
-    // Register active AudioTrack so `stop()` can immediately pause+flush it before teardown
-    if let Ok(mut tslot) = track_slot.lock() {
-        if gen_counter.load(Ordering::SeqCst) != my_gen {
-            let _ = env.call_method(&track, "release", "()V", &[]);
-            kill_child_slot(&a_slot);
-            return;
+        // Register active AudioTrack so `stop()` can immediately pause+flush it before teardown
+        if let Ok(mut tslot) = track_slot.lock() {
+            if gen_counter.load(Ordering::SeqCst) != my_gen {
+                let _ = env.call_method(&track, jni_str!("release"), jni_sig!("()V"), &[]);
+                kill_child_slot(&a_slot);
+                return Ok(());
+            }
+            *tslot = Some(global_track);
         }
-        *tslot = Some(global_track);
-    }
 
-    let _ = env.call_method(&track, "play", "()V", &[]);
-    let _ = env.exception_clear();
+        let _ = env.call_method(&track, jni_str!("play"), jni_sig!("()V"), &[]);
+        env.exception_clear();
 
-    // 40ms chunks (1920 bytes @ 24kHz mono s16le) for crisp stop/seek responsiveness
-    let mut chunk = vec![0u8; 1920];
-    let mut latched = false;
-    while gen_counter.load(Ordering::SeqCst) == my_gen {
-        match stdout.read(&mut chunk) {
-            Ok(0) | Err(_) => break,
-            Ok(n) => {
-                if gen_counter.load(Ordering::SeqCst) != my_gen {
-                    break;
-                }
-                if !latched {
-                    latched = true;
-                    let _ = latch_clock_origin(&clock_slot);
-                }
-                if let Ok(jarr) = env.byte_array_from_slice(&chunk[..n]) {
-                    let obj = jni::objects::JObject::from(jarr);
-                    let _ = env.call_method(
-                        &track,
-                        "write",
-                        "([BII)I",
-                        &[
-                            JValue::Object(&obj),
-                            JValue::Int(0),
-                            JValue::Int(n as i32),
-                        ],
-                    );
-                    let _ = env.exception_clear();
-                    let _ = env.delete_local_ref(obj);
+        // 40ms chunks (1920 bytes @ 24kHz mono s16le) for crisp stop/seek responsiveness
+        let mut chunk = vec![0u8; 1920];
+        let mut latched = false;
+        while gen_counter.load(Ordering::SeqCst) == my_gen {
+            match stdout.read(&mut chunk) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => {
+                    if gen_counter.load(Ordering::SeqCst) != my_gen {
+                        break;
+                    }
+                    if !latched {
+                        latched = true;
+                        let _ = latch_clock_origin(&clock_slot);
+                    }
+                    if let Ok(jarr) = env.byte_array_from_slice(&chunk[..n]) {
+                        let _ = env.call_method(
+                            &track,
+                            jni_str!("write"),
+                            jni_sig!("([BII)I"),
+                            &[
+                                JValue::Object(jarr.as_ref()),
+                                JValue::Int(0),
+                                JValue::Int(n as i32),
+                            ],
+                        );
+                        env.exception_clear();
+                        env.delete_local_ref(jarr);
+                    }
                 }
             }
         }
-    }
 
-    // Synchronized teardown under track_slot lock so `stop()` never races with `release()`
-    if let Ok(mut tslot) = track_slot.lock() {
-        let _ = tslot.take();
-        let _ = env.call_method(&track, "pause", "()V", &[]);
-        let _ = env.exception_clear();
-        let _ = env.call_method(&track, "flush", "()V", &[]);
-        let _ = env.exception_clear();
-        let _ = env.call_method(&track, "stop", "()V", &[]);
-        let _ = env.exception_clear();
-        let _ = env.call_method(&track, "release", "()V", &[]);
-        let _ = env.exception_clear();
-    }
-    if gen_counter.load(Ordering::SeqCst) == my_gen {
-        kill_child_slot(&a_slot);
-    }
+        // Synchronized teardown under track_slot lock so `stop()` never races with `release()`
+        if let Ok(mut tslot) = track_slot.lock() {
+            let _ = tslot.take();
+            let _ = env.call_method(&track, jni_str!("pause"), jni_sig!("()V"), &[]);
+            env.exception_clear();
+            let _ = env.call_method(&track, jni_str!("flush"), jni_sig!("()V"), &[]);
+            env.exception_clear();
+            let _ = env.call_method(&track, jni_str!("stop"), jni_sig!("()V"), &[]);
+            env.exception_clear();
+            let _ = env.call_method(&track, jni_str!("release"), jni_sig!("()V"), &[]);
+            env.exception_clear();
+        }
+        if gen_counter.load(Ordering::SeqCst) == my_gen {
+            kill_child_slot(&a_slot);
+        }
+        Ok(())
+    });
 }

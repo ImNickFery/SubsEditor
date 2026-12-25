@@ -68,7 +68,8 @@ pub fn platform_asset_hint() -> &'static str {
 static APP_DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
 
 #[cfg(target_os = "android")]
-static ANDROID_BRIDGE: OnceLock<(jni::JavaVM, jni::objects::GlobalRef)> = OnceLock::new();
+static ANDROID_BRIDGE: OnceLock<(jni::JavaVM, jni::refs::Global<jni::objects::JObject<'static>>)> =
+    OnceLock::new();
 
 /// Returns the cached Android `JavaVM` reference for pure Rust JNI audio playback.
 #[cfg(target_os = "android")]
@@ -85,6 +86,7 @@ const ACTION_INSTALL_STATUS: &str = "dev.subs.editor.ACTION_INSTALL_STATUS";
 #[cfg(target_os = "android")]
 pub fn handle_install_callback_intent(app: &slint::android::AndroidApp) -> bool {
     use jni::objects::{JObject, JString, JValue};
+    use jni::{jni_sig, jni_str};
 
     let vm_ptr = app.vm_as_ptr().cast::<jni::sys::JavaVM>();
     let act_ptr = app.activity_as_ptr().cast::<jni::sys::_jobject>();
@@ -92,80 +94,86 @@ pub fn handle_install_callback_intent(app: &slint::android::AndroidApp) -> bool 
         return false;
     }
     // SAFETY: `android-activity` guarantees these pointers remain valid for this Activity's lifetime.
-    let Ok(vm) = (unsafe { jni::JavaVM::from_raw(vm_ptr) }) else {
-        return false;
-    };
-    let Ok(mut env) = vm.attach_current_thread() else {
-        return false;
-    };
-    let activity = unsafe { JObject::from_raw(act_ptr) };
+    let vm = jni::JavaVM::singleton().unwrap_or_else(|_| unsafe { jni::JavaVM::from_raw(vm_ptr) });
+    vm.attach_current_thread(|env| -> jni::errors::Result<bool> {
+        let activity = unsafe { JObject::from_raw(env, act_ptr) };
 
-    let Ok(intent) = env
-        .call_method(&activity, "getIntent", "()Landroid/content/Intent;", &[])
-        .and_then(|v| v.l())
-    else {
-        let _ = env.exception_clear();
-        return false;
-    };
-    if intent.is_null() {
-        return false;
-    }
+        let Ok(intent) = env
+            .call_method(
+                &activity,
+                jni_str!("getIntent"),
+                jni_sig!("()Landroid/content/Intent;"),
+                &[],
+            )
+            .and_then(|v| v.l())
+        else {
+            env.exception_clear();
+            return Ok(false);
+        };
+        if intent.as_raw().is_null() {
+            return Ok(false);
+        }
 
-    let action_str: String = env
-        .call_method(&intent, "getAction", "()Ljava/lang/String;", &[])
-        .and_then(|v| v.l())
-        .ok()
-        .filter(|o| !o.is_null())
-        .and_then(|o| {
-            let js: JString = o.into();
-            env.get_string(&js).ok().map(String::from)
-        })
-        .unwrap_or_default();
-
-    if action_str != ACTION_INSTALL_STATUS {
-        return false;
-    }
-
-    // Read PackageInstaller.EXTRA_STATUS ("android.content.pm.extra.STATUS")
-    if let Ok(key_status) = env.new_string("android.content.pm.extra.STATUS") {
-        let status = env
+        let action_str: String = env
             .call_method(
                 &intent,
-                "getIntExtra",
-                "(Ljava/lang/String;I)I",
-                &[JValue::Object(&key_status.into()), JValue::Int(-99)],
+                jni_str!("getAction"),
+                jni_sig!("()Ljava/lang/String;"),
+                &[],
             )
-            .and_then(|v| v.i())
-            .unwrap_or(-99);
+            .and_then(|v| v.l())
+            .ok()
+            .filter(|o| !o.as_raw().is_null())
+            .and_then(|o| env.cast_local::<JString>(o).ok())
+            .and_then(|js| js.try_to_string(env).ok())
+            .unwrap_or_default();
 
-        eprintln!("SubsEditor installer callback: status={status}");
+        if action_str != ACTION_INSTALL_STATUS {
+            return Ok(false);
+        }
 
-        // PackageInstaller.STATUS_PENDING_USER_ACTION == -1 -> open native system confirm sheet
-        if status == -1
-            && let Ok(key_intent) = env.new_string("android.intent.extra.INTENT")
-            && let Ok(confirm_obj) = env
+        // Read PackageInstaller.EXTRA_STATUS ("android.content.pm.extra.STATUS")
+        if let Ok(key_status) = env.new_string("android.content.pm.extra.STATUS") {
+            let status = env
                 .call_method(
                     &intent,
-                    "getParcelableExtra",
-                    "(Ljava/lang/String;)Landroid/os/Parcelable;",
-                    &[JValue::Object(&key_intent.into())],
+                    jni_str!("getIntExtra"),
+                    jni_sig!("(Ljava/lang/String;I)I"),
+                    &[JValue::Object(key_status.as_ref()), JValue::Int(-99)],
                 )
-                .and_then(|v| v.l())
-            && !confirm_obj.is_null()
-        {
-            let _ = env.call_method(
-                &activity,
-                "startActivity",
-                "(Landroid/content/Intent;)V",
-                &[JValue::Object(&confirm_obj)],
-            );
-        }
-    }
+                .and_then(|v| v.i())
+                .unwrap_or(-99);
 
-    if env.exception_check().unwrap_or(false) {
-        let _ = env.exception_clear();
-    }
-    true
+            eprintln!("SubsEditor installer callback: status={status}");
+
+            // PackageInstaller.STATUS_PENDING_USER_ACTION == -1 -> open native system confirm sheet
+            if status == -1
+                && let Ok(key_intent) = env.new_string("android.intent.extra.INTENT")
+                && let Ok(confirm_obj) = env
+                    .call_method(
+                        &intent,
+                        jni_str!("getParcelableExtra"),
+                        jni_sig!("(Ljava/lang/String;)Landroid/os/Parcelable;"),
+                        &[JValue::Object(key_intent.as_ref())],
+                    )
+                    .and_then(|v| v.l())
+                && !confirm_obj.as_raw().is_null()
+            {
+                let _ = env.call_method(
+                    &activity,
+                    jni_str!("startActivity"),
+                    jni_sig!("(Landroid/content/Intent;)V"),
+                    &[JValue::Object(&confirm_obj)],
+                );
+            }
+        }
+
+        if env.exception_check() {
+            env.exception_clear();
+        }
+        Ok(true)
+    })
+    .unwrap_or(false)
 }
 
 /// Captures Android runtime handles once during `android_main` for pure Rust `PackageInstaller` JNI.
@@ -178,15 +186,16 @@ pub fn register_android_app(app: &slint::android::AndroidApp) {
     let act_ptr = app.activity_as_ptr().cast::<jni::sys::_jobject>();
     if !vm_ptr.is_null() && !act_ptr.is_null() {
         // SAFETY: `android-activity` guarantees these pointers remain valid for the activity lifetime.
-        let vm_res = unsafe { jni::JavaVM::from_raw(vm_ptr) };
-        if let Ok(vm) = vm_res {
-            let global_opt = vm.attach_current_thread().ok().and_then(|env| {
-                let act_obj = unsafe { jni::objects::JObject::from_raw(act_ptr) };
-                env.new_global_ref(act_obj).ok()
-            });
-            if let Some(global) = global_opt {
-                let _ = ANDROID_BRIDGE.set((vm, global));
-            }
+        let vm =
+            jni::JavaVM::singleton().unwrap_or_else(|_| unsafe { jni::JavaVM::from_raw(vm_ptr) });
+        let global_opt = vm
+            .attach_current_thread(|env| {
+                let act_obj = unsafe { jni::objects::JObject::from_raw(env, act_ptr) };
+                env.new_global_ref(&act_obj)
+            })
+            .ok();
+        if let Some(global) = global_opt {
+            let _ = ANDROID_BRIDGE.set((vm, global));
         }
     }
 }
@@ -290,10 +299,18 @@ pub enum UpdateCheckOutcome {
 }
 
 fn make_agent() -> ureq::Agent {
-    ureq::AgentBuilder::new()
-        .timeout_connect(Duration::from_secs(20))
-        .timeout_read(Duration::from_secs(60))
+    let crypto = std::sync::Arc::new(rustls::crypto::ring::default_provider());
+    ureq::Agent::config_builder()
+        .timeout_connect(Some(Duration::from_secs(20)))
+        .timeout_per_read(Some(Duration::from_secs(60)))
+        .tls_config(
+            ureq::tls::TlsConfig::builder()
+                .provider(ureq::tls::TlsProvider::Rustls)
+                .unversioned_rustls_crypto_provider(crypto)
+                .build(),
+        )
         .build()
+        .new_agent()
 }
 
 /// Checks the configured release URL synchronously (call on a background thread),
@@ -307,17 +324,17 @@ pub fn check_for_update_blocking(url: &str, token: &str) -> UpdateCheckOutcome {
     for attempt in 0..2 {
         let mut req = agent
             .get(url.trim())
-            .set("Accept", "application/vnd.github+json")
-            .set("User-Agent", &format!("SubsEditor/{}", current_version()));
+            .header("Accept", "application/vnd.github+json")
+            .header("User-Agent", &format!("SubsEditor/{}", current_version()));
         if !tok.is_empty() {
-            req = req.set("Authorization", &format!("Bearer {tok}"));
+            req = req.header("Authorization", &format!("Bearer {tok}"));
         }
         match req.call() {
             Ok(r) => {
                 resp_opt = Some(r);
                 break;
             }
-            Err(ureq::Error::Status(404 | 401 | 403, _)) => {
+            Err(ureq::Error::StatusCode(404 | 401 | 403)) => {
                 return UpdateCheckOutcome::Failed(
                     "Repo is private or requires a GitHub token (401/403/404)".to_string(),
                 );
@@ -331,11 +348,11 @@ pub fn check_for_update_blocking(url: &str, token: &str) -> UpdateCheckOutcome {
         }
     }
 
-    let Some(resp) = resp_opt else {
+    let Some(mut resp) = resp_opt else {
         return UpdateCheckOutcome::Failed(last_err);
     };
 
-    let body = match resp.into_string() {
+    let body = match resp.body_mut().read_to_string() {
         Ok(b) => b,
         Err(e) => return UpdateCheckOutcome::Failed(format!("Read error: {e}")),
     };
@@ -394,10 +411,10 @@ pub fn download_asset_blocking(
     for attempt in 0..2 {
         let mut req = agent
             .get(url.trim())
-            .set("Accept", "application/octet-stream")
-            .set("User-Agent", &format!("SubsEditor/{}", current_version()));
+            .header("Accept", "application/octet-stream")
+            .header("User-Agent", &format!("SubsEditor/{}", current_version()));
         if !tok.is_empty() {
-            req = req.set("Authorization", &format!("Bearer {tok}"));
+            req = req.header("Authorization", &format!("Bearer {tok}"));
         }
 
         let resp = match req.call() {
@@ -412,14 +429,11 @@ pub fn download_asset_blocking(
             }
         };
 
-        let total_len: u64 = resp
-            .header("Content-Length")
-            .and_then(|s| s.parse().ok())
-            .unwrap_or(0);
+        let total_len: u64 = resp.body().content_length().unwrap_or(0);
 
         let part = updates_dir.join(format!("{final_name}.part"));
         let mut out = File::create(&part).map_err(|e| format!("File create failed: {e}"))?;
-        let mut reader = resp.into_reader();
+        let mut reader = resp.into_body().into_reader();
         let mut buf = [0u8; 32 * 1024];
         let mut received: u64 = 0;
         let mut last_pct: i32 = -1;
@@ -499,274 +513,338 @@ pub fn download_asset_blocking(
 #[cfg(target_os = "android")]
 pub fn install_downloaded_package(apk_path: &std::path::Path, is_persian: bool) -> Result<String, String> {
     use jni::objects::{JObject, JValue};
+    use jni::{jni_sig, jni_str};
 
     let (vm, activity_ref) = ANDROID_BRIDGE
         .get()
         .ok_or_else(|| "Android runtime handle unavailable".to_string())?;
-    let mut env = vm
-        .attach_current_thread()
-        .map_err(|e| format!("JNI attach failed: {e}"))?;
     let activity = activity_ref.as_obj();
 
-    // 1. Check PackageManager.canRequestPackageInstalls() (API 26+)
-    let pm = env
-        .call_method(
-            activity,
-            "getPackageManager",
-            "()Landroid/content/pm/PackageManager;",
-            &[],
-        )
-        .and_then(|v| v.l())
-        .map_err(|e| format!("getPackageManager failed: {e}"))?;
-
-    let can_install = env
-        .call_method(&pm, "canRequestPackageInstalls", "()Z", &[])
-        .and_then(|v| v.z())
-        .unwrap_or(false);
-
-    if !can_install {
-        let action = env
-            .new_string("android.settings.MANAGE_UNKNOWN_APP_SOURCES")
-            .map_err(|e| format!("new_string failed: {e}"))?;
-        let pkg_uri_str = env
-            .new_string("package:dev.subs.editor")
-            .map_err(|e| format!("new_string failed: {e}"))?;
-        let uri_cls = env
-            .find_class("android/net/Uri")
-            .map_err(|e| format!("find_class Uri failed: {e}"))?;
-        let uri = env
-            .call_static_method(
-                uri_cls,
-                "parse",
-                "(Ljava/lang/String;)Landroid/net/Uri;",
-                &[JValue::Object(&pkg_uri_str.into())],
-            )
-            .and_then(|v| v.l())
-            .map_err(|e| format!("Uri.parse failed: {e}"))?;
-        let intent_cls = env
-            .find_class("android/content/Intent")
-            .map_err(|e| format!("find_class Intent failed: {e}"))?;
-        let intent = env
-            .new_object(
-                intent_cls,
-                "(Ljava/lang/String;Landroid/net/Uri;)V",
-                &[JValue::Object(&action.into()), JValue::Object(&uri)],
-            )
-            .map_err(|e| format!("Intent ctor failed: {e}"))?;
-        let _ = env.call_method(
-            &intent,
-            "addFlags",
-            "(I)Landroid/content/Intent;",
-            &[JValue::Int(0x1000_0000)], // FLAG_ACTIVITY_NEW_TASK
-        );
-        let _ = env.call_method(
-            activity,
-            "startActivity",
-            "(Landroid/content/Intent;)V",
-            &[JValue::Object(&intent)],
-        );
-        return Ok(if is_persian {
-            "مجوز «نصب از منابع ناشناخته» را فعال کنید و دوباره روی دانلود و نصب بزنید (فایل ذخیره شده است)".to_string()
-        } else {
-            "Allow Install Unknown Apps, then tap Download & Install again (APK cached)".to_string()
-        });
-    }
-
-    // 2. Stream APK into PackageInstaller.Session
-    let file_bytes = fs::read(apk_path).map_err(|e| format!("APK read failed: {e}"))?;
-    let file_len = file_bytes.len() as i64;
-
-    let installer = env
-        .call_method(
-            &pm,
-            "getPackageInstaller",
-            "()Landroid/content/pm/PackageInstaller;",
-            &[],
-        )
-        .and_then(|v| v.l())
-        .map_err(|e| format!("getPackageInstaller failed: {e}"))?;
-
-    let params_cls = env
-        .find_class("android/content/pm/PackageInstaller$SessionParams")
-        .map_err(|e| format!("find_class SessionParams failed: {e}"))?;
-    let params = env
-        .new_object(params_cls, "(I)V", &[JValue::Int(1)]) // MODE_FULL_INSTALL = 1
-        .map_err(|e| format!("SessionParams ctor failed: {e}"))?;
-    let _ = env.call_method(&params, "setSize", "(J)V", &[JValue::Long(file_len)]);
-
-    let session_id = env
-        .call_method(
-            &installer,
-            "createSession",
-            "(Landroid/content/pm/PackageInstaller$SessionParams;)I",
-            &[JValue::Object(&params)],
-        )
-        .and_then(|v| v.i())
-        .map_err(|e| format!("createSession failed: {e}"))?;
-
-    let session = env
-        .call_method(
-            &installer,
-            "openSession",
-            "(I)Landroid/content/pm/PackageInstaller$Session;",
-            &[JValue::Int(session_id)],
-        )
-        .and_then(|v| v.l())
-        .map_err(|e| format!("openSession failed: {e}"))?;
-
-    let entry_name = env
-        .new_string("base.apk")
-        .map_err(|e| format!("new_string base.apk failed: {e}"))?;
-    let out_stream = env
-        .call_method(
-            &session,
-            "openWrite",
-            "(Ljava/lang/String;JJ)Ljava/io/OutputStream;",
-            &[
-                JValue::Object(&entry_name.into()),
-                JValue::Long(0),
-                JValue::Long(file_len),
-            ],
-        )
-        .and_then(|v| v.l())
-        .map_err(|e| {
-            let _ = env.call_method(&session, "abandon", "()V", &[]);
-            format!("openWrite failed: {e}")
-        })?;
-
-    for chunk in file_bytes.chunks(64 * 1024) {
-        let jbytes = env
-            .byte_array_from_slice(chunk)
-            .map_err(|e| format!("byte_array_from_slice failed: {e}"))?;
-        let obj: JObject = jbytes.into();
-        env.call_method(&out_stream, "write", "([B)V", &[JValue::Object(&obj)])
-            .map_err(|e| format!("OutputStream.write failed: {e}"))?;
-    }
-
-    env.call_method(
-        &session,
-        "fsync",
-        "(Ljava/io/OutputStream;)V",
-        &[JValue::Object(&out_stream)],
-    )
-    .map_err(|e| format!("session.fsync failed: {e}"))?;
-    let _ = env.call_method(&out_stream, "close", "()V", &[]);
-
-    // 3. Commit session with explicit mutable Activity PendingIntent so Android 10–15 invokes
-    //    `handle_install_callback_intent` which immediately launches the system confirmation sheet
-    let activity_cls = env
-        .get_object_class(activity)
-        .map_err(|e| format!("get_object_class failed: {e}"))?;
-    let cls_obj: JObject = activity_cls.into();
-    let intent_cls = env
-        .find_class("android/content/Intent")
-        .map_err(|e| format!("find_class Intent failed: {e}"))?;
-    let status_intent = env
-        .new_object(
-            &intent_cls,
-            "(Landroid/content/Context;Ljava/lang/Class;)V",
-            &[JValue::Object(activity), JValue::Object(&cls_obj)],
-        )
-        .map_err(|e| format!("status Intent ctor failed: {e}"))?;
-    let action = env
-        .new_string(ACTION_INSTALL_STATUS)
-        .map_err(|e| format!("new_string action failed: {e}"))?;
-    let _ = env.call_method(
-        &status_intent,
-        "setAction",
-        "(Ljava/lang/String;)Landroid/content/Intent;",
-        &[JValue::Object(&action.into())],
-    );
-
-    // Android 14/15 (API 34+): explicitly opt in PendingIntent creator BAL privileges
-    // (`ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED = 1`) so PackageInstaller
-    // can launch our NativeActivity trampoline while Subs Editor is visible.
-    let opts_bundle: Option<JObject> = env
-        .find_class("android/app/ActivityOptions")
-        .ok()
-        .and_then(|ao_cls| {
-            let opts = env
-                .call_static_method(ao_cls, "makeBasic", "()Landroid/app/ActivityOptions;", &[])
-                .ok()?
-                .l()
-                .ok()?;
-            if env
+    let attached: Result<Result<String, String>, jni::errors::Error> =
+        vm.attach_current_thread(|env| {
+            // 1. Check PackageManager.canRequestPackageInstalls() (API 26+)
+            let pm = match env
                 .call_method(
-                    &opts,
-                    "setPendingIntentCreatorBackgroundActivityStartMode",
-                    "(I)Landroid/app/ActivityOptions;",
-                    &[JValue::Int(1)],
+                    activity,
+                    jni_str!("getPackageManager"),
+                    jni_sig!("()Landroid/content/pm/PackageManager;"),
+                    &[],
                 )
-                .is_err()
+                .and_then(|v| v.l())
             {
-                let _ = env.exception_clear();
+                Ok(v) => v,
+                Err(e) => return Ok(Err(format!("getPackageManager failed: {e}"))),
+            };
+
+            let can_install = env
+                .call_method(&pm, jni_str!("canRequestPackageInstalls"), jni_sig!("()Z"), &[])
+                .and_then(|v| v.z())
+                .unwrap_or(false);
+
+            if !can_install {
+                let Ok(action) = env.new_string("android.settings.MANAGE_UNKNOWN_APP_SOURCES") else {
+                    return Ok(Err("new_string failed".to_string()));
+                };
+                let Ok(pkg_uri_str) = env.new_string("package:dev.subs.editor") else {
+                    return Ok(Err("new_string failed".to_string()));
+                };
+                let Ok(uri_cls) = env.find_class(jni_str!("android/net/Uri")) else {
+                    return Ok(Err("find_class Uri failed".to_string()));
+                };
+                let uri = match env
+                    .call_static_method(
+                        &uri_cls,
+                        jni_str!("parse"),
+                        jni_sig!("(Ljava/lang/String;)Landroid/net/Uri;"),
+                        &[JValue::Object(pkg_uri_str.as_ref())],
+                    )
+                    .and_then(|v| v.l())
+                {
+                    Ok(v) => v,
+                    Err(e) => return Ok(Err(format!("Uri.parse failed: {e}"))),
+                };
+                let Ok(intent_cls) = env.find_class(jni_str!("android/content/Intent")) else {
+                    return Ok(Err("find_class Intent failed".to_string()));
+                };
+                let intent = match env.new_object(
+                    &intent_cls,
+                    jni_sig!("(Ljava/lang/String;Landroid/net/Uri;)V"),
+                    &[JValue::Object(action.as_ref()), JValue::Object(&uri)],
+                ) {
+                    Ok(v) => v,
+                    Err(e) => return Ok(Err(format!("Intent ctor failed: {e}"))),
+                };
+                let _ = env.call_method(
+                    &intent,
+                    jni_str!("addFlags"),
+                    jni_sig!("(I)Landroid/content/Intent;"),
+                    &[JValue::Int(0x1000_0000)], // FLAG_ACTIVITY_NEW_TASK
+                );
+                let _ = env.call_method(
+                    activity,
+                    jni_str!("startActivity"),
+                    jni_sig!("(Landroid/content/Intent;)V"),
+                    &[JValue::Object(&intent)],
+                );
+                return Ok(Ok(if is_persian {
+                    "مجوز «نصب از منابع ناشناخته» را فعال کنید و دوباره روی دانلود و نصب بزنید (فایل ذخیره شده است)".to_string()
+                } else {
+                    "Allow Install Unknown Apps, then tap Download & Install again (APK cached)".to_string()
+                }));
             }
-            env.call_method(&opts, "toBundle", "()Landroid/os/Bundle;", &[])
-                .ok()?
-                .l()
+
+            // 2. Stream APK into PackageInstaller.Session
+            let file_bytes = match fs::read(apk_path) {
+                Ok(b) => b,
+                Err(e) => return Ok(Err(format!("APK read failed: {e}"))),
+            };
+            let file_len = file_bytes.len() as i64;
+
+            let installer = match env
+                .call_method(
+                    &pm,
+                    jni_str!("getPackageInstaller"),
+                    jni_sig!("()Landroid/content/pm/PackageInstaller;"),
+                    &[],
+                )
+                .and_then(|v| v.l())
+            {
+                Ok(v) => v,
+                Err(e) => return Ok(Err(format!("getPackageInstaller failed: {e}"))),
+            };
+
+            let Ok(params_cls) =
+                env.find_class(jni_str!("android/content/pm/PackageInstaller$SessionParams"))
+            else {
+                return Ok(Err("find_class SessionParams failed".to_string()));
+            };
+            let params = match env.new_object(
+                &params_cls,
+                jni_sig!("(I)V"),
+                &[JValue::Int(1)], // MODE_FULL_INSTALL = 1
+            ) {
+                Ok(v) => v,
+                Err(e) => return Ok(Err(format!("SessionParams ctor failed: {e}"))),
+            };
+            let _ = env.call_method(
+                &params,
+                jni_str!("setSize"),
+                jni_sig!("(J)V"),
+                &[JValue::Long(file_len)],
+            );
+
+            let session_id = match env
+                .call_method(
+                    &installer,
+                    jni_str!("createSession"),
+                    jni_sig!("(Landroid/content/pm/PackageInstaller$SessionParams;)I"),
+                    &[JValue::Object(&params)],
+                )
+                .and_then(|v| v.i())
+            {
+                Ok(v) => v,
+                Err(e) => return Ok(Err(format!("createSession failed: {e}"))),
+            };
+
+            let session = match env
+                .call_method(
+                    &installer,
+                    jni_str!("openSession"),
+                    jni_sig!("(I)Landroid/content/pm/PackageInstaller$Session;"),
+                    &[JValue::Int(session_id)],
+                )
+                .and_then(|v| v.l())
+            {
+                Ok(v) => v,
+                Err(e) => return Ok(Err(format!("openSession failed: {e}"))),
+            };
+
+            let Ok(entry_name) = env.new_string("base.apk") else {
+                return Ok(Err("new_string base.apk failed".to_string()));
+            };
+            let out_stream = match env
+                .call_method(
+                    &session,
+                    jni_str!("openWrite"),
+                    jni_sig!("(Ljava/lang/String;JJ)Ljava/io/OutputStream;"),
+                    &[
+                        JValue::Object(entry_name.as_ref()),
+                        JValue::Long(0),
+                        JValue::Long(file_len),
+                    ],
+                )
+                .and_then(|v| v.l())
+            {
+                Ok(v) => v,
+                Err(e) => {
+                    let _ = env.call_method(&session, jni_str!("abandon"), jni_sig!("()V"), &[]);
+                    return Ok(Err(format!("openWrite failed: {e}")));
+                }
+            };
+
+            for chunk in file_bytes.chunks(64 * 1024) {
+                let jbytes = match env.byte_array_from_slice(chunk) {
+                    Ok(v) => v,
+                    Err(e) => return Ok(Err(format!("byte_array_from_slice failed: {e}"))),
+                };
+                if let Err(e) = env.call_method(
+                    &out_stream,
+                    jni_str!("write"),
+                    jni_sig!("([B)V"),
+                    &[JValue::Object(jbytes.as_ref())],
+                ) {
+                    env.delete_local_ref(jbytes);
+                    return Ok(Err(format!("OutputStream.write failed: {e}")));
+                }
+                env.delete_local_ref(jbytes);
+            }
+
+            if let Err(e) = env.call_method(
+                &session,
+                jni_str!("fsync"),
+                jni_sig!("(Ljava/io/OutputStream;)V"),
+                &[JValue::Object(&out_stream)],
+            ) {
+                return Ok(Err(format!("session.fsync failed: {e}")));
+            }
+            let _ = env.call_method(&out_stream, jni_str!("close"), jni_sig!("()V"), &[]);
+
+            // 3. Commit session with explicit mutable Activity PendingIntent so Android 10–15 invokes
+            //    `handle_install_callback_intent` which immediately launches the system confirmation sheet
+            let activity_cls = match env.get_object_class(activity) {
+                Ok(v) => v,
+                Err(e) => return Ok(Err(format!("get_object_class failed: {e}"))),
+            };
+            let intent_cls = match env.find_class(jni_str!("android/content/Intent")) {
+                Ok(v) => v,
+                Err(e) => return Ok(Err(format!("find_class Intent failed: {e}"))),
+            };
+            let status_intent = match env.new_object(
+                &intent_cls,
+                jni_sig!("(Landroid/content/Context;Ljava/lang/Class;)V"),
+                &[JValue::Object(activity), JValue::Object(activity_cls.as_ref())],
+            ) {
+                Ok(v) => v,
+                Err(e) => return Ok(Err(format!("status Intent ctor failed: {e}"))),
+            };
+            let Ok(action) = env.new_string(ACTION_INSTALL_STATUS) else {
+                return Ok(Err("new_string action failed".to_string()));
+            };
+            let _ = env.call_method(
+                &status_intent,
+                jni_str!("setAction"),
+                jni_sig!("(Ljava/lang/String;)Landroid/content/Intent;"),
+                &[JValue::Object(action.as_ref())],
+            );
+
+            // Android 14/15 (API 34+): explicitly opt in PendingIntent creator BAL privileges
+            // (`ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED = 1`) so PackageInstaller
+            // can launch our NativeActivity trampoline while Subs Editor is visible.
+            let opts_bundle: Option<JObject> = env
+                .find_class(jni_str!("android/app/ActivityOptions"))
                 .ok()
+                .and_then(|ao_cls| {
+                    let opts = env
+                        .call_static_method(
+                            &ao_cls,
+                            jni_str!("makeBasic"),
+                            jni_sig!("()Landroid/app/ActivityOptions;"),
+                            &[],
+                        )
+                        .ok()?
+                        .l()
+                        .ok()?;
+                    if env
+                        .call_method(
+                            &opts,
+                            jni_str!("setPendingIntentCreatorBackgroundActivityStartMode"),
+                            jni_sig!("(I)Landroid/app/ActivityOptions;"),
+                            &[JValue::Int(1)],
+                        )
+                        .is_err()
+                    {
+                        env.exception_clear();
+                    }
+                    env.call_method(&opts, jni_str!("toBundle"), jni_sig!("()Landroid/os/Bundle;"), &[])
+                        .ok()?
+                        .l()
+                        .ok()
+                });
+            if env.exception_check() {
+                env.exception_clear();
+            }
+
+            let pi_cls = match env.find_class(jni_str!("android/app/PendingIntent")) {
+                Ok(v) => v,
+                Err(e) => return Ok(Err(format!("find_class PendingIntent failed: {e}"))),
+            };
+            // FLAG_UPDATE_CURRENT (0x0800_0000) | FLAG_MUTABLE (0x0200_0000)
+            let pending = match if let Some(bundle) = opts_bundle {
+                env.call_static_method(
+                    &pi_cls,
+                    jni_str!("getActivity"),
+                    jni_sig!("(Landroid/content/Context;ILandroid/content/Intent;ILandroid/os/Bundle;)Landroid/app/PendingIntent;"),
+                    &[
+                        JValue::Object(activity),
+                        JValue::Int(session_id),
+                        JValue::Object(&status_intent),
+                        JValue::Int(0x0A00_0000),
+                        JValue::Object(&bundle),
+                    ],
+                )
+            } else {
+                env.call_static_method(
+                    &pi_cls,
+                    jni_str!("getActivity"),
+                    jni_sig!("(Landroid/content/Context;ILandroid/content/Intent;I)Landroid/app/PendingIntent;"),
+                    &[
+                        JValue::Object(activity),
+                        JValue::Int(session_id),
+                        JValue::Object(&status_intent),
+                        JValue::Int(0x0A00_0000),
+                    ],
+                )
+            }
+            .and_then(|v| v.l())
+            {
+                Ok(v) => v,
+                Err(e) => return Ok(Err(format!("PendingIntent.getActivity failed: {e}"))),
+            };
+
+            let sender = match env
+                .call_method(
+                    &pending,
+                    jni_str!("getIntentSender"),
+                    jni_sig!("()Landroid/content/IntentSender;"),
+                    &[],
+                )
+                .and_then(|v| v.l())
+            {
+                Ok(v) => v,
+                Err(e) => return Ok(Err(format!("getIntentSender failed: {e}"))),
+            };
+
+            if let Err(e) = env.call_method(
+                &session,
+                jni_str!("commit"),
+                jni_sig!("(Landroid/content/IntentSender;)V"),
+                &[JValue::Object(&sender)],
+            ) {
+                return Ok(Err(format!("session.commit failed: {e}")));
+            }
+            let _ = env.call_method(&session, jni_str!("close"), jni_sig!("()V"), &[]);
+
+            Ok(Ok(if is_persian {
+                "پنجره نصب سیستم باز شد — برای تکمیل، روی به‌روزرسانی بزنید".to_string()
+            } else {
+                "System installer opened — confirm update to finish".to_string()
+            }))
         });
-    if env.exception_check().unwrap_or(false) {
-        let _ = env.exception_clear();
+
+    match attached {
+        Ok(res) => res,
+        Err(e) => Err(format!("JNI attach failed: {e}")),
     }
-
-    let pi_cls = env
-        .find_class("android/app/PendingIntent")
-        .map_err(|e| format!("find_class PendingIntent failed: {e}"))?;
-    // FLAG_UPDATE_CURRENT (0x0800_0000) | FLAG_MUTABLE (0x0200_0000)
-    let pending = if let Some(bundle) = opts_bundle {
-        env.call_static_method(
-            &pi_cls,
-            "getActivity",
-            "(Landroid/content/Context;ILandroid/content/Intent;ILandroid/os/Bundle;)Landroid/app/PendingIntent;",
-            &[
-                JValue::Object(activity),
-                JValue::Int(session_id),
-                JValue::Object(&status_intent),
-                JValue::Int(0x0A00_0000),
-                JValue::Object(&bundle),
-            ],
-        )
-    } else {
-        env.call_static_method(
-            &pi_cls,
-            "getActivity",
-            "(Landroid/content/Context;ILandroid/content/Intent;I)Landroid/app/PendingIntent;",
-            &[
-                JValue::Object(activity),
-                JValue::Int(session_id),
-                JValue::Object(&status_intent),
-                JValue::Int(0x0A00_0000),
-            ],
-        )
-    }
-    .and_then(|v| v.l())
-    .map_err(|e| format!("PendingIntent.getActivity failed: {e}"))?;
-
-    let sender = env
-        .call_method(
-            &pending,
-            "getIntentSender",
-            "()Landroid/content/IntentSender;",
-            &[],
-        )
-        .and_then(|v| v.l())
-        .map_err(|e| format!("getIntentSender failed: {e}"))?;
-
-    env.call_method(
-        &session,
-        "commit",
-        "(Landroid/content/IntentSender;)V",
-        &[JValue::Object(&sender)],
-    )
-    .map_err(|e| format!("session.commit failed: {e}"))?;
-    let _ = env.call_method(&session, "close", "()V", &[]);
-
-    Ok(if is_persian {
-        "پنجره نصب سیستم باز شد — برای تکمیل، روی به‌روزرسانی بزنید".to_string()
-    } else {
-        "System installer opened — confirm update to finish".to_string()
-    })
 }
 
 /// On desktop targets, reports where the downloaded binary was saved.
@@ -782,30 +860,35 @@ pub fn install_downloaded_package(path: &std::path::Path, is_persian: bool) -> R
 /// Returns Android `ApplicationInfo.nativeLibraryDir` where bundled `libffmpeg_bin.so` lives.
 #[cfg(target_os = "android")]
 pub fn android_native_lib_dir() -> Option<PathBuf> {
+    use jni::{jni_sig, jni_str};
+
     let (vm, activity_ref) = ANDROID_BRIDGE.get()?;
-    let mut env = vm.attach_current_thread().ok()?;
     let activity = activity_ref.as_obj();
-    let app_info = env
-        .call_method(
-            activity,
-            "getApplicationInfo",
-            "()Landroid/content/pm/ApplicationInfo;",
-            &[],
-        )
-        .ok()?
-        .l()
-        .ok()?;
-    let dir_obj = env
-        .get_field(&app_info, "nativeLibraryDir", "Ljava/lang/String;")
-        .ok()?
-        .l()
-        .ok()?;
-    if dir_obj.is_null() {
-        return None;
-    }
-    let jstr: jni::objects::JString = dir_obj.into();
-    let s: String = env.get_string(&jstr).ok()?.into();
-    Some(PathBuf::from(s))
+    vm.attach_current_thread(|env| -> jni::errors::Result<Option<PathBuf>> {
+        let app_info = env
+            .call_method(
+                activity,
+                jni_str!("getApplicationInfo"),
+                jni_sig!("()Landroid/content/pm/ApplicationInfo;"),
+                &[],
+            )?
+            .l()?;
+        let dir_obj = env
+            .get_field(
+                &app_info,
+                jni_str!("nativeLibraryDir"),
+                jni_sig!("Ljava/lang/String;"),
+            )?
+            .l()?;
+        if dir_obj.as_raw().is_null() {
+            return Ok(None);
+        }
+        let jstr = env.cast_local::<jni::objects::JString>(dir_obj)?;
+        let s = jstr.try_to_string(env)?;
+        Ok(Some(PathBuf::from(s)))
+    })
+    .ok()
+    .flatten()
 }
 
 /// Ensures Android 11+ all-files storage access so translators can browse & export anywhere.
@@ -813,66 +896,84 @@ pub fn android_native_lib_dir() -> Option<PathBuf> {
 #[cfg(target_os = "android")]
 pub fn ensure_android_storage_access() -> Result<bool, String> {
     use jni::objects::JValue;
+    use jni::{jni_sig, jni_str};
+
     let (vm, activity_ref) = ANDROID_BRIDGE
         .get()
         .ok_or_else(|| "Android runtime handle unavailable".to_string())?;
-    let mut env = vm
-        .attach_current_thread()
-        .map_err(|e| format!("JNI attach failed: {e}"))?;
     let activity = activity_ref.as_obj();
 
-    let env_cls = env
-        .find_class("android/os/Environment")
-        .map_err(|e| format!("find_class Environment failed: {e}"))?;
-    let is_mgr = env
-        .call_static_method(&env_cls, "isExternalStorageManager", "()Z", &[])
-        .and_then(|v| v.z())
-        .unwrap_or(true);
-    if is_mgr {
-        return Ok(true);
-    }
+    let attached: Result<Result<bool, String>, jni::errors::Error> =
+        vm.attach_current_thread(|env| {
+            let env_cls = match env.find_class(jni_str!("android/os/Environment")) {
+                Ok(v) => v,
+                Err(e) => return Ok(Err(format!("find_class Environment failed: {e}"))),
+            };
+            let is_mgr = env
+                .call_static_method(
+                    &env_cls,
+                    jni_str!("isExternalStorageManager"),
+                    jni_sig!("()Z"),
+                    &[],
+                )
+                .and_then(|v| v.z())
+                .unwrap_or(true);
+            if is_mgr {
+                return Ok(Ok(true));
+            }
 
-    let action = env
-        .new_string("android.settings.MANAGE_APP_ALL_FILES_ACCESS_PERMISSION")
-        .map_err(|e| format!("new_string failed: {e}"))?;
-    let pkg_uri_str = env
-        .new_string("package:dev.subs.editor")
-        .map_err(|e| format!("new_string failed: {e}"))?;
-    let uri_cls = env
-        .find_class("android/net/Uri")
-        .map_err(|e| format!("find_class Uri failed: {e}"))?;
-    let uri = env
-        .call_static_method(
-            uri_cls,
-            "parse",
-            "(Ljava/lang/String;)Landroid/net/Uri;",
-            &[JValue::Object(&pkg_uri_str.into())],
-        )
-        .and_then(|v| v.l())
-        .map_err(|e| format!("Uri.parse failed: {e}"))?;
-    let intent_cls = env
-        .find_class("android/content/Intent")
-        .map_err(|e| format!("find_class Intent failed: {e}"))?;
-    let intent = env
-        .new_object(
-            intent_cls,
-            "(Ljava/lang/String;Landroid/net/Uri;)V",
-            &[JValue::Object(&action.into()), JValue::Object(&uri)],
-        )
-        .map_err(|e| format!("Intent ctor failed: {e}"))?;
-    let _ = env.call_method(
-        &intent,
-        "addFlags",
-        "(I)Landroid/content/Intent;",
-        &[JValue::Int(0x1000_0000)],
-    );
-    let _ = env.call_method(
-        activity,
-        "startActivity",
-        "(Landroid/content/Intent;)V",
-        &[JValue::Object(&intent)],
-    );
-    Ok(false)
+            let Ok(action) = env.new_string("android.settings.MANAGE_APP_ALL_FILES_ACCESS_PERMISSION")
+            else {
+                return Ok(Err("new_string failed".to_string()));
+            };
+            let Ok(pkg_uri_str) = env.new_string("package:dev.subs.editor") else {
+                return Ok(Err("new_string failed".to_string()));
+            };
+            let Ok(uri_cls) = env.find_class(jni_str!("android/net/Uri")) else {
+                return Ok(Err("find_class Uri failed".to_string()));
+            };
+            let uri = match env
+                .call_static_method(
+                    &uri_cls,
+                    jni_str!("parse"),
+                    jni_sig!("(Ljava/lang/String;)Landroid/net/Uri;"),
+                    &[JValue::Object(pkg_uri_str.as_ref())],
+                )
+                .and_then(|v| v.l())
+            {
+                Ok(v) => v,
+                Err(e) => return Ok(Err(format!("Uri.parse failed: {e}"))),
+            };
+            let Ok(intent_cls) = env.find_class(jni_str!("android/content/Intent")) else {
+                return Ok(Err("find_class Intent failed".to_string()));
+            };
+            let intent = match env.new_object(
+                &intent_cls,
+                jni_sig!("(Ljava/lang/String;Landroid/net/Uri;)V"),
+                &[JValue::Object(action.as_ref()), JValue::Object(&uri)],
+            ) {
+                Ok(v) => v,
+                Err(e) => return Ok(Err(format!("Intent ctor failed: {e}"))),
+            };
+            let _ = env.call_method(
+                &intent,
+                jni_str!("addFlags"),
+                jni_sig!("(I)Landroid/content/Intent;"),
+                &[JValue::Int(0x1000_0000)],
+            );
+            let _ = env.call_method(
+                activity,
+                jni_str!("startActivity"),
+                jni_sig!("(Landroid/content/Intent;)V"),
+                &[JValue::Object(&intent)],
+            );
+            Ok(Ok(false))
+        });
+
+    match attached {
+        Ok(res) => res,
+        Err(e) => Err(format!("JNI attach failed: {e}")),
+    }
 }
 
 #[cfg(not(target_os = "android"))]
