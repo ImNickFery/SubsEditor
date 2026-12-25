@@ -37,6 +37,13 @@ export component EditorScreen inherits Rectangle {
     in property <string> active-end-tc: "00:00:00,000";
     in property <string> active-duration-label: "0.00s";
     in property <string> active-tc-range: "00:00:00,000 → 00:00:00,000";
+    in property <string> active-cue-index-label: "0 / 0";
+    in property <bool> has-prev-cue: false;
+    in property <bool> has-next-cue: false;
+    in property <string> prev-cue-label: "";
+    in property <string> prev-cue-text: "";
+    in property <string> next-cue-label: "";
+    in property <string> next-cue-text: "";
     in property <string> active-cps-label: "CPS 0.0/17 · 0/42";
     in property <float> active-vu-percent: 0;
     in property <int> active-severity: 0;
@@ -84,6 +91,10 @@ export component EditorScreen inherits Rectangle {
     callback insert-zwnj();
     callback auto-balance();
     callback split-cue();
+    callback prev-cue();
+    callback next-cue();
+    callback add-cue-after();
+    callback format-active(string); // "italic", "bold", "music", "dash"
     callback mark-spot-toggle();
     callback zoom-in();
     callback zoom-out();
@@ -1035,128 +1046,367 @@ export component EditorScreen inherits Rectangle {
                 }
             }
 
-            // Tab 1: Translate
-            if root.mobile-tab == 1: VerticalLayout {
+            // Tab 1: Translate — Studio Focus Translation Workspace
+            if root.mobile-tab == 1: Flickable {
                 vertical-stretch: 1;
-                // Compact audio/video transport strip when a video is loaded
-                if root.has-video-frame: Rectangle {
-                    height: 32px;
-                    background: Tokens.bg-deep;
-                    HorizontalLayout {
-                        padding-left: 8px; padding-right: 10px; spacing: 5px;
-                        Rectangle {
-                            width: 42px; height: 24px; y: 4px; border-radius: Tokens.radius-xs; background: Tokens.bg-raised;
-                            HorizontalLayout {
-                                alignment: center; spacing: 2px;
-                                RewindIcon { width: 13px; height: 13px; y: (parent.height - self.height) / 2; icon-color: Tokens.text-secondary; }
-                                Text { text: "2s"; font-size: 9px; color: Tokens.text-secondary; vertical-alignment: center; }
+                content-width: self.width;
+
+                VerticalLayout {
+                    alignment: start;
+                    padding: 10px;
+                    spacing: 10px;
+
+                    // 1. Compact Mini-Media Card (live video thumbnail + playback controls when video loaded)
+                    if root.has-video-frame: Rectangle {
+                        height: 68px;
+                        border-radius: 14px;
+                        background: Tokens.bg-card;
+                        border-width: 1px;
+                        border-color: Tokens.border-hairline;
+                        clip: true;
+
+                        HorizontalLayout {
+                            padding: 6px;
+                            spacing: 8px;
+
+                            Rectangle {
+                                width: 100px;
+                                height: 56px;
+                                border-radius: 8px;
+                                background: #070708;
+                                clip: true;
+                                Image {
+                                    width: parent.width;
+                                    height: parent.height;
+                                    source: root.video-frame-image;
+                                    image-fit: cover;
+                                }
                             }
-                            TouchArea { clicked => { root.rewind-2s(); } }
-                        }
-                        Rectangle {
-                            width: 46px; height: 24px; y: 4px; border-radius: Tokens.radius-xs;
-                            background: root.is-playing ? Tokens.qc-ok : Tokens.text-primary;
-                            animate background { duration: 140ms; }
-                            if !root.is-playing: PlayIcon { width: 13px; height: 13px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.text-on-primary; }
-                            if root.is-playing: PauseIcon { width: 13px; height: 13px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.text-on-primary; }
-                            TouchArea { clicked => { root.toggle-play(); } }
-                        }
-                        Rectangle {
-                            height: 24px; y: 4px; border-radius: Tokens.radius-xs; background: Tokens.bg-raised;
-                            HorizontalLayout {
-                                padding-left: 7px; padding-right: 7px;
-                                Text { text: root.is-persian ? "پخش خط" : "Play Cue"; font-family: root.ui-font-family; font-size: 10px; color: Tokens.text-primary; vertical-alignment: center; }
+
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                spacing: 6px;
+
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    Text {
+                                        text: root.playhead-tc;
+                                        font-size: 11px;
+                                        font-weight: 600;
+                                        color: root.is-playing ? Tokens.qc-ok : Tokens.text-primary;
+                                        horizontal-stretch: 1;
+                                    }
+                                    Text {
+                                        text: root.active-duration-label;
+                                        font-size: 10px;
+                                        color: Tokens.text-muted;
+                                    }
+                                }
+
+                                HorizontalLayout {
+                                    spacing: 5px;
+                                    Rectangle {
+                                        width: 42px; height: 26px; border-radius: Tokens.radius-xs; background: Tokens.bg-raised;
+                                        HorizontalLayout {
+                                            alignment: center; spacing: 2px;
+                                            RewindIcon { width: 12px; height: 12px; y: (parent.height - self.height) / 2; icon-color: Tokens.text-secondary; }
+                                            Text { text: "2s"; font-size: 9px; color: Tokens.text-secondary; vertical-alignment: center; }
+                                        }
+                                        TouchArea { clicked => { root.rewind-2s(); } }
+                                    }
+                                    Rectangle {
+                                        width: 48px; height: 26px; border-radius: Tokens.radius-xs;
+                                        background: root.is-playing ? Tokens.qc-ok : Tokens.text-primary;
+                                        animate background { duration: 140ms; }
+                                        if !root.is-playing: PlayIcon { width: 12px; height: 12px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.text-on-primary; }
+                                        if root.is-playing: PauseIcon { width: 12px; height: 12px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.text-on-primary; }
+                                        TouchArea { clicked => { root.toggle-play(); } }
+                                    }
+                                    Rectangle {
+                                        horizontal-stretch: 1; height: 26px; border-radius: Tokens.radius-xs; background: Tokens.bg-raised;
+                                        Text { text: root.is-persian ? "پخش خط" : "Play Cue"; font-family: root.ui-font-family; font-size: 10px; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; }
+                                        TouchArea { clicked => { root.play-active-cue(); } }
+                                    }
+                                }
                             }
-                            TouchArea { clicked => { root.play-active-cue(); } }
-                        }
-                        Text {
-                            horizontal-stretch: 1;
-                            text: root.playhead-tc;
-                            font-size: 10px;
-                            color: root.is-playing ? Tokens.qc-ok : Tokens.text-muted;
-                            horizontal-alignment: right;
-                            vertical-alignment: center;
                         }
                     }
-                }
-                // Zero-Dead-Space: hide ref bar when empty
-                if root.active-ref != "": Rectangle {
-                    height: 36px;
-                    background: Tokens.bg-card;
-                    HorizontalLayout {
-                        padding-left: 12px;
-                        padding-right: 12px;
-                        Text { text: root.active-ref; font-size: 12px; color: Tokens.text-secondary; vertical-alignment: center; overflow: elide; }
-                    }
-                }
-                Rectangle {
-                    height: 34px;
-                    background: Tokens.bg-base;
-                    HorizontalLayout {
-                        padding-left: 12px;
-                        padding-right: 12px;
-                        spacing: 8px;
-                        Text { text: root.active-tc-range; font-size: 11px; color: Tokens.text-muted; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
-                        Text {
-                            text: root.active-cps-label;
-                            font-size: 11px;
-                            color: root.active-severity >= 3 ? Tokens.qc-err-text :
-                                   root.active-severity == 2 ? Tokens.qc-warn : Tokens.qc-ok;
-                            vertical-alignment: center;
-                        }
-                    }
-                }
-                CpsVuMeter { vu-percent: root.active-vu-percent; severity: root.active-severity; }
-                Rectangle {
-                    vertical-stretch: 1;
-                    background: Tokens.bg-card;
-                    TextInput {
-                        x: 12px;
-                        y: 12px;
-                        width: parent.width - 24px;
-                        height: parent.height - 24px;
-                        text <=> root.active-text;
-                        font-family: root.active-font-family;
-                        color: Tokens.text-primary;
-                        font-size: 16px;
-                        wrap: word-wrap;
-                        horizontal-alignment: root.active-is-rtl ? right : left;
-                        edited => { root.text-edited(self.text); }
-                    }
-                }
-                Rectangle {
-                    height: 48px;
-                    background: Tokens.bg-deep;
-                    HorizontalLayout {
-                        padding-left: 8px;
-                        padding-right: 8px;
-                        spacing: 8px;
-                        Rectangle {
-                            height: 36px; y: 6px; horizontal-stretch: 1; border-radius: Tokens.radius-sm; background: Tokens.bg-raised;
-                            Text { text: "ZWNJ"; font-size: 12px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
-                            TouchArea { clicked => { root.insert-zwnj(); } }
-                        }
-                        Rectangle {
-                            height: 36px; y: 6px; horizontal-stretch: 1; border-radius: Tokens.radius-sm; background: Tokens.bg-raised;
-                            Text { text: root.is-persian ? "تراز" : "Balance"; font-size: 12px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
-                            TouchArea { clicked => { root.auto-balance(); } }
-                        }
-                        Rectangle {
-                            height: 36px; y: 6px; horizontal-stretch: 1; border-radius: Tokens.radius-sm; background: Tokens.bg-raised;
-                            Text { text: root.is-persian ? "تقسیم" : "Split"; font-size: 12px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
-                            TouchArea { clicked => { root.split-cue(); } }
-                        }
-                        Rectangle {
-                            width: 54px; height: 36px; y: 6px; border-radius: Tokens.radius-sm; background: Tokens.bg-raised;
-                            border-width: 1px; border-color: Tokens.border-hairline;
+
+                    // 2. Original / Reference Subtitle Card (multi-line, zero truncation)
+                    if root.active-ref != "": Rectangle {
+                        border-radius: 14px;
+                        background: #171b22;
+                        border-width: 1px;
+                        border-color: Tokens.border-hairline;
+                        VerticalLayout {
+                            padding: 10px;
+                            spacing: 4px;
                             Text {
-                                text: root.sub-dir-mode == 1 ? "RTL" : root.sub-dir-mode == 2 ? "LTR" : "Auto";
-                                font-size: 11px;
+                                text: root.is-persian ? "متن اصلی (مرجع)" : "Original Reference";
+                                font-family: root.ui-font-family;
+                                font-size: 10px;
+                                color: Tokens.text-muted;
+                                horizontal-alignment: root.is-persian ? right : left;
+                            }
+                            Text {
+                                text: root.active-ref;
+                                font-size: 13px;
+                                color: Tokens.text-primary;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+
+                    // 3. Elevated Active Translation Card (Header + Framed Editor + Side Stepper + Rich Toolbar)
+                    Rectangle {
+                        border-radius: 18px;
+                        background: Tokens.bg-card;
+                        border-width: 1px;
+                        border-color: Tokens.border-strong;
+                        clip: true;
+
+                        VerticalLayout {
+                            padding: 12px;
+                            spacing: 8px;
+
+                            // Card Header: Line Counter + Clickable Timecode Pill + CPS Badge
+                            HorizontalLayout {
+                                spacing: 6px;
+                                Rectangle {
+                                    height: 24px;
+                                    border-radius: 12px;
+                                    background: Tokens.bg-raised;
+                                    HorizontalLayout {
+                                        padding-left: 8px; padding-right: 8px;
+                                        Text {
+                                            text: root.active-cue-index-label;
+                                            font-size: 10px;
+                                            font-weight: 600;
+                                            color: Tokens.text-primary;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                    height: 24px;
+                                    border-radius: 12px;
+                                    background: #1b222c;
+                                    border-width: 1px;
+                                    border-color: Tokens.border-hairline;
+                                    Text {
+                                        width: 100%;
+                                        height: 100%;
+                                        text: root.active-tc-range;
+                                        font-size: 10px;
+                                        color: Tokens.text-secondary;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                    }
+                                    TouchArea { clicked => { root.select-mobile-tab(2); } }
+                                }
+                                Text {
+                                    text: root.active-cps-label;
+                                    font-size: 10px;
+                                    font-weight: 500;
+                                    color: root.active-severity >= 3 ? Tokens.qc-err-text :
+                                           root.active-severity == 2 ? Tokens.qc-warn : Tokens.qc-ok;
+                                    vertical-alignment: center;
+                                }
+                            }
+
+                            CpsVuMeter { vu-percent: root.active-vu-percent; severity: root.active-severity; }
+
+                            // Framed TextInput + Vertical Prev/Next Stepper
+                            HorizontalLayout {
+                                spacing: 8px;
+
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                    height: 132px;
+                                    border-radius: 12px;
+                                    background: Tokens.bg-base;
+                                    border-width: 1px;
+                                    border-color: Tokens.border-strong;
+
+                                    TextInput {
+                                        x: 10px;
+                                        y: 10px;
+                                        width: parent.width - 20px;
+                                        height: parent.height - 20px;
+                                        text <=> root.active-text;
+                                        font-family: root.active-font-family;
+                                        color: Tokens.text-primary;
+                                        font-size: 16px;
+                                        wrap: word-wrap;
+                                        horizontal-alignment: root.active-is-rtl ? right : left;
+                                        edited => { root.text-edited(self.text); }
+                                    }
+                                }
+
+                                // Vertical Line Stepper (^ Prev / v Next)
+                                VerticalLayout {
+                                    width: 38px;
+                                    spacing: 6px;
+                                    Rectangle {
+                                        vertical-stretch: 1;
+                                        border-radius: 10px;
+                                        background: prev-ta.pressed ? Tokens.bg-active : Tokens.bg-raised;
+                                        opacity: root.has-prev-cue ? 1.0 : 0.32;
+                                        animate background { duration: 100ms; }
+                                        ChevronIcon {
+                                            up: true;
+                                            x: (parent.width - self.width) / 2;
+                                            y: (parent.height - self.height) / 2;
+                                            icon-color: Tokens.text-primary;
+                                        }
+                                        prev-ta := TouchArea { enabled: root.has-prev-cue; clicked => { root.prev-cue(); } }
+                                    }
+                                    Rectangle {
+                                        vertical-stretch: 1;
+                                        border-radius: 10px;
+                                        background: next-ta.pressed ? Tokens.bg-active : Tokens.bg-raised;
+                                        opacity: root.has-next-cue ? 1.0 : 0.32;
+                                        animate background { duration: 100ms; }
+                                        ChevronIcon {
+                                            up: false;
+                                            x: (parent.width - self.width) / 2;
+                                            y: (parent.height - self.height) / 2;
+                                            icon-color: Tokens.text-primary;
+                                        }
+                                        next-ta := TouchArea { enabled: root.has-next-cue; clicked => { root.next-cue(); } }
+                                    }
+                                }
+                            }
+
+                            // Rich Translator Formatting Toolbar (Row 1: ZWNJ, Dash, Italic, Bold, Music)
+                            HorizontalLayout {
+                                spacing: 5px;
+                                Rectangle {
+                                    height: 32px; horizontal-stretch: 1; border-radius: Tokens.radius-xs; background: Tokens.bg-raised;
+                                    Text { text: "ZWNJ"; font-size: 10px; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; }
+                                    TouchArea { clicked => { root.insert-zwnj(); } }
+                                }
+                                Rectangle {
+                                    width: 36px; height: 32px; border-radius: Tokens.radius-xs; background: Tokens.bg-raised;
+                                    Text { text: "- "; font-size: 12px; font-weight: 600; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
+                                    TouchArea { clicked => { root.format-active("dash"); } }
+                                }
+                                Rectangle {
+                                    width: 34px; height: 32px; border-radius: Tokens.radius-xs; background: Tokens.bg-raised;
+                                    Text { text: "I"; font-size: 12px; font-italic: true; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
+                                    TouchArea { clicked => { root.format-active("italic"); } }
+                                }
+                                Rectangle {
+                                    width: 34px; height: 32px; border-radius: Tokens.radius-xs; background: Tokens.bg-raised;
+                                    Text { text: "B"; font-size: 12px; font-weight: 700; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
+                                    TouchArea { clicked => { root.format-active("bold"); } }
+                                }
+                                Rectangle {
+                                    width: 34px; height: 32px; border-radius: Tokens.radius-xs; background: Tokens.bg-raised;
+                                    Text { text: "♪"; font-size: 13px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
+                                    TouchArea { clicked => { root.format-active("music"); } }
+                                }
+                                Rectangle {
+                                    height: 32px; horizontal-stretch: 1; border-radius: Tokens.radius-xs; background: Tokens.bg-raised;
+                                    Text { text: root.is-persian ? "تراز" : "Balance"; font-family: root.ui-font-family; font-size: 10px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
+                                    TouchArea { clicked => { root.auto-balance(); } }
+                                }
+                                Rectangle {
+                                    height: 32px; horizontal-stretch: 1; border-radius: Tokens.radius-xs; background: Tokens.bg-raised;
+                                    Text { text: root.is-persian ? "تقسیم" : "Split"; font-family: root.ui-font-family; font-size: 10px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
+                                    TouchArea { clicked => { root.split-cue(); } }
+                                }
+                                Rectangle {
+                                    width: 44px; height: 32px; border-radius: Tokens.radius-xs; background: Tokens.bg-base;
+                                    border-width: 1px; border-color: Tokens.border-hairline;
+                                    Text {
+                                        text: root.sub-dir-mode == 1 ? "RTL" : root.sub-dir-mode == 2 ? "LTR" : "Auto";
+                                        font-size: 10px;
+                                        color: Tokens.qc-ok;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                    TouchArea { clicked => { root.cycle-sub-dir(); } }
+                                }
+                            }
+                        }
+                    }
+
+                    // 4. Surrounding Dialogue Context Cards (Previous & Next line) + Quick Add Line
+                    if root.has-prev-cue: Rectangle {
+                        border-radius: 14px;
+                        background: Tokens.bg-card;
+                        border-width: 1px;
+                        border-color: Tokens.border-hairline;
+                        VerticalLayout {
+                            padding: 10px;
+                            spacing: 3px;
+                            HorizontalLayout {
+                                spacing: 6px;
+                                Text { text: "↑ " + root.prev-cue-label; font-size: 10px; color: Tokens.text-muted; horizontal-stretch: 1; }
+                                Text { text: root.is-persian ? "خط قبلی" : "Previous"; font-family: root.ui-font-family; font-size: 10px; color: Tokens.text-muted; }
+                            }
+                            Text {
+                                text: root.prev-cue-text;
+                                font-family: root.active-font-family;
+                                font-size: 12px;
+                                color: Tokens.text-secondary;
+                                overflow: elide;
+                                horizontal-alignment: root.active-is-rtl ? right : left;
+                            }
+                        }
+                        TouchArea { clicked => { root.prev-cue(); } }
+                    }
+
+                    if root.has-next-cue: Rectangle {
+                        border-radius: 14px;
+                        background: Tokens.bg-card;
+                        border-width: 1px;
+                        border-color: Tokens.border-hairline;
+                        VerticalLayout {
+                            padding: 10px;
+                            spacing: 3px;
+                            HorizontalLayout {
+                                spacing: 6px;
+                                Text { text: "↓ " + root.next-cue-label; font-size: 10px; color: Tokens.text-muted; horizontal-stretch: 1; }
+                                Text { text: root.is-persian ? "خط بعدی" : "Next"; font-family: root.ui-font-family; font-size: 10px; color: Tokens.qc-ok; }
+                            }
+                            Text {
+                                text: root.next-cue-text;
+                                font-family: root.active-font-family;
+                                font-size: 12px;
+                                color: Tokens.text-secondary;
+                                overflow: elide;
+                                horizontal-alignment: root.active-is-rtl ? right : left;
+                            }
+                        }
+                        TouchArea { clicked => { root.next-cue(); } }
+                    }
+
+                    // Quick + Add New Line button
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            height: 40px;
+                            border-radius: 12px;
+                            background: addc-ta.pressed ? Tokens.bg-active : Tokens.bg-raised;
+                            border-width: 1px;
+                            border-color: Tokens.border-hairline;
+                            animate background { duration: 120ms; }
+                            Text {
+                                text: root.is-persian ? "+ افزودن خط جدید بعد از این خط" : "+ Add new line after current";
+                                font-family: root.ui-font-family;
+                                font-size: 12px;
+                                font-weight: 500;
                                 color: Tokens.text-primary;
                                 horizontal-alignment: center;
                                 vertical-alignment: center;
                             }
-                            TouchArea { clicked => { root.cycle-sub-dir(); } }
+                            addc-ta := TouchArea { clicked => { root.add-cue-after(); } }
                         }
                     }
                 }

@@ -758,6 +758,37 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
         ui.set_active_end_tc(SharedString::from(end_tc.as_str()));
         ui.set_active_duration_label(SharedString::from(format!("{dur_sec:.2}s")));
         ui.set_active_tc_range(SharedString::from(format!("{start_tc} → {end_tc}")));
+        ui.set_active_cue_index_label(SharedString::from(format!(
+            "{} / {}",
+            idx + 1,
+            total_cues
+        )));
+        if let Some(p) = prev {
+            ui.set_has_prev_cue(true);
+            ui.set_prev_cue_label(SharedString::from(format!(
+                "#{} · {}",
+                idx,
+                fmt_tc(p.start.as_millis_rounded())
+            )));
+            ui.set_prev_cue_text(SharedString::from(p.text.replace('\n', " / ")));
+        } else {
+            ui.set_has_prev_cue(false);
+            ui.set_prev_cue_label(SharedString::from(""));
+            ui.set_prev_cue_text(SharedString::from(""));
+        }
+        if let Some(n) = state.ctrl.subtitle.cues.get(idx + 1) {
+            ui.set_has_next_cue(true);
+            ui.set_next_cue_label(SharedString::from(format!(
+                "#{} · {}",
+                idx + 2,
+                fmt_tc(n.start.as_millis_rounded())
+            )));
+            ui.set_next_cue_text(SharedString::from(n.text.replace('\n', " / ")));
+        } else {
+            ui.set_has_next_cue(false);
+            ui.set_next_cue_label(SharedString::from(""));
+            ui.set_next_cue_text(SharedString::from(""));
+        }
         ui.set_active_cps_label(SharedString::from(format!(
             "CPS {:.1}/{:.0} · {}/{}",
             tel.cps, state.ctrl.qc_profile.max_cps, tel.max_cpl, state.ctrl.qc_profile.max_cpl
@@ -772,6 +803,13 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
         ui.set_active_end_tc(SharedString::from("00:00:00,000"));
         ui.set_active_duration_label(SharedString::from("0.00s"));
         ui.set_active_tc_range(SharedString::from("00:00:00,000 → 00:00:00,000"));
+        ui.set_active_cue_index_label(SharedString::from("0 / 0"));
+        ui.set_has_prev_cue(false);
+        ui.set_has_next_cue(false);
+        ui.set_prev_cue_label(SharedString::from(""));
+        ui.set_prev_cue_text(SharedString::from(""));
+        ui.set_next_cue_label(SharedString::from(""));
+        ui.set_next_cue_text(SharedString::from(""));
         ui.set_active_cps_label(SharedString::from("CPS 0.0/17 · 0/42"));
         ui.set_active_vu_percent(0.0);
         ui.set_active_severity(0);
@@ -2339,6 +2377,113 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
     wire0!(on_split_cue, |s: &mut UiState| {
         if let Some(idx) = s.ctrl.subtitle.cues.iter().position(|c| c.id == s.active_cue_id) {
             let _ = s.ctrl.split_at(idx);
+        }
+    });
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_prev_cue(move || {
+            let mut s = st.borrow_mut();
+            if let Some(idx) = s.ctrl.subtitle.cues.iter().position(|c| c.id == s.active_cue_id)
+                && idx > 0
+            {
+                let prev = &s.ctrl.subtitle.cues[idx - 1];
+                s.active_cue_id = prev.id;
+                s.playhead_ms = prev.start.as_millis_rounded();
+                s.center_ms = s.playhead_ms;
+                if let Some(ref vp) = s.video_path {
+                    spawn_video_frame_fetch(uw.clone(), vp.clone(), s.playhead_ms, s.video_w, s.video_h);
+                }
+                if let Some(u) = uw.upgrade() {
+                    sync_to_window(&u, &s);
+                }
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_next_cue(move || {
+            let mut s = st.borrow_mut();
+            if let Some(idx) = s.ctrl.subtitle.cues.iter().position(|c| c.id == s.active_cue_id)
+                && idx + 1 < s.ctrl.subtitle.cues.len()
+            {
+                let next = &s.ctrl.subtitle.cues[idx + 1];
+                s.active_cue_id = next.id;
+                s.playhead_ms = next.start.as_millis_rounded();
+                s.center_ms = s.playhead_ms;
+                if let Some(ref vp) = s.video_path {
+                    spawn_video_frame_fetch(uw.clone(), vp.clone(), s.playhead_ms, s.video_w, s.video_h);
+                }
+                if let Some(u) = uw.upgrade() {
+                    sync_to_window(&u, &s);
+                }
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_add_cue_after(move || {
+            let mut s = st.borrow_mut();
+            let start_ms = s
+                .ctrl
+                .subtitle
+                .cues
+                .iter()
+                .find(|c| c.id == s.active_cue_id)
+                .map(|c| c.end.as_millis_rounded() + 100)
+                .unwrap_or(s.playhead_ms);
+            let id = s.ctrl.commit_spotted_cue(start_ms, start_ms + 2500, 0, "");
+            s.active_cue_id = id;
+            s.playhead_ms = start_ms;
+            s.center_ms = start_ms;
+            if let Some(ref vp) = s.video_path {
+                spawn_video_frame_fetch(uw.clone(), vp.clone(), s.playhead_ms, s.video_w, s.video_h);
+            }
+            if let Some(u) = uw.upgrade() {
+                sync_to_window(&u, &s);
+            }
+        });
+    }
+    wire!(on_format_active, |s: &mut UiState, kind: SharedString| {
+        let active_id = s.active_cue_id;
+        let Some(idx) = s.ctrl.subtitle.cues.iter().position(|c| c.id == active_id) else {
+            return;
+        };
+        let ctrl = &mut s.ctrl;
+        ctrl.history.checkpoint("Format cue", &ctrl.subtitle);
+        let text = &mut ctrl.subtitle.cues[idx].text;
+        match kind.as_str() {
+            "italic" => {
+                if text.starts_with("<i>") && text.ends_with("</i>") {
+                    *text = text[3..text.len() - 4].to_string();
+                } else {
+                    *text = format!("<i>{text}</i>");
+                }
+            }
+            "bold" => {
+                if text.starts_with("<b>") && text.ends_with("</b>") {
+                    *text = text[3..text.len() - 4].to_string();
+                } else {
+                    *text = format!("<b>{text}</b>");
+                }
+            }
+            "music" => {
+                if text.starts_with("♪ ") {
+                    *text = text.trim_start_matches("♪ ").to_string();
+                } else {
+                    *text = format!("♪ {text}");
+                }
+            }
+            "dash" => {
+                if text.starts_with("- ") {
+                    *text = text.trim_start_matches("- ").to_string();
+                } else {
+                    *text = format!("- {text}");
+                }
+            }
+            _ => {}
         }
     });
     wire0!(on_next_qc, |s: &mut UiState| {

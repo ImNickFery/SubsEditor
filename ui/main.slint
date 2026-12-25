@@ -135,6 +135,13 @@ export component AppWindow inherits Window {
     in property <string> active-end-tc: "00:00:00,000";
     in property <string> active-duration-label: "0.00s";
     in property <string> active-tc-range: "00:00:00,000 → 00:00:00,000";
+    in property <string> active-cue-index-label: "0 / 0";
+    in property <bool> has-prev-cue: false;
+    in property <bool> has-next-cue: false;
+    in property <string> prev-cue-label: "";
+    in property <string> prev-cue-text: "";
+    in property <string> next-cue-label: "";
+    in property <string> next-cue-text: "";
     in property <string> active-cps-label: "CPS 0.0/17 · 0/42";
     in property <float> active-vu-percent: 0;
     in property <int> active-severity: 0;
@@ -230,6 +237,10 @@ export component AppWindow inherits Window {
     callback insert-zwnj();
     callback auto-balance();
     callback split-cue();
+    callback prev-cue();
+    callback next-cue();
+    callback add-cue-after();
+    callback format-active(string);
     callback mark-spot-toggle();
     callback zoom-in();
     callback zoom-out();
@@ -308,6 +319,13 @@ export component AppWindow inherits Window {
                 active-end-tc: root.active-end-tc;
                 active-duration-label: root.active-duration-label;
                 active-tc-range: root.active-tc-range;
+                active-cue-index-label: root.active-cue-index-label;
+                has-prev-cue: root.has-prev-cue;
+                has-next-cue: root.has-next-cue;
+                prev-cue-label: root.prev-cue-label;
+                prev-cue-text: root.prev-cue-text;
+                next-cue-label: root.next-cue-label;
+                next-cue-text: root.next-cue-text;
                 active-cps-label: root.active-cps-label;
                 active-vu-percent: root.active-vu-percent;
                 active-severity: root.active-severity;
@@ -352,6 +370,10 @@ export component AppWindow inherits Window {
                 insert-zwnj => { root.insert-zwnj(); }
                 auto-balance => { root.auto-balance(); }
                 split-cue => { root.split-cue(); }
+                prev-cue => { root.prev-cue(); }
+                next-cue => { root.next-cue(); }
+                add-cue-after => { root.add-cue-after(); }
+                format-active(k) => { root.format-active(k); }
                 mark-spot-toggle => { root.mark-spot-toggle(); }
                 zoom-in => { root.zoom-in(); }
                 zoom-out => { root.zoom-out(); }
