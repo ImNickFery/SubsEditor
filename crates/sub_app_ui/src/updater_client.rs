@@ -299,6 +299,7 @@ pub enum UpdateCheckOutcome {
 }
 
 fn make_agent() -> ureq::Agent {
+    #[allow(deprecated)]
     let crypto = std::sync::Arc::new(rustls::crypto::ring::default_provider());
     ureq::Agent::config_builder()
         .timeout_connect(Some(Duration::from_secs(20)))
