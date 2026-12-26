@@ -3,7 +3,7 @@ import { CpsVuMeter } from "../components/cps_vu.slint";
 import { WaveformTimeline } from "../components/waveform.slint";
 import { VideoSubtitleOverlay } from "../components/video_overlay.slint";
 import { CueStyleBar } from "../components/style_bar.slint";
-import { UndoIcon, RedoIcon, QcFlagIcon, LockIcon, MenuIcon, GridPresetIcon, CloseIcon, SettingsIcon, ExportIcon, ChevronIcon, EditIcon, SyncIcon, SearchIcon, PlayIcon, PauseIcon, RewindIcon, HomeIcon, FolderIcon, FilmIcon, HelpIcon, InfoIcon } from "../components/icons.slint";
+import { UndoIcon, RedoIcon, QcFlagIcon, LockIcon, MenuIcon, GridPresetIcon, CloseIcon, SettingsIcon, ExportIcon, ChevronIcon, EditIcon, SyncIcon, SearchIcon, PlayIcon, PauseIcon, RewindIcon, HomeIcon, FolderIcon, FilmIcon, HelpIcon, InfoIcon, HashIcon } from "../components/icons.slint";
 
 // Responsive 5-class studio editor (Pure Rust + Slint 1.19.1)
 // - Compact Portrait (<600px): 3 focused views (Browse / Translate / Timing) + minimal 3-zone BottomBar
@@ -61,8 +61,9 @@ export component EditorScreen inherits Rectangle {
     in property <[OverlayCueData]> overlay-bot-cues;
     in property <[OverlayCueData]> overlay-pos-cues;
     in property <int> overlay-overlap-count: 0;
-    // Browse list auto-scroll trigger
+    // Browse list auto-scroll trigger (pixel-exact cumulative Y offset computed in Rust)
     in property <int> browse-scroll-row: -1;
+    in property <length> browse-scroll-y: 0px;
     in property <int> browse-scroll-seq: 0;
     in property <string> active-start-tc: "00:00:00,000";
     in property <string> active-end-tc: "00:00:00,000";
@@ -113,6 +114,7 @@ export component EditorScreen inherits Rectangle {
     callback open-export();
     callback open-sync();
     callback open-search();
+    callback open-goto();
     callback nudge-start(int);
     callback nudge-end(int);
     callback set-start-playhead();
@@ -211,7 +213,7 @@ export component EditorScreen inherits Rectangle {
                 }
 
                 Rectangle {
-                    width: root.is-desktop ? 42px : 38px;
+                    width: root.is-desktop ? 42px : 34px;
                     height: 48px;
                     opacity: root.can-undo ? 1.0 : 0.32;
                     UndoIcon {
@@ -223,7 +225,7 @@ export component EditorScreen inherits Rectangle {
                     TouchArea { enabled: root.can-undo; clicked => { root.undo(); } }
                 }
                 Rectangle {
-                    width: root.is-desktop ? 42px : 38px;
+                    width: root.is-desktop ? 42px : 34px;
                     height: 48px;
                     opacity: root.can-redo ? 1.0 : 0.32;
                     RedoIcon {
@@ -256,8 +258,19 @@ export component EditorScreen inherits Rectangle {
                     }
                     TouchArea { clicked => { root.toggle-lock(); } }
                 }
+                if root.total-cue-count > 0: Rectangle {
+                    width: root.is-desktop ? 38px : 34px;
+                    height: 48px;
+                    HashIcon {
+                        width: 17px; height: 17px;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        icon-color: Tokens.text-secondary;
+                    }
+                    TouchArea { clicked => { root.open-goto(); } }
+                }
                 Rectangle {
-                    width: 38px;
+                    width: root.is-desktop ? 38px : 34px;
                     height: 48px;
                     SearchIcon {
                         width: 18px; height: 18px;
@@ -288,7 +301,7 @@ export component EditorScreen inherits Rectangle {
                     TouchArea { clicked => { root.open-settings(); } }
                 }
                 Rectangle {
-                    width: root.is-desktop ? 42px : 38px;
+                    width: root.is-desktop ? 42px : 34px;
                     height: 48px;
                     ExportIcon {
                         width: 18px; height: 18px;
@@ -299,7 +312,7 @@ export component EditorScreen inherits Rectangle {
                     TouchArea { clicked => { root.open-export(); } }
                 }
                 if !root.is-desktop: Rectangle {
-                    width: 32px;
+                    width: 28px;
                     height: 48px;
                     ChevronIcon {
                         x: (parent.width - self.width) / 2;
@@ -629,26 +642,48 @@ export component EditorScreen inherits Rectangle {
                                     }
                                 }
 
-                                // Active cue editor field (tag-shielded Visual Mode by default, or </> Raw Markup)
+                                // Active cue editor field (true multi-line Enter + smooth vertical cursor scroll)
                                 Rectangle {
                                     vertical-stretch: 45;
                                     background: Tokens.bg-card;
                                     border-width: 1px;
                                     border-color: root.active-raw-mode ? #34d39977 : Tokens.border-strong;
-                                    TextInput {
+                                    clip: true;
+
+                                    desktop-edit-flick := Flickable {
                                         x: 12px;
                                         y: 10px;
                                         width: parent.width - 24px;
                                         height: parent.height - 20px;
-                                        text <=> root.active-text;
-                                        font-family: root.active-raw-mode ? "" : root.active-font-family;
-                                        font-italic: !root.active-raw-mode && root.active-is-italic;
-                                        font-weight: (!root.active-raw-mode && root.active-is-bold) ? 700 : 400;
-                                        color: (!root.active-raw-mode && root.active-has-color) ? root.active-color : Tokens.text-primary;
-                                        font-size: root.active-raw-mode ? 13px : 15px;
-                                        wrap: word-wrap;
-                                        horizontal-alignment: root.active-raw-mode ? left : (root.active-is-rtl ? right : left);
-                                        edited => { root.text-edited(self.text); }
+                                        content-width: self.width;
+                                        content-height: Math.max(self.height, desktop-edit-input.preferred-height);
+                                        property <int> cue-watch: root.active-cue-id;
+                                        changed cue-watch => { self.content-y = 0px; }
+
+                                        desktop-edit-input := TextInput {
+                                            width: parent.width;
+                                            height: Math.max(parent.height, self.preferred-height);
+                                            text <=> root.active-text;
+                                            font-family: root.active-raw-mode ? "" : root.active-font-family;
+                                            font-italic: !root.active-raw-mode && root.active-is-italic;
+                                            font-weight: (!root.active-raw-mode && root.active-is-bold) ? 700 : 400;
+                                            color: (!root.active-raw-mode && root.active-has-color) ? root.active-color : Tokens.text-primary;
+                                            font-size: root.active-raw-mode ? 13px : 15px;
+                                            single-line: false;
+                                            wrap: word-wrap;
+                                            horizontal-alignment: root.active-raw-mode ? left : (root.active-is-rtl ? right : left);
+                                            cursor-position-changed(cpos) => {
+                                                if (cpos.y + desktop-edit-flick.content-y < 0px) {
+                                                    desktop-edit-flick.content-y = Math.min(0px, -cpos.y);
+                                                } else if (cpos.y + desktop-edit-flick.content-y > desktop-edit-flick.height - 24px) {
+                                                    desktop-edit-flick.content-y = Math.min(
+                                                        0px,
+                                                        Math.max(desktop-edit-flick.height - self.height, desktop-edit-flick.height - cpos.y - 24px)
+                                                    );
+                                                }
+                                            }
+                                            edited => { root.text-edited(self.text); }
+                                        }
                                     }
                                 }
 
@@ -710,6 +745,16 @@ export component EditorScreen inherits Rectangle {
                             width: parent.width * 0.52 - 1px;
                             height: parent.height;
                             content-width: self.width;
+                            property <int> sync-seq: root.browse-scroll-seq;
+                            changed sync-seq => {
+                                if (root.browse-scroll-row >= 0) {
+                                    self.content-y = -Math.clamp(
+                                        root.browse-scroll-row * 60px - self.height / 3,
+                                        0px,
+                                        Math.max(0px, self.content-height - self.height)
+                                    );
+                                }
+                            }
 
                             VerticalLayout {
                                 alignment: start;
@@ -731,7 +776,7 @@ export component EditorScreen inherits Rectangle {
                                             horizontal-stretch: 1;
                                             HorizontalLayout {
                                                 spacing: 6px;
-                                                Text { text: "#" + c.number; font-size: 11px; color: Tokens.text-muted; width: 30px; vertical-alignment: center; }
+                                                Text { text: "#" + c.number; font-size: 11px; color: Tokens.text-muted; min-width: 34px; vertical-alignment: center; }
                                                 Text { text: c.start-tc + " → " + c.end-tc; font-size: 11px; color: Tokens.text-secondary; horizontal-stretch: 1; overflow: elide; vertical-alignment: center; }
                                                 if c.has-color: Rectangle {
                                                     width: 7px; height: 7px; y: 4px;
@@ -1232,7 +1277,7 @@ export component EditorScreen inherits Rectangle {
                         changed sync-seq => {
                             if (root.browse-scroll-row >= 0) {
                                 self.content-y = -Math.clamp(
-                                    root.browse-scroll-row * (root.active-ref != "" ? 82px : 64px) - self.height / 3,
+                                    root.browse-scroll-y - self.height / 3,
                                     0px,
                                     Math.max(0px, self.content-height - self.height)
                                 );
@@ -1260,7 +1305,7 @@ export component EditorScreen inherits Rectangle {
                                         horizontal-stretch: 1;
                                         HorizontalLayout {
                                             spacing: 6px;
-                                            Text { text: "#" + c.number; font-size: 11px; color: Tokens.text-muted; width: 32px; vertical-alignment: center; }
+                                            Text { text: "#" + c.number; font-size: 11px; color: Tokens.text-muted; min-width: 34px; vertical-alignment: center; }
                                             Text { text: c.start-tc + " → " + c.end-tc; font-size: 11px; color: Tokens.text-secondary; horizontal-stretch: 1; overflow: elide; vertical-alignment: center; }
                                             if c.has-color: Rectangle {
                                                 width: 7px; height: 7px; y: 4px;
@@ -1335,25 +1380,36 @@ export component EditorScreen inherits Rectangle {
                     }
 
                     // Slim interactive vertical scrollbar right next to the subtitle list
-                    Rectangle {
-                        x: parent.width - 12px;
+                    // Wide 22px invisible touch zone + floating #line bubble during fast scrubbing
+                    list-sb := Rectangle {
+                        x: parent.width - 22px;
                         y: 0;
-                        width: 12px;
+                        width: 22px;
                         height: parent.height;
-                        background: Tokens.bg-deep;
+                        background: transparent;
 
                         property <length> max-scroll: Math.max(1px, browse-flick.content-height - browse-flick.height);
                         property <length> thumb-h: Math.max(28px, (parent.height - 8px) * Math.min(1.0, browse-flick.height / Math.max(1px, browse-flick.content-height)));
                         property <length> track-h: Math.max(1px, parent.height - 8px - thumb-h);
+                        property <float> scroll-ratio: Math.clamp(-browse-flick.content-y / max-scroll, 0.0, 1.0);
+                        property <length> thumb-y: 4px + scroll-ratio * track-h;
+                        property <int> scrub-idx: root.cues.length > 0
+                            ? Math.clamp(Math.round(scroll-ratio * (root.cues.length - 1)), 0, root.cues.length - 1)
+                            : 0;
 
+                        // Visual 12px rail anchored to right edge
                         Rectangle {
-                            x: 0; y: 0; width: 1px; height: parent.height;
-                            background: Tokens.border-hairline;
+                            x: 10px; y: 0; width: 12px; height: parent.height;
+                            background: Tokens.bg-deep;
+                            Rectangle {
+                                x: 0; y: 0; width: 1px; height: parent.height;
+                                background: Tokens.border-hairline;
+                            }
                         }
 
                         Rectangle {
-                            x: 3px;
-                            y: 4px + Math.clamp(-browse-flick.content-y / parent.max-scroll, 0.0, 1.0) * parent.track-h;
+                            x: 13px;
+                            y: parent.thumb-y;
                             width: 6px;
                             height: parent.thumb-h;
                             border-radius: 3px;
@@ -1370,6 +1426,26 @@ export component EditorScreen inherits Rectangle {
                                     browse-flick.content-y = -Math.clamp((self.mouse-y - parent.thumb-h / 2) / parent.track-h, 0.0, 1.0) * parent.max-scroll;
                                 }
                             }
+                        }
+                    }
+
+                    // Floating live line-number bubble while scrubbing the vertical scrollbar
+                    if list-sb-ta.pressed && root.cues.length > 0: Rectangle {
+                        x: parent.width - self.width - 28px;
+                        y: Math.clamp(list-sb.thumb-y + (list-sb.thumb-h - self.height) / 2, 6px, parent.height - self.height - 6px);
+                        width: 66px;
+                        height: 28px;
+                        border-radius: 14px;
+                        background: #14181df2;
+                        border-width: 1px;
+                        border-color: Tokens.qc-ok;
+                        Text {
+                            text: "#" + root.cues[list-sb.scrub-idx].number;
+                            font-size: 12px;
+                            font-weight: 700;
+                            color: Tokens.text-primary;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
                         }
                     }
                 }
@@ -1565,23 +1641,33 @@ export component EditorScreen inherits Rectangle {
                             padding: 12px;
                             spacing: 8px;
 
-                            // Card Header: Line Counter + Clickable Timecode Pill + CPS Badge
+                            // Card Header: Tappable Go-to-Line Pill + Clickable Timecode Pill + CPS Badge
                             HorizontalLayout {
                                 spacing: 6px;
                                 Rectangle {
                                     height: 24px;
                                     border-radius: 12px;
-                                    background: Tokens.bg-raised;
+                                    background: tr-goto-ta.pressed ? Tokens.bg-active : Tokens.bg-raised;
+                                    border-width: 1px;
+                                    border-color: Tokens.border-strong;
+                                    animate background { duration: 100ms; }
                                     HorizontalLayout {
-                                        padding-left: 8px; padding-right: 8px;
+                                        padding-left: 8px; padding-right: 8px; spacing: 3px;
                                         Text {
-                                            text: root.active-cue-index-label;
+                                            text: "#" + root.active-cue-index-label;
                                             font-size: 10px;
                                             font-weight: 600;
                                             color: Tokens.text-primary;
                                             vertical-alignment: center;
                                         }
+                                        Text {
+                                            text: "▾";
+                                            font-size: 9px;
+                                            color: Tokens.qc-ok;
+                                            vertical-alignment: center;
+                                        }
                                     }
+                                    tr-goto-ta := TouchArea { clicked => { root.open-goto(); } }
                                 }
                                 Rectangle {
                                     horizontal-stretch: 1;
@@ -1656,11 +1742,12 @@ export component EditorScreen inherits Rectangle {
 
                                 Rectangle {
                                     horizontal-stretch: 1;
-                                    height: 128px;
+                                    height: 132px;
                                     border-radius: Tokens.radius-md;
                                     background: Tokens.bg-base;
                                     border-width: 1px;
                                     border-color: root.active-raw-mode ? #34d39977 : (root.active-line-over ? Tokens.qc-warn : Tokens.border-strong);
+                                    clip: true;
 
                                     if root.active-text == "": Text {
                                         x: 12px;
@@ -1676,20 +1763,40 @@ export component EditorScreen inherits Rectangle {
                                         horizontal-alignment: root.active-is-rtl ? right : left;
                                     }
 
-                                    TextInput {
+                                    mobile-edit-flick := Flickable {
                                         x: 10px;
                                         y: 10px;
                                         width: parent.width - 20px;
                                         height: parent.height - 20px;
-                                        text <=> root.active-text;
-                                        font-family: root.active-raw-mode ? "" : root.active-font-family;
-                                        font-italic: !root.active-raw-mode && root.active-is-italic;
-                                        font-weight: (!root.active-raw-mode && root.active-is-bold) ? 700 : 400;
-                                        color: (!root.active-raw-mode && root.active-has-color) ? root.active-color : Tokens.text-primary;
-                                        font-size: root.active-raw-mode ? 13px : 16px;
-                                        wrap: word-wrap;
-                                        horizontal-alignment: root.active-raw-mode ? left : (root.active-is-rtl ? right : left);
-                                        edited => { root.text-edited(self.text); }
+                                        content-width: self.width;
+                                        content-height: Math.max(self.height, mobile-edit-input.preferred-height);
+                                        property <int> cue-watch: root.active-cue-id;
+                                        changed cue-watch => { self.content-y = 0px; }
+
+                                        mobile-edit-input := TextInput {
+                                            width: parent.width;
+                                            height: Math.max(parent.height, self.preferred-height);
+                                            text <=> root.active-text;
+                                            font-family: root.active-raw-mode ? "" : root.active-font-family;
+                                            font-italic: !root.active-raw-mode && root.active-is-italic;
+                                            font-weight: (!root.active-raw-mode && root.active-is-bold) ? 700 : 400;
+                                            color: (!root.active-raw-mode && root.active-has-color) ? root.active-color : Tokens.text-primary;
+                                            font-size: root.active-raw-mode ? 13px : 16px;
+                                            single-line: false;
+                                            wrap: word-wrap;
+                                            horizontal-alignment: root.active-raw-mode ? left : (root.active-is-rtl ? right : left);
+                                            cursor-position-changed(cpos) => {
+                                                if (cpos.y + mobile-edit-flick.content-y < 0px) {
+                                                    mobile-edit-flick.content-y = Math.min(0px, -cpos.y);
+                                                } else if (cpos.y + mobile-edit-flick.content-y > mobile-edit-flick.height - 26px) {
+                                                    mobile-edit-flick.content-y = Math.min(
+                                                        0px,
+                                                        Math.max(mobile-edit-flick.height - self.height, mobile-edit-flick.height - cpos.y - 26px)
+                                                    );
+                                                }
+                                            }
+                                            edited => { root.text-edited(self.text); }
+                                        }
                                     }
                                 }
 
@@ -2027,62 +2134,69 @@ export component EditorScreen inherits Rectangle {
                         }
 
                         if root.is-persian: Rectangle {
-                            width: 34px;
+                            width: 38px;
                             height: parent.height;
-                            EditIcon {
+                            background: tm-goto-fa.pressed ? Tokens.bg-active : transparent;
+                            HashIcon {
                                 width: 15px; height: 15px;
                                 x: (parent.width - self.width) / 2;
                                 y: (parent.height - self.height) / 2;
-                                icon-color: Tokens.text-muted;
+                                icon-color: #fbbf24;
                             }
+                            tm-goto-fa := TouchArea { clicked => { root.open-goto(); } }
                         }
 
-                        VerticalLayout {
+                        Rectangle {
                             horizontal-stretch: 1;
-                            padding-left: 10px;
-                            padding-right: 10px;
-                            alignment: center;
-                            spacing: 2px;
-                            HorizontalLayout {
-                                spacing: 6px;
-                                Text {
-                                    text: "#" + root.active-cue-index-label + " · " + root.active-duration-label;
-                                    font-size: 10px;
-                                    font-weight: 600;
-                                    color: #fbbf24;
-                                    vertical-alignment: center;
+                            VerticalLayout {
+                                padding-left: 10px;
+                                padding-right: 10px;
+                                alignment: center;
+                                spacing: 2px;
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    Text {
+                                        text: "#" + root.active-cue-index-label + " · " + root.active-duration-label;
+                                        font-size: 10px;
+                                        font-weight: 600;
+                                        color: #fbbf24;
+                                        vertical-alignment: center;
+                                    }
+                                    Text {
+                                        horizontal-stretch: 1;
+                                        text: root.active-cps-label;
+                                        font-size: 10px;
+                                        color: root.active-severity >= 3 ? Tokens.qc-err-text :
+                                               root.active-severity == 2 ? Tokens.qc-warn : Tokens.text-muted;
+                                        horizontal-alignment: right;
+                                        vertical-alignment: center;
+                                    }
                                 }
                                 Text {
-                                    horizontal-stretch: 1;
-                                    text: root.active-cps-label;
-                                    font-size: 10px;
-                                    color: root.active-severity >= 3 ? Tokens.qc-err-text :
-                                           root.active-severity == 2 ? Tokens.qc-warn : Tokens.text-muted;
-                                    horizontal-alignment: right;
-                                    vertical-alignment: center;
+                                    text: root.active-text != "" ? root.active-text : (root.active-ref != "" ? root.active-ref : "—");
+                                    font-family: root.active-text != "" ? root.active-font-family : root.ui-font-family;
+                                    font-italic: root.active-text != "" && root.active-is-italic;
+                                    font-weight: (root.active-text != "" && root.active-is-bold) ? 700 : 400;
+                                    font-size: 12px;
+                                    color: root.active-text != "" ? (root.active-has-color ? root.active-color : Tokens.text-primary) : Tokens.text-muted;
+                                    overflow: elide;
+                                    horizontal-alignment: root.active-text != "" ? (root.active-is-rtl ? right : left) : (root.is-persian ? right : left);
                                 }
                             }
-                            Text {
-                                text: root.active-text != "" ? root.active-text : (root.active-ref != "" ? root.active-ref : "—");
-                                font-family: root.active-text != "" ? root.active-font-family : root.ui-font-family;
-                                font-italic: root.active-text != "" && root.active-is-italic;
-                                font-weight: (root.active-text != "" && root.active-is-bold) ? 700 : 400;
-                                font-size: 12px;
-                                color: root.active-text != "" ? (root.active-has-color ? root.active-color : Tokens.text-primary) : Tokens.text-muted;
-                                overflow: elide;
-                                horizontal-alignment: root.active-text != "" ? (root.active-is-rtl ? right : left) : (root.is-persian ? right : left);
-                            }
+                            TouchArea { clicked => { root.select-mobile-tab(1); } }
                         }
 
                         if !root.is-persian: Rectangle {
-                            width: 34px;
+                            width: 38px;
                             height: parent.height;
-                            EditIcon {
+                            background: tm-goto-en.pressed ? Tokens.bg-active : transparent;
+                            HashIcon {
                                 width: 15px; height: 15px;
                                 x: (parent.width - self.width) / 2;
                                 y: (parent.height - self.height) / 2;
-                                icon-color: Tokens.text-muted;
+                                icon-color: #fbbf24;
                             }
+                            tm-goto-en := TouchArea { clicked => { root.open-goto(); } }
                         }
 
                         if root.is-persian: Rectangle {
@@ -2091,7 +2205,6 @@ export component EditorScreen inherits Rectangle {
                                         root.active-severity == 2 ? Tokens.qc-warn : #fbbf24;
                         }
                     }
-                    TouchArea { clicked => { root.select-mobile-tab(1); } }
                 }
                 WaveformTimeline {
                     vertical-stretch: 1;
@@ -2644,6 +2757,28 @@ export component EditorScreen inherits Rectangle {
                                 if root.is-persian: SearchIcon { width: 18px; height: 18px; y: (parent.height - self.height) / 2; icon-color: Tokens.text-secondary; }
                             }
                             d-srch := TouchArea { clicked => { root.drawer-open = false; root.open-search(); } }
+                        }
+
+                        // 6a. Go to Line / Timecode
+                        Rectangle {
+                            height: 46px;
+                            border-radius: Tokens.radius-md;
+                            background: d-goto.pressed ? Tokens.bg-active : transparent;
+                            HorizontalLayout {
+                                padding-left: 10px; padding-right: 10px; spacing: 10px;
+                                if !root.is-persian: HashIcon { width: 18px; height: 18px; y: (parent.height - self.height) / 2; icon-color: Tokens.qc-ok; }
+                                Text {
+                                    text: root.is-persian ? "رفتن به خط یا زمان..." : "Go to Line or Time...";
+                                    font-family: root.ui-font-family;
+                                    font-size: 13px;
+                                    color: Tokens.text-primary;
+                                    horizontal-stretch: 1;
+                                    vertical-alignment: center;
+                                    horizontal-alignment: root.is-persian ? right : left;
+                                }
+                                if root.is-persian: HashIcon { width: 18px; height: 18px; y: (parent.height - self.height) / 2; icon-color: Tokens.qc-ok; }
+                            }
+                            d-goto := TouchArea { clicked => { root.drawer-open = false; root.open-goto(); } }
                         }
 
                         // 6b. ASS Styles & Smart Bulk Styling

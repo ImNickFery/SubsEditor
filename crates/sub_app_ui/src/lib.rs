@@ -32,10 +32,11 @@ use sub_app_core::{
     StyleFlag, TextDirection, apply_bulk_style, clear_all_cue_styles, clear_cue_inline_styles,
     compute_cue_telemetry, compute_rich_video_overlay_at, count_broken_tag_cues,
     count_bulk_matches, count_cues_using_style, cue_prefers_ass, delete_ass_style,
-    ensure_default_ass_style, extract_inheritable_ref_style, preset_ass_style,
-    readable_dark_ui_color, repair_all_broken_tags, repair_cue_tags, resolve_base_style,
-    set_cue_alignment, set_cue_inline_color, stable_autosave_filename, summarize_cue_row_style,
-    sync_styles_from_reference, toggle_cue_style_flag, upsert_ass_style, upsert_recent_project,
+    ensure_default_ass_style, extract_inheritable_ref_style, find_first_untranslated_cue,
+    preset_ass_style, readable_dark_ui_color, repair_all_broken_tags, repair_cue_tags,
+    resolve_base_style, resolve_goto_target, set_cue_alignment, set_cue_inline_color,
+    stable_autosave_filename, summarize_cue_row_style, sync_styles_from_reference,
+    toggle_cue_style_flag, upsert_ass_style, upsert_recent_project,
 };
 use sub_media::{VadSegment, WaveformMipmap};
 use subcore::formats::{FormatRegistry, SaveOptions};
@@ -1583,32 +1584,76 @@ fn sync_active_text_fast(ui: &AppWindow, state: &UiState) {
     sync_video_overlay(ui, state);
 }
 
-/// Scrolls the Browse cue list cleanly to the currently selected cue row under the active filter.
+/// Scrolls the Browse cue list pixel-accurately to the currently selected cue row under the active filter.
 fn request_browse_scroll_to_active(ui: &AppWindow, state: &mut UiState) {
-    let sev_guard = state.cached_sev_map.borrow();
-    let mut visible_row = 0i32;
+    use slint::Model;
+    let cues_model = ui.get_cues();
+    let active_id = state.active_cue_id as i32;
     let mut found_row = -1i32;
-    for (idx, cue) in state.ctrl.subtitle.cues.iter().enumerate() {
-        let num = idx + 1;
-        let is_untranslated = cue.text.trim().is_empty();
-        let has_sev = sev_guard.contains_key(&num);
-        match state.browse_filter {
-            1 if !is_untranslated => continue,
-            2 if !has_sev => continue,
-            _ => {}
-        }
-        if cue.id == state.active_cue_id {
-            found_row = visible_row;
+    let mut y_px = 0.0f32;
+    for row_idx in 0..cues_model.row_count() {
+        let Some(row) = cues_model.row_data(row_idx) else {
+            continue;
+        };
+        if row.id == active_id {
+            found_row = row_idx as i32;
             break;
         }
-        visible_row += 1;
+        y_px += if row.ref_text.is_empty() { 64.0 } else { 82.0 };
     }
-    drop(sev_guard);
     if found_row >= 0 {
         state.browse_scroll_seq = state.browse_scroll_seq.wrapping_add(1);
         ui.set_browse_scroll_row(found_row);
+        ui.set_browse_scroll_y(y_px);
         ui.set_browse_scroll_seq(state.browse_scroll_seq);
     }
+}
+
+/// Jumps directly to 0-based cue `target_idx`, syncing playhead, video frame, active filter, and Browse scroll.
+fn jump_to_cue_index(
+    ui: &AppWindow,
+    state: &mut UiState,
+    playback: &Rc<PlaybackEngine>,
+    ui_weak: &Weak<AppWindow>,
+    target_idx: usize,
+) {
+    let Some(cue) = state.ctrl.subtitle.cues.get(target_idx) else {
+        return;
+    };
+    let cue_id = cue.id;
+    let target_ms = cue.start.as_millis_rounded();
+    let is_empty = cue.text.trim().is_empty();
+    let has_qc = state.cached_sev_map.borrow().contains_key(&(target_idx + 1));
+
+    // If the active Browse filter would hide the target cue, reset cleanly to "All"
+    if (state.browse_filter == 1 && !is_empty) || (state.browse_filter == 2 && !has_qc) {
+        state.browse_filter = 0;
+    }
+
+    state.active_cue_id = cue_id;
+    state.playhead_ms = target_ms;
+
+    if state.is_playing {
+        if let Some(vp) = state.video_path.clone() {
+            start_playback_session(state, playback, vp, target_ms, None);
+        }
+    } else if let Some(ref vp) = state.video_path {
+        spawn_video_frame_fetch(ui_weak.clone(), vp.clone(), target_ms, state.video_w, state.video_h);
+    }
+
+    sync_to_window(ui, state);
+    request_browse_scroll_to_active(ui, state);
+    ui.set_goto_open(false);
+    ui.set_goto_error(SharedString::from(""));
+    ui.invoke_focus_root();
+
+    let line_num = target_idx + 1;
+    let msg = if state.settings.ui_persian {
+        format!("پرش به خط #{line_num}")
+    } else {
+        format!("Jumped to line #{line_num}")
+    };
+    show_toast(ui, msg, 1);
 }
 
 fn refresh_browser_ui(ui: &AppWindow, state: &UiState) {
@@ -2922,6 +2967,110 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         ui.on_close_search(move || {
             if let Some(u) = uw.upgrade() {
                 u.set_search_open(false);
+            }
+        });
+    }
+    // ── Go-to-Line / Timecode Navigation ────────────────────────────────────
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_open_goto(move || {
+            let s = st.borrow();
+            if s.ctrl.subtitle.cues.is_empty() {
+                return;
+            }
+            if let Some(u) = uw.upgrade() {
+                u.set_goto_mode(0);
+                u.set_goto_query(SharedString::from(""));
+                u.set_goto_error(SharedString::from(""));
+                u.set_goto_open(true);
+            }
+        });
+    }
+    {
+        let uw = ui_weak.clone();
+        ui.on_close_goto(move || {
+            if let Some(u) = uw.upgrade() {
+                u.set_goto_open(false);
+                u.set_goto_error(SharedString::from(""));
+                u.invoke_focus_root();
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let pb = Rc::clone(&playback);
+        let uw = ui_weak.clone();
+        ui.on_goto_submit(move |raw| {
+            let mut s = st.borrow_mut();
+            let Some(u) = uw.upgrade() else {
+                return;
+            };
+            if let Some(idx) = resolve_goto_target(raw.as_str(), &s.ctrl.subtitle.cues) {
+                jump_to_cue_index(&u, &mut s, &pb, &uw, idx);
+            } else {
+                let err = if s.settings.ui_persian {
+                    format!(
+                        "شماره خط معتبر (۱ تا {}) یا تایم‌کد (مثل 45:20) وارد کنید",
+                        s.ctrl.subtitle.cues.len()
+                    )
+                } else {
+                    format!(
+                        "Enter a valid line (1–{}) or timecode (e.g. 45:20)",
+                        s.ctrl.subtitle.cues.len()
+                    )
+                };
+                u.set_goto_error(SharedString::from(err));
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let pb = Rc::clone(&playback);
+        let uw = ui_weak.clone();
+        ui.on_goto_first(move || {
+            let mut s = st.borrow_mut();
+            if let Some(u) = uw.upgrade()
+                && !s.ctrl.subtitle.cues.is_empty()
+            {
+                jump_to_cue_index(&u, &mut s, &pb, &uw, 0);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let pb = Rc::clone(&playback);
+        let uw = ui_weak.clone();
+        ui.on_goto_last(move || {
+            let mut s = st.borrow_mut();
+            if let Some(u) = uw.upgrade()
+                && !s.ctrl.subtitle.cues.is_empty()
+            {
+                let last = s.ctrl.subtitle.cues.len() - 1;
+                jump_to_cue_index(&u, &mut s, &pb, &uw, last);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let pb = Rc::clone(&playback);
+        let uw = ui_weak.clone();
+        ui.on_goto_first_untranslated(move || {
+            let mut s = st.borrow_mut();
+            let Some(u) = uw.upgrade() else {
+                return;
+            };
+            if let Some(idx) = find_first_untranslated_cue(&s.ctrl.subtitle.cues) {
+                jump_to_cue_index(&u, &mut s, &pb, &uw, idx);
+            } else {
+                u.set_goto_open(false);
+                u.invoke_focus_root();
+                let msg = if s.settings.ui_persian {
+                    "همه خطوط ترجمه شده‌اند!"
+                } else {
+                    "All subtitle lines are translated!"
+                };
+                show_toast(&u, msg, 1);
             }
         });
     }
@@ -4455,6 +4604,13 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 u.invoke_focus_root();
                 return true;
             }
+            if u.get_goto_open() {
+                s.last_home_back = None;
+                u.set_goto_open(false);
+                u.set_goto_error(SharedString::from(""));
+                u.invoke_focus_root();
+                return true;
+            }
             if u.get_search_open() {
                 s.last_home_back = None;
                 u.set_search_open(false);
@@ -4757,16 +4913,17 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             let Some(idx) = s.ctrl.subtitle.cues.iter().position(|c| c.id == active_id) else {
                 return;
             };
+            let normalized = next.as_str().replace("\r\n", "\n").replace('\r', "\n");
             let env = resolve_active_envelope(&s, &s.ctrl.subtitle.cues[idx]);
             let use_raw = s.raw_markup_mode || env.is_multi_span;
             let new_raw = if use_raw {
-                next.to_string()
+                normalized.clone()
             } else {
-                env.compose(next.as_str())
+                env.compose(&normalized)
             };
             if s.ctrl.subtitle.cues[idx].text != new_raw {
                 s.ctrl.subtitle.cues[idx].text = new_raw;
-                if !next.trim().is_empty() {
+                if !normalized.trim().is_empty() {
                     if s.ctrl.subtitle.cues[idx].style.is_none()
                         && let Some(ref sn) = env.style.ass_style_name
                     {

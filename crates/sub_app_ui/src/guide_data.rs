@@ -69,7 +69,7 @@ const CHAPTERS_FA: &[ChapterSpec] = &[
                     "از فیلترهای بالای لیست می‌توانید فقط خطوط «ترجمه‌نشده» یا فقط خطوط دارای «خطای QC» را ببینید.",
                     "اگر فضای بیشتری برای دیدن خطوط می‌خواهید، دکمه فلش بالای پلیر را بزنید تا ویدیو جمع شود و لیست بزرگ‌تر شود.",
                 ],
-                tip: "نوار باریک سمت راست لیست برای پرش سریع در فایل‌های طولانی (مثلاً فیلم‌های بالای هزار خط) طراحی شده است.",
+                tip: "برای پرش فوری به یک خط خاص (مثلاً خط ۱۹۰۰) یا تایم‌کد، دکمه # در نوار بالا یا شمارنده خط بالای کادر ترجمه را بزنید؛ همچنین کشیدن نوار باریک سمت راست لیست، شماره خط را زنده کنار انگشت نشان می‌دهد.",
             },
             LessonSpec {
                 title: "خطاهای کنترل کیفیت (QC) چه چیزهایی را نشان می‌دهند",
@@ -112,8 +112,8 @@ const CHAPTERS_FA: &[ChapterSpec] = &[
                 title: "نیم‌فاصله (ZWNJ)، تراز ۲ سطر و تقسیم خط",
                 summary: "نوار ابزار سریع زیر کادر ترجمه، کارهای تکراری تایپ فارسی را به یک ضربه تبدیل می‌کند.",
                 steps: &[
+                    "برای رفتن به سطر دوم در همان زیرنویس، کافی است مستقیماً دکمه Enter (↵) کیبورد را در هر نقطه‌ای از جمله بزنید؛ دکمه تراز ۲ سطر (Balance) هم به‌عنوان کمک خودکار در دسترس است.",
                     "دکمه ZWNJ یک نیم‌فاصله استاندارد فارسی درج می‌کند تا کلماتی مثل «می‌روم» یا «زیرنویس‌ها» بدون شکستگی زشت نمایش داده شوند.",
-                    "دکمه تراز خودکار (Balance) دیالوگ‌های یک‌سطری طولانی را هوشمندانه به دو سطر هم‌طول و خوش‌خوان تقسیم می‌کند.",
                     "دکمه تقسیم (Split) یک خط طولانی را از میانه به دو خط مجزا با زمان‌بندی متناسب تبدیل می‌کند.",
                     "دکمه افزودن خط (+) بلافاصله بعد از خط فعلی یک زیرنویس جدید می‌سازد.",
                 ],
@@ -423,8 +423,8 @@ const CHAPTERS_EN: &[ChapterSpec] = &[
                 title: "ZWNJ, Auto-Balance & Split Controls",
                 summary: "One-tap text helpers sit right below the editor to speed up clean formatting.",
                 steps: &[
+                    "Press the native Enter (↵) key on your keyboard anywhere inside a sentence to insert a manual line break; Balance also remains available for automatic 2-line splitting.",
                     "ZWNJ inserts a Persian Zero-Width Non-Joiner for properly shaped compound words.",
-                    "Balance evenly splits long single-line subtitles into two balanced lines.",
                     "Split divides a long cue into two consecutive timed cues.",
                     "The Add (+) button inserts a fresh cue directly after the active line.",
                 ],

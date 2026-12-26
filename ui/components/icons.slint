@@ -401,3 +401,20 @@ export component InfoIcon inherits Rectangle {
         commands: "M 12 22 C 17.52 22 22 17.52 22 12 C 22 6.48 17.52 2 12 2 C 6.48 2 2 6.48 2 12 C 2 17.52 6.48 22 12 22 Z M 12 16 V 12 M 12 8 H 12.01";
     }
 }
+
+export component HashIcon inherits Rectangle {
+    in property <color> icon-color: #a1a1a6;
+    width: 18px;
+    height: 18px;
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        stroke: root.icon-color;
+        stroke-width: 2px;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+        fill: transparent;
+        commands: "M 4 9 H 20 M 4 15 H 20 M 10 3 L 8 21 M 16 3 L 14 21";
+    }
+}

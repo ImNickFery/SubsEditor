@@ -20,6 +20,7 @@ import { FileBrowserSheet } from "screens/file_browser_sheet.slint";
 import { ExportSheet } from "screens/export_sheet.slint";
 import { SyncSheet } from "screens/sync_sheet.slint";
 import { SearchSheet } from "screens/search_sheet.slint";
+import { GoToSheet } from "screens/goto_sheet.slint";
 import { VideoToolsSheet } from "screens/video_tools_sheet.slint";
 import { StylesSheet } from "screens/styles_sheet.slint";
 import { GuideSheet } from "screens/guide_view.slint";
@@ -56,6 +57,7 @@ export component AppWindow inherits Window {
     in-out property <bool> export-open: false;
     in-out property <bool> sync-open: false;
     in-out property <bool> search-open: false;
+    in-out property <bool> goto-open: false;
     in-out property <bool> video-tools-open: false;
     in-out property <bool> styles-open: false;
     in-out property <bool> guide-open: false;
@@ -73,6 +75,7 @@ export component AppWindow inherits Window {
     changed export-open => { if (!root.export-open) { root-focus.focus(); } }
     changed sync-open => { if (!root.sync-open) { root-focus.focus(); } }
     changed search-open => { if (!root.search-open) { root-focus.focus(); } }
+    changed goto-open => { if (!root.goto-open) { root-focus.focus(); } }
     changed video-tools-open => { if (!root.video-tools-open) { root-focus.focus(); } }
     changed styles-open => { if (!root.styles-open) { root-focus.focus(); } }
     changed guide-open => { if (!root.guide-open) { root-focus.focus(); } }
@@ -93,7 +96,7 @@ export component AppWindow inherits Window {
     in property <int> sub-font-en-idx: 0;
 
     // Auto-update state
-    in property <string> current-version: "V0.1.0-p1";
+    in property <string> current-version: "V0.1.0-p2";
     in property <bool> auto-check-updates: true;
     in property <bool> update-available: false;
     in property <string> update-tag: "";
@@ -144,6 +147,11 @@ export component AppWindow inherits Window {
     in property <string> search-status: "";
     in property <bool> search-is-error: false;
     in property <[SearchHitData]> search-hits;
+
+    // Go-to-Line / Timecode modal state
+    in-out property <int> goto-mode: 0;
+    in-out property <string> goto-query: "";
+    in property <string> goto-error: "";
 
     // Sync & Shift state
     in property <int> shift-scope: 0;
@@ -221,6 +229,7 @@ export component AppWindow inherits Window {
     in property <[OverlayCueData]> overlay-pos-cues;
     in property <int> overlay-overlap-count: 0;
     in property <int> browse-scroll-row: -1;
+    in property <length> browse-scroll-y: 0px;
     in property <int> browse-scroll-seq: 0;
     in property <string> active-start-tc: "00:00:00,000";
     in property <string> active-end-tc: "00:00:00,000";
@@ -391,6 +400,12 @@ export component AppWindow inherits Window {
     callback close-guide();
     callback open-about();
     callback close-about();
+    callback open-goto();
+    callback close-goto();
+    callback goto-submit(string);
+    callback goto-first();
+    callback goto-last();
+    callback goto-first-untranslated();
     callback handle-back() -> bool;
 
     root-focus := FocusScope {
@@ -407,6 +422,10 @@ export component AppWindow inherits Window {
                 }
                 root-focus.back-consumed = false;
                 return reject;
+            }
+            if (ev.modifiers.control && (ev.text == "g" || ev.text == "G") && root.in-editor && root.total-cue-count > 0) {
+                root.open-goto();
+                return accept;
             }
             return reject;
         }
@@ -511,6 +530,7 @@ export component AppWindow inherits Window {
                 overlay-pos-cues: root.overlay-pos-cues;
                 overlay-overlap-count: root.overlay-overlap-count;
                 browse-scroll-row: root.browse-scroll-row;
+                browse-scroll-y: root.browse-scroll-y;
                 browse-scroll-seq: root.browse-scroll-seq;
                 active-start-tc: root.active-start-tc;
                 active-end-tc: root.active-end-tc;
@@ -558,6 +578,7 @@ export component AppWindow inherits Window {
                 open-export => { root.open-export(); }
                 open-sync => { root.open-sync(); }
                 open-search => { root.open-search(); }
+                open-goto => { root.open-goto(); }
                 nudge-start(ms) => { root.nudge-start(ms); }
                 nudge-end(ms) => { root.nudge-end(ms); }
                 set-start-playhead => { root.set-start-playhead(); }
@@ -820,6 +841,23 @@ export component AppWindow inherits Window {
                     root.open-settings();
                     root.check-updates-now();
                 }
+            }
+
+            if root.goto-open: GoToSheet {
+                width: 100%; height: 100%;
+                is-persian: root.is-persian;
+                ui-font-family: root.ui-font-family;
+                total-cues: root.total-cue-count;
+                untranslated-count: root.untranslated-count;
+                current-index-label: root.active-cue-index-label;
+                mode <=> root.goto-mode;
+                query <=> root.goto-query;
+                error-text: root.goto-error;
+                close => { root.close-goto(); }
+                submit(q) => { root.goto-submit(q); }
+                jump-first => { root.goto-first(); }
+                jump-last => { root.goto-last(); }
+                jump-first-untranslated => { root.goto-first-untranslated(); }
             }
 
             // Global Floating Toast Bar (crisp studio 8px radius, uniform offset above 44px docked bottom bar)

@@ -838,6 +838,106 @@ impl AppController {
     }
 }
 
+/// Converts Persian (`۰-۹`) and Arabic-Indic (`٠-٩`) numerals to ASCII `0-9`
+/// while preserving all other characters (such as `:`, `.`, `,`, `#`).
+pub fn normalize_numerals(input: &str) -> String {
+    input
+        .chars()
+        .map(|c| match c {
+            '\u{06F0}'..='\u{06F9}' => char::from_u32(('0' as u32) + (c as u32 - 0x06F0)).unwrap_or(c),
+            '\u{0660}'..='\u{0669}' => char::from_u32(('0' as u32) + (c as u32 - 0x0660)).unwrap_or(c),
+            '\u{066B}' | '\u{060C}' => '.',
+            _ => c,
+        })
+        .collect()
+}
+
+/// Parses a human-entered timecode (`MM:SS`, `HH:MM:SS`, `MM:SS.mmm`, `HH:MM:SS,mmm`) into milliseconds.
+pub fn parse_goto_timecode_ms(raw: &str) -> Option<i64> {
+    let norm = normalize_numerals(raw);
+    let cleaned = norm.trim().replace(',', ".");
+    if !cleaned.contains(':') {
+        return None;
+    }
+    let parts: Vec<&str> = cleaned.split(':').collect();
+    if parts.len() != 2 && parts.len() != 3 {
+        return None;
+    }
+    let (hours, minutes, sec_part) = if parts.len() == 3 {
+        (parts[0].trim().parse::<i64>().ok()?, parts[1].trim().parse::<i64>().ok()?, parts[2].trim())
+    } else {
+        (0i64, parts[0].trim().parse::<i64>().ok()?, parts[1].trim())
+    };
+    if hours < 0 || minutes < 0 {
+        return None;
+    }
+    let (secs, ms) = if let Some((s_str, frac_str)) = sec_part.split_once('.') {
+        let s = s_str.parse::<i64>().ok()?;
+        let frac_digits: String = frac_str.chars().take(3).collect();
+        if frac_digits.is_empty() || !frac_digits.chars().all(|c| c.is_ascii_digit()) {
+            return None;
+        }
+        let scale = match frac_digits.len() {
+            1 => 100,
+            2 => 10,
+            _ => 1,
+        };
+        (s, frac_digits.parse::<i64>().ok()? * scale)
+    } else {
+        (sec_part.parse::<i64>().ok()?, 0i64)
+    };
+    if secs < 0 {
+        return None;
+    }
+    Some(((hours * 3600 + minutes * 60 + secs) * 1000) + ms)
+}
+
+/// Resolves a user "Go to Line / Timecode" query into a 0-based cue index.
+///
+/// Supports:
+/// - 1-based line numbers in ASCII, Persian (`۱۹۰۰`), or Arabic-Indic (`١٩٠٠`) digits, with optional `#` prefix.
+///   Numbers greater than `cues.len()` clamp cleanly to the last line; `0` or empty input returns `None`.
+/// - Timecodes (`MM:SS`, `HH:MM:SS`, `HH:MM:SS.mmm`) in ASCII/Persian/Arabic digits, jumping to the cue
+///   covering that timestamp or the closest cue on the timeline.
+pub fn resolve_goto_target(raw: &str, cues: &[Cue]) -> Option<usize> {
+    if cues.is_empty() {
+        return None;
+    }
+    let norm = normalize_numerals(raw);
+    let trimmed = norm.trim().trim_start_matches('#').trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+
+    if trimmed.contains(':') {
+        let target_ms = parse_goto_timecode_ms(trimmed)?;
+        // 1. Prefer a cue actively covering `target_ms`
+        if let Some((idx, _)) = cues.iter().enumerate().find(|(_, c)| {
+            target_ms >= c.start.as_millis_rounded() && target_ms <= c.end.as_millis_rounded()
+        }) {
+            return Some(idx);
+        }
+        // 2. Otherwise pick the cue with the closest start timestamp
+        return cues
+            .iter()
+            .enumerate()
+            .min_by_key(|(_, c)| (c.start.as_millis_rounded() - target_ms).abs())
+            .map(|(idx, _)| idx);
+    }
+
+    let line_num: usize = trimmed.replace([',', ' ', '_'], "").parse().ok()?;
+    if line_num == 0 {
+        return None;
+    }
+    Some(line_num.saturating_sub(1).min(cues.len() - 1))
+}
+
+/// Finds the 0-based index of the first untranslated (blank) cue, if any exists.
+pub fn find_first_untranslated_cue(cues: &[Cue]) -> Option<usize> {
+    cues.iter()
+        .position(|c| c.plain_text().trim().is_empty())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -956,5 +1056,30 @@ mod tests {
         let tel = compute_cue_telemetry(&sub.cues[0], None, &QcProfile::NETFLIX_FA);
         let desc = describe_cue_for_screen_reader(1, &sub.cues[0], &tel, &QcProfile::NETFLIX_FA, true);
         assert!(desc.contains("خط 1"));
+    }
+
+    #[test]
+    fn goto_target_parses_ascii_persian_arabic_lines_and_timecodes() {
+        let mut sub = Subtitle::new();
+        for i in 0..2000u64 {
+            let start = (i * 2000) as i64;
+            let text = if i == 1450 { "" } else { "line" };
+            sub.push_cue(Timestamp::from_millis(start), Timestamp::from_millis(start + 1500), text);
+        }
+        assert_eq!(resolve_goto_target("1900", &sub.cues), Some(1899));
+        assert_eq!(resolve_goto_target("#1900", &sub.cues), Some(1899));
+        assert_eq!(resolve_goto_target("۱۹۰۰", &sub.cues), Some(1899));
+        assert_eq!(resolve_goto_target("١٩٠٠", &sub.cues), Some(1899));
+        assert_eq!(resolve_goto_target("99999", &sub.cues), Some(1999));
+        assert_eq!(resolve_goto_target("0", &sub.cues), None);
+        assert_eq!(resolve_goto_target("", &sub.cues), None);
+
+        // 01:00 -> 60_000ms -> cue index 30 (starts at 60_000ms)
+        assert_eq!(resolve_goto_target("01:00", &sub.cues), Some(30));
+        assert_eq!(resolve_goto_target("۰۱:۰۰", &sub.cues), Some(30));
+        // 1:03:20 -> 3_800_000ms -> cue index 1900 (starts at 3_800_000ms)
+        assert_eq!(resolve_goto_target("1:03:20", &sub.cues), Some(1900));
+
+        assert_eq!(find_first_untranslated_cue(&sub.cues), Some(1450));
     }
 }

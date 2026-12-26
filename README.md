@@ -6,10 +6,10 @@
     Powered by Rust <code>1.100.1</code> (Edition 2024) · Slint <code>1.19.1</code> · FFmpeg <code>9.1</code> · <code>subcore</code>
   </p>
   <p>
-    <strong>🌐 English</strong> &nbsp;·&nbsp; <a href="README.fa.md">فارسی (Persian)</a> &nbsp;·&nbsp; <a href="https://github.com/ImNickFery/SubsEditor/releases">⬇️ Pre-release (V0.1.0-p1)</a>
+    <strong>🌐 English</strong> &nbsp;·&nbsp; <a href="README.fa.md">فارسی (Persian)</a> &nbsp;·&nbsp; <a href="https://github.com/ImNickFery/SubsEditor/releases">⬇️ Pre-release (V0.1.0-p2)</a>
   </p>
   <p>
-    <a href="https://github.com/ImNickFery/SubsEditor/releases"><img src="https://img.shields.io/badge/Pre--release-V0.1.0--p1-f59e0b?style=flat&labelColor=1e293b" alt="Pre-release V0.1.0-p1" /></a>
+    <a href="https://github.com/ImNickFery/SubsEditor/releases"><img src="https://img.shields.io/badge/Pre--release-V0.1.0--p2-f59e0b?style=flat&labelColor=1e293b" alt="Pre-release V0.1.0-p2" /></a>
     <img src="https://img.shields.io/badge/Rust-1.100.1-f97316?style=flat&labelColor=1e293b&logo=rust&logoColor=white" alt="Rust 1.100.1" />
     <img src="https://img.shields.io/badge/UI-Slint%201.19.1-3b82f6?style=flat&labelColor=1e293b" alt="Slint 1.19.1" />
     <img src="https://img.shields.io/badge/FFmpeg-9.1-22c55e?style=flat&labelColor=1e293b&logo=ffmpeg&logoColor=white" alt="FFmpeg 9.1" />
@@ -35,13 +35,13 @@ Grab the latest signed APK from [**GitHub Releases**](https://github.com/ImNickF
 
 | APK File | CPU Architecture | Best For |
 |---|---|---|
-| **`SubsEditor-V0.1.0-p1-android-universal.apk`** | All 4 ABIs (`arm64-v8a` + `armeabi-v7a` + `x86_64` + `x86`) | **Not sure which CPU you have?** Works on every Android device |
-| **`SubsEditor-V0.1.0-p1-android-arm64-v8a.apk`** | 64-bit ARM (`arm64-v8a`) | Modern Android phones &amp; tablets *(smallest &amp; fastest)* |
-| **`SubsEditor-V0.1.0-p1-android-armeabi-v7a.apk`** | 32-bit ARM (`armeabi-v7a`) | Older 32-bit Android phones |
-| **`SubsEditor-V0.1.0-p1-android-x86_64.apk`** | 64-bit x86 (`x86_64`) | Android emulators (MuMuPlayer, WSA) &amp; x86_64 Chromebooks |
-| **`SubsEditor-V0.1.0-p1-android-x86.apk`** | 32-bit x86 (`x86`) | 32-bit Android emulators &amp; Intel tablets |
+| **`SubsEditor-V0.1.0-p2-android-universal.apk`** | All 4 ABIs (`arm64-v8a` + `armeabi-v7a` + `x86_64` + `x86`) | **Not sure which CPU you have?** Works on every Android device |
+| **`SubsEditor-V0.1.0-p2-android-arm64-v8a.apk`** | 64-bit ARM (`arm64-v8a`) | Modern Android phones &amp; tablets *(smallest &amp; fastest)* |
+| **`SubsEditor-V0.1.0-p2-android-armeabi-v7a.apk`** | 32-bit ARM (`armeabi-v7a`) | Older 32-bit Android phones |
+| **`SubsEditor-V0.1.0-p2-android-x86_64.apk`** | 64-bit x86 (`x86_64`) | Android emulators (MuMuPlayer, WSA) &amp; x86_64 Chromebooks |
+| **`SubsEditor-V0.1.0-p2-android-x86.apk`** | 32-bit x86 (`x86`) | 32-bit Android emulators &amp; Intel tablets |
 
-> 💡 **Tip:** Future pre-releases and releases (`V0.1.0-p2`, `V0.1.0`, …) are detected automatically and installed **directly inside the app** from the Home update banner or `Settings → Updates` (with cached APK reuse and native Android 10–15 system installer dialog).
+> 💡 **Tip:** Future pre-releases and releases (`V0.1.0-p3`, `V0.1.0`, …) are detected automatically and installed **directly inside the app** from the Home update banner or `Settings → Updates` (with cached APK reuse and native Android 10–15 system installer dialog).
 
 ---
 
@@ -54,7 +54,7 @@ Grab the latest signed APK from [**GitHub Releases**](https://github.com/ImNickF
 | 📈 **HiDPI Centered-Playhead Waveform** | Dynamic 1:1 square-pixel HiDPI rendering (zero vertical stretching on tall 20:9 phones), **fixed center coral playhead (`00:45.621`) with smooth 1:1 touch waveform panning**, auto-gained emerald Peak + RMS audio envelope, **full-height normal cue blocks with local 2-lane splitting only for actual overlapping cues**, whole-cue body dragging (`MoveCue`) &amp; edge resizing with magnetic snapping, bottom Speech **VAD** strip, and inline **`- 1.0x +`** zoom (`0.5x–8.0x`). |
 | 🎞️ **FFmpeg Video Tools (Remux · Multi-Softsub · Combined)** | Built-in single-pass lossless studio: **Remux** containers (`MKV ↔ MP4 ↔ MOV ↔ TS`, `-c copy`, `+faststart`), **Attach Multiple Softsubs** simultaneously (disk files or live project subtitle, auto language detection &amp; Windows-1256 → UTF-8 conversion, ISO 639-2 language, custom title &amp; `★ Default` flag), or run **Combined** (container swap + multi-softsub in one fast pass). |
 | 🌍 **Simultaneous Bilingual Workflow** | View **Original (English)** and **Translation (Persian)** lines together in both **Browse** and **Translate** tabs. Picking any MKV embedded track or file as **Ref** auto-seeds aligned translation lines with exact timestamps. |
-| ✍️ **Focused Translation Studio** | Live `100×56` mini-video preview card, full multi-line Reference card with 1-tap **Copy** &amp; **Inherit Style ✓**, elevated editor card with vertical **Prev/Next (`^ / v`)** stepper, live Netflix **CPS / CPL VU meter**, surrounding dialogue context cards, and formatting bar (`ZWNJ`, `- `, `I`, `B`, `U`, `♪`, `Balance`, `Split`, `Auto/RTL/LTR`, `</>` Raw Markup). |
+| ✍️ **Focused Translation Studio** | Live `100×56` mini-video preview card, full multi-line Reference card with 1-tap **Copy** &amp; **Inherit Style ✓**, **true multi-line Enter (`↵`) scrollable editor** with vertical **Prev/Next (`^ / v`)** stepper, 1-tap **Go to Line / Timecode (`#` / `Ctrl+G`)** with numeric keypad &amp; floating scrollbar `#line` indicator for 2,000+ line files, live Netflix **CPS / CPL VU meter**, surrounding dialogue context cards, and formatting bar (`ZWNJ`, `- `, `I`, `B`, `U`, `♪`, `Balance`, `Split`, `Auto/RTL/LTR`, `</>` Raw Markup). |
 | ▶️ **Continuous Video + Audio Playback** | Pure Rust FFmpeg `9.1` RGBA video streaming paired with native Android `AudioTrack` PCM output via JNI — with `↺ 2s` rewind, `▶ / ⏸` play/pause, **`Play Cue`** (auto-stop at cue end), speed control (`0.75x–1.5x`), and automatic live cue tracking. |
 | ⏱️ **Precision Timing, Shift &amp; FPS Sync** | Active Cue Strip right above the waveform in **Timing**, direct millisecond `Start` / `End` nudges (`±100ms`, `±500ms`) + Playhead `In / Out` snap, plus a full **Sync &amp; Shift** sheet (`All / From Active / Active Only`, custom `ms`, exact rational FPS conversion `23.976 ↔ 24 ↔ 25 ↔ 29.97`, `Fix Overlaps`, `Merge Next`, `Delete Cue` — all Undoable). |
 | 🔍 **Search, Replace &amp; Unicode Regex** | Linear-time Unicode **Regex** (`$1, $2` capture groups), `Case`, `Whole Word`, and `</> Safe` (tag-ignoring) modes, live **Before → After Diff Preview**, 1-tap jump to hit, atomic Undoable **Replace All**, and 4 built-in presets (**Clean SDH**, **Strip Tags**, **Persian ZWNJ `می ← می‌`**, **Extra Spaces**). |
