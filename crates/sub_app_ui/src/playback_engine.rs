@@ -23,6 +23,8 @@ const PLAYBACK_WIDTH: u32 = 480;
 #[cfg(target_os = "android")]
 type TrackSlot = Arc<Mutex<Option<jni::refs::Global<jni::objects::JObject<'static>>>>>;
 
+type SharedSyncGate = Arc<(Mutex<SyncGate>, Condvar)>;
+
 /// Pre-roll synchronization gate ensuring Video Frame 0 and Audio Chunk 0 are both decoded
 /// before playback starts (prevents audio from jumping 300–900 ms ahead during keyframe seek).
 struct SyncGate {
@@ -151,7 +153,7 @@ impl MediaClock {
 pub struct PlaybackEngine {
     generation: Arc<AtomicU64>,
     clock: Arc<MediaClock>,
-    active_gate: Mutex<Option<Arc<(Mutex<SyncGate>, Condvar)>>>,
+    active_gate: Mutex<Option<SharedSyncGate>>,
     audio_child: Arc<Mutex<Option<Child>>>,
     video_child: Arc<Mutex<Option<Child>>>,
     latest_frame: Arc<Mutex<Option<RawRgbaFrame>>>,
@@ -288,7 +290,7 @@ impl Drop for PlaybackEngine {
 }
 
 fn signal_video_ready_and_wait(
-    gate: &Arc<(Mutex<SyncGate>, Condvar)>,
+    gate: &SharedSyncGate,
     timeout: Duration,
 ) -> bool {
     let (lock, cvar) = &**gate;
@@ -313,7 +315,7 @@ fn signal_video_ready_and_wait(
 
 #[cfg(target_os = "android")]
 fn signal_audio_ready_and_wait(
-    gate: &Arc<(Mutex<SyncGate>, Condvar)>,
+    gate: &SharedSyncGate,
     timeout: Duration,
 ) -> bool {
     let (lock, cvar) = &**gate;
@@ -379,7 +381,7 @@ fn run_video_stream(
     my_gen: u64,
     gen_counter: Arc<AtomicU64>,
     clock: Arc<MediaClock>,
-    gate: Arc<(Mutex<SyncGate>, Condvar)>,
+    gate: SharedSyncGate,
     v_slot: Arc<Mutex<Option<Child>>>,
     frame_slot: Arc<Mutex<Option<RawRgbaFrame>>>,
 ) {
@@ -562,14 +564,14 @@ fn run_android_audio_stream(
     my_gen: u64,
     gen_counter: Arc<AtomicU64>,
     clock: Arc<MediaClock>,
-    gate: Arc<(Mutex<SyncGate>, Condvar)>,
+    gate: SharedSyncGate,
     a_slot: Arc<Mutex<Option<Child>>>,
     track_slot: TrackSlot,
 ) {
     use jni::objects::JValue;
     use jni::{jni_sig, jni_str};
 
-    let release_gate_video_only = |gate: &Arc<(Mutex<SyncGate>, Condvar)>, clock: &Arc<MediaClock>| {
+    let release_gate_video_only = |gate: &SharedSyncGate, clock: &Arc<MediaClock>| {
         clock.activate_video_only();
         let (lock, cvar) = &**gate;
         if let Ok(mut g) = lock.lock() {
