@@ -9,8 +9,8 @@ use subcore::time::Timestamp;
 /// Magic bytes for binary `SWFM` waveform cache files.
 pub const SWFM_MAGIC: &[u8; 4] = b"SWFM";
 
-/// Binary format version for [`WaveformMipmap`].
-pub const SWFM_VERSION: u16 = 1;
+/// Binary format version for [`WaveformMipmap`] (v2: PTS-aligned `aresample=async=1000:first_pts=0`).
+pub const SWFM_VERSION: u16 = 2;
 
 /// One dual-envelope waveform sample (quantized `0..=255` for compact memory and zero-GC UI rendering).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

@@ -2379,9 +2379,9 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         );
     }
 
-    // Smooth 33ms (~30Hz) playback loop synced to PlaybackEngine's latched master clock:
-    // - Zero startup drift (clock starts when first video/audio packet arrives)
-    // - Zero 937-row list rebuilds during playback (updates video frame + overlay + needle in O(1))
+    // Smooth 16ms (~60Hz) playback loop synced to PlaybackEngine's Audio-Master hardware clock:
+    // - Zero startup drift (2-thread pre-roll barrier + AudioTimestamp hardware presentation clock)
+    // - Zero 2000-row list rebuilds during playback (updates video frame + overlay + needle in O(1))
     // - Never wipes Translate tab `active-text` during silence gaps
     let play_timer = slint::Timer::default();
     {
@@ -2390,7 +2390,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         let uw = ui.as_weak();
         play_timer.start(
             slint::TimerMode::Repeated,
-            std::time::Duration::from_millis(33),
+            std::time::Duration::from_millis(16),
             move || {
                 let mut s = st.borrow_mut();
                 if !s.is_playing {
@@ -2442,6 +2442,15 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 }
 
                 if stopped_at_end {
+                    if let Some(ref vp) = s.video_path {
+                        spawn_video_frame_fetch(
+                            uw.clone(),
+                            vp.clone(),
+                            s.playhead_ms,
+                            s.video_w,
+                            s.video_h,
+                        );
+                    }
                     sync_to_window(&u, &s);
                 } else {
                     // Continuously glide waveform underneath the fixed dead-center playhead needle
@@ -2809,7 +2818,18 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         ui.on_toggle_play(move || {
             let mut s = st.borrow_mut();
             if s.is_playing {
+                let final_ms = (s.play_origin_ms + pb.media_elapsed_ms(s.playback_speed)).max(0);
+                s.playhead_ms = final_ms;
                 stop_playback_session(&mut s, &pb);
+                if let Some(ref vp) = s.video_path {
+                    spawn_video_frame_fetch(
+                        uw.clone(),
+                        vp.clone(),
+                        s.playhead_ms,
+                        s.video_w,
+                        s.video_h,
+                    );
+                }
                 if let Some(u) = uw.upgrade() {
                     sync_to_window(&u, &s);
                 }

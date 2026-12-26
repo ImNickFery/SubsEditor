@@ -491,11 +491,27 @@ pub fn extract_or_load_audio_waveform(
     }
 
     let ff = find_ffmpeg_path().ok_or_else(|| "FFmpeg not available".to_string())?;
+    // `-ss 0` normalizes container start_time to 0 (matching playback seeking) while
+    // `aresample=async=1000:first_pts=0` pads leading audio track offsets & fills packet gaps
+    // so every 4 kHz waveform sample locks to its exact container timestamp.
     let mut child = Command::new(ff)
-        .args(["-nostdin", "-hide_banner", "-loglevel", "error", "-i"])
+        .args(["-nostdin", "-hide_banner", "-loglevel", "error", "-ss", "0", "-i"])
         .arg(video_path)
         .args([
-            "-t", "14400", "-vn", "-sn", "-dn", "-ac", "1", "-ar", "4000", "-f", "s16le", "pipe:1",
+            "-t",
+            "14400",
+            "-vn",
+            "-sn",
+            "-dn",
+            "-af",
+            "aresample=async=1000:first_pts=0",
+            "-ac",
+            "1",
+            "-ar",
+            "4000",
+            "-f",
+            "s16le",
+            "pipe:1",
         ])
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
