@@ -1586,25 +1586,29 @@ fn sync_active_text_fast(ui: &AppWindow, state: &UiState) {
 }
 
 /// O(1) in-place selection swap on the Browse/Desktop `VecModel` (zero list rebuild during playback/pan).
-fn sync_cues_model_selection(ui: &AppWindow, old_id: u64, new_id: u64) {
+/// Returns the matched row's pre-aligned single-line reference text if visible in the model.
+fn sync_cues_model_selection(ui: &AppWindow, old_id: u64, new_id: u64) -> Option<SharedString> {
     use slint::Model;
     let model = ui.get_cues();
-    let Some(vec_model) = model.as_any().downcast_ref::<VecModel<CueRowData>>() else {
-        return;
-    };
+    let vec_model = model.as_any().downcast_ref::<VecModel<CueRowData>>()?;
     let old_i = old_id as i32;
     let new_i = new_id as i32;
+    let mut matched_ref = None;
     for i in 0..vec_model.row_count() {
         if let Some(mut row) = vec_model.row_data(i) {
             if row.id == old_i && row.selected {
                 row.selected = false;
                 vec_model.set_row_data(i, row);
-            } else if row.id == new_i && !row.selected {
-                row.selected = true;
-                vec_model.set_row_data(i, row);
+            } else if row.id == new_i {
+                matched_ref = Some(row.ref_text.clone());
+                if !row.selected {
+                    row.selected = true;
+                    vec_model.set_row_data(i, row);
+                }
             }
         }
     }
+    matched_ref
 }
 
 /// Follows the waveform timeline during playback/panning when `settings.follow_timeline` is ON:
@@ -1638,7 +1642,7 @@ fn follow_timeline_to_playhead(ui: &AppWindow, state: &mut UiState, scroll_list:
     let prev_id = state.active_cue_id;
     state.active_cue_id = hit_id;
     ui.set_active_cue_id(hit_id as i32);
-    sync_cues_model_selection(ui, prev_id, hit_id);
+    let matched_ref = sync_cues_model_selection(ui, prev_id, hit_id);
 
     // Refresh Timing strip & header metadata in O(1) without touching Translate TextInput
     if let Some(cue) = state.ctrl.subtitle.cues.get(idx) {
@@ -1656,9 +1660,18 @@ fn follow_timeline_to_playhead(ui: &AppWindow, state: &mut UiState, scroll_list:
             (cue.end.as_millis_rounded() - cue.start.as_millis_rounded()).max(0) as f64 / 1000.0;
         let env = resolve_active_envelope(state, cue);
         sync_active_style_props(ui, state, cue, &env);
-        let ref_txt = match_reference_text(cue, &state.ref_subtitle);
+        let ref_single = matched_ref.unwrap_or_else(|| {
+            state
+                .ref_sub
+                .as_ref()
+                .and_then(|r| r.cues.get(idx))
+                .map(|c| {
+                    SharedString::from(subcore::richtext::strip_tags(&c.text).replace('\n', " / "))
+                })
+                .unwrap_or_default()
+        });
         ui.set_active_preview_line(SharedString::from(env.clean_text.replace('\n', " / ")));
-        ui.set_active_ref_single_line(SharedString::from(ref_txt.replace('\n', " / ")));
+        ui.set_active_ref_single_line(ref_single);
         ui.set_active_font_family(SharedString::from(
             state.settings.resolve_cue_font(&env.clean_text),
         ));
