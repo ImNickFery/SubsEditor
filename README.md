@@ -6,10 +6,10 @@
     Powered by Rust <code>1.101.0</code> (Edition 2024) · Slint <code>1.19.1</code> · FFmpeg <code>9.1</code> · <code>subcore</code>
   </p>
   <p>
-    <strong>🌐 English</strong> &nbsp;·&nbsp; <a href="README.fa.md">فارسی (Persian)</a> &nbsp;·&nbsp; <a href="https://github.com/ImNickFery/SubsEditor/releases">⬇️ Pre-release (V0.1.0-p9)</a>
+    <strong>🌐 English</strong> &nbsp;·&nbsp; <a href="README.fa.md">فارسی (Persian)</a> &nbsp;·&nbsp; <a href="https://github.com/ImNickFery/SubsEditor/releases">⬇️ Pre-release (V0.1.0-p10)</a>
   </p>
   <p>
-    <a href="https://github.com/ImNickFery/SubsEditor/releases"><img src="https://img.shields.io/badge/Pre--release-V0.1.0--p8-f59e0b?style=flat&labelColor=1e293b" alt="Pre-release V0.1.0-p9" /></a>
+    <a href="https://github.com/ImNickFery/SubsEditor/releases"><img src="https://img.shields.io/badge/Pre--release-V0.1.0--p8-f59e0b?style=flat&labelColor=1e293b" alt="Pre-release V0.1.0-p10" /></a>
     <img src="https://img.shields.io/badge/Rust-1.101.0-f97316?style=flat&labelColor=1e293b&logo=rust&logoColor=white" alt="Rust 1.101.0" />
     <img src="https://img.shields.io/badge/UI-Slint%201.19.1-3b82f6?style=flat&labelColor=1e293b" alt="Slint 1.19.1" />
     <img src="https://img.shields.io/badge/FFmpeg-9.1-22c55e?style=flat&labelColor=1e293b&logo=ffmpeg&logoColor=white" alt="FFmpeg 9.1" />
@@ -35,13 +35,13 @@ Grab the latest signed APK from [**GitHub Releases**](https://github.com/ImNickF
 
 | APK File | CPU Architecture | Best For |
 |---|---|---|
-| **`SubsEditor-V0.1.0-p9-android-universal.apk`** | All 4 ABIs (`arm64-v8a` + `armeabi-v7a` + `x86_64` + `x86`) | **Not sure which CPU you have?** Works on every Android device |
-| **`SubsEditor-V0.1.0-p9-android-arm64-v8a.apk`** | 64-bit ARM (`arm64-v8a`) | Modern Android phones &amp; tablets *(smallest &amp; fastest)* |
-| **`SubsEditor-V0.1.0-p9-android-armeabi-v7a.apk`** | 32-bit ARM (`armeabi-v7a`) | Older 32-bit Android phones |
-| **`SubsEditor-V0.1.0-p9-android-x86_64.apk`** | 64-bit x86 (`x86_64`) | Android emulators (MuMuPlayer, WSA) &amp; x86_64 Chromebooks |
-| **`SubsEditor-V0.1.0-p9-android-x86.apk`** | 32-bit x86 (`x86`) | 32-bit Android emulators &amp; Intel tablets |
+| **`SubsEditor-V0.1.0-p10-android-universal.apk`** | All 4 ABIs (`arm64-v8a` + `armeabi-v7a` + `x86_64` + `x86`) | **Not sure which CPU you have?** Works on every Android device |
+| **`SubsEditor-V0.1.0-p10-android-arm64-v8a.apk`** | 64-bit ARM (`arm64-v8a`) | Modern Android phones &amp; tablets *(smallest &amp; fastest)* |
+| **`SubsEditor-V0.1.0-p10-android-armeabi-v7a.apk`** | 32-bit ARM (`armeabi-v7a`) | Older 32-bit Android phones |
+| **`SubsEditor-V0.1.0-p10-android-x86_64.apk`** | 64-bit x86 (`x86_64`) | Android emulators (MuMuPlayer, WSA) &amp; x86_64 Chromebooks |
+| **`SubsEditor-V0.1.0-p10-android-x86.apk`** | 32-bit x86 (`x86`) | 32-bit Android emulators &amp; Intel tablets |
 
-> 💡 **Tip:** Future pre-releases and releases (`V0.1.0-p9`, `V0.1.0`, …) are detected automatically and installed **directly inside the app** from the Home update banner or `Settings → Updates` (with cached APK reuse and native Android 10–15 system installer dialog).
+> 💡 **Tip:** Future pre-releases and releases (`V0.1.0-p10`, `V0.1.0`, …) are detected automatically and installed **directly inside the app** from the Home update banner or `Settings → Updates` (with cached APK reuse and native Android 10–15 system installer dialog).
 
 ---
 
@@ -55,7 +55,7 @@ Grab the latest signed APK from [**GitHub Releases**](https://github.com/ImNickF
 | 🎞️ **FFmpeg Video Tools (Remux · Multi-Softsub · Combined)** | Built-in single-pass lossless studio: **Remux** containers (`MKV ↔ MP4 ↔ MOV ↔ TS`, `-c copy`, `+faststart`), **Attach Multiple Softsubs** simultaneously (disk files or live project subtitle, auto language detection &amp; Windows-1256 → UTF-8 conversion, ISO 639-2 language, custom title &amp; `★ Default` flag), or run **Combined** (container swap + multi-softsub in one fast pass). |
 | 🌍 **Simultaneous Bilingual Workflow** | View **Original (English)** and **Translation (Persian)** lines together in both **Browse** and **Translate** tabs. Picking any MKV embedded track or file as **Ref** auto-seeds aligned translation lines with exact timestamps. |
 | ✍️ **Focused Translation Studio** | Live `100×56` mini-video preview card, full multi-line Reference card with 1-tap **Copy** &amp; **Inherit Style ✓**, **true multi-line Enter (`↵`) scrollable editor** with vertical **Prev/Next (`^ / v`)** stepper, 1-tap **Go to Line / Timecode (`#` / `Ctrl+G`)** with numeric keypad &amp; floating scrollbar `#line` indicator for 2,000+ line files, live Netflix **CPS / CPL VU meter**, surrounding dialogue context cards, and formatting bar (`ZWNJ`, `- `, `I`, `B`, `U`, `♪`, `Balance`, `Split`, `Auto/RTL/LTR`, `</>` Raw Markup). |
-| ▶️ **Local &amp; Online Video + Audio Playback** | Hybrid Android `AMediaCodec` + FFmpeg `9.1` playback with `AudioTrack` PCM sync — plus **zero-download Online Video Streaming** via a pure Rust + `rustls` Range/HLS loopback proxy (`MP4`, `MKV`, `WebM`, `HLS .m3u8`, Google Drive, Dropbox, OneDrive, Pixeldrain, custom `Referer`/`Cookie`/`User-Agent`, and 24 MB chunk cache). |
+| ▶️ **Local &amp; Online Video + Audio Playback** | Hybrid Android `AMediaCodec` + FFmpeg `9.1` playback with `AudioTrack` PCM sync — plus **zero-download Online Video Streaming** via a pure Rust + `rustls` Range/HLS loopback proxy (`MP4`, `MKV`, `WebM`, `HLS .m3u8`, Google Drive, Dropbox, OneDrive, Pixeldrain, custom `Referer`/`Cookie`/`User-Agent`, and 32 MB chunk cache, and automatic ±20s sliding-window waveform + Speech VAD). |
 | ⏱️ **Precision Timing, Shift &amp; FPS Sync** | Active Cue Strip right above the waveform in **Timing**, direct millisecond `Start` / `End` nudges (`±100ms`, `±500ms`) + Playhead `In / Out` snap, plus a full **Sync &amp; Shift** sheet (`All / From Active / Active Only`, custom `ms`, exact rational FPS conversion `23.976 ↔ 24 ↔ 25 ↔ 29.97`, `Fix Overlaps`, `Merge Next`, `Delete Cue` — all Undoable). |
 | 🔍 **Search, Replace &amp; Unicode Regex** | Linear-time Unicode **Regex** (`$1, $2` capture groups), `Case`, `Whole Word`, and `</> Safe` (tag-ignoring) modes, live **Before → After Diff Preview**, 1-tap jump to hit, atomic Undoable **Replace All**, and 4 built-in presets (**Clean SDH**, **Strip Tags**, **Persian ZWNJ `می ← می‌`**, **Extra Spaces**). |
 | 🔤 **Independent BiDi &amp; Per-Language Fonts** | Run the UI in English (LTR) while translating Persian/Arabic (RTL) — or vice versa. Ships with 6 bundled Persian fonts (**Vazirmatn** default, **IRANSansX**, **Yekan Bakh**, **SF Arabic**, **Ravi**, **Far.Khodkar**) and separate pickers for UI &amp; Subtitles. |

@@ -17,8 +17,8 @@ use file_io::{
     import_subtitle_bytes, import_subtitle_file, list_directory, quick_folders,
 };
 use media_engine::{
-    FrameFetcher, VideoProbe, extract_embedded_subtitle, extract_or_load_audio_waveform,
-    ffmpeg_status_label, probe_video, raw_frame_to_image,
+    FrameFetcher, VideoProbe, extract_audio_waveform_window, extract_embedded_subtitle,
+    extract_or_load_audio_waveform, ffmpeg_status_label, probe_video, raw_frame_to_image,
 };
 use online_stream::{
     OnlineStreamHeaders, OnlineStreamProxy, ResolvedOnlineMedia, extract_display_name,
@@ -123,6 +123,13 @@ struct UiState {
     video_online_hls: bool,
     video_online_connecting: bool,
     video_online_headers: OnlineStreamHeaders,
+    online_wf_enabled: bool,
+    online_wf_start_ms: i64,
+    online_wf_end_ms: i64,
+    online_wf_loading: bool,
+    online_wf_last_req_ms: i64,
+    online_wf_pending_since: Option<std::time::Instant>,
+    online_wf_pending_target_ms: i64,
     video_w: u32,
     video_h: u32,
     video_duration_ms: i64,
@@ -221,6 +228,13 @@ impl UiState {
             video_online_hls: false,
             video_online_connecting: false,
             video_online_headers: OnlineStreamHeaders::default(),
+            online_wf_enabled: true,
+            online_wf_start_ms: 0,
+            online_wf_end_ms: 0,
+            online_wf_loading: false,
+            online_wf_last_req_ms: -1,
+            online_wf_pending_since: None,
+            online_wf_pending_target_ms: 0,
             video_w: 1280,
             video_h: 720,
             video_duration_ms: 0,
@@ -865,11 +879,51 @@ fn render_waveform_image(
         }
     }
 
-    if let Some(ref wf) = state.real_waveform {
-        let s_us = start_ms.max(0) as u64 * 1000;
-        let e_us = end_ms.max(1) as u64 * 1000;
+    // Shade outside loaded ±20s sliding window when streaming online & mark window boundaries
+    let wf_origin_ms = if state.video_is_online {
+        state.online_wf_start_ms
+    } else {
+        0
+    };
+    let wf_window_end_ms = if state.video_is_online {
+        state.online_wf_end_ms
+    } else {
+        i64::MAX
+    };
+    if state.video_is_online && state.real_waveform.is_some() && wf_window_end_ms > wf_origin_ms {
+        let bx1 = ms_to_x(wf_origin_ms).clamp(0, width as i32);
+        let bx2 = ms_to_x(wf_window_end_ms).clamp(0, width as i32);
+        for x in 0..bx1 {
+            for y in wave_top..wave_bot {
+                set_px(pixels, x, y, 7, 10, 13);
+            }
+        }
+        for x in bx2..width as i32 {
+            for y in wave_top..wave_bot {
+                set_px(pixels, x, y, 7, 10, 13);
+            }
+        }
+        for y in wave_top..wave_bot {
+            for dx in 0..d1 {
+                if bx1 > 0 && bx1 < width as i32 {
+                    set_px(pixels, bx1 + dx, y, 32, 92, 72);
+                }
+                if bx2 > 0 && bx2 < width as i32 {
+                    set_px(pixels, bx2 - dx, y, 32, 92, 72);
+                }
+            }
+        }
+    }
+
+    if let Some(ref wf) = state.real_waveform
+        && (!state.video_is_online || wf_window_end_ms > wf_origin_ms)
+    {
+        let vis_start_ms = start_ms.max(wf_origin_ms);
+        let vis_end_ms = end_ms.min(wf_window_end_ms);
+        let s_us = (vis_start_ms - wf_origin_ms).max(0) as u64 * 1000;
+        let e_us = (vis_end_ms - wf_origin_ms).max(1) as u64 * 1000;
         let (bin_us, bins) = wf.slice_for_viewport(s_us, e_us, width as usize);
-        if bin_us > 0 && !bins.is_empty() {
+        if bin_us > 0 && !bins.is_empty() && vis_end_ms > vis_start_ms {
             // Stable global 99th-percentile track normalization (like Subtitle Edit):
             // silence stays truly flat & dialogue pops consistently with zero viewport gain pumping.
             let ref_peak = wf.global_reference_peak().max(28);
@@ -879,7 +933,12 @@ fn render_waveform_image(
             let us_per_px = (span_ms as f64 * 1000.0) / (width.max(1) as f64);
 
             for x in 0..width as i32 {
-                let t0_us = (start_ms as f64) * 1000.0 + (x as f64) * us_per_px;
+                let abs_t0_ms = (start_ms as f64) + (x as f64) * (span_ms as f64 / width.max(1) as f64);
+                let abs_t1_ms = abs_t0_ms + (span_ms as f64 / width.max(1) as f64);
+                if abs_t1_ms <= wf_origin_ms as f64 || abs_t0_ms >= wf_window_end_ms as f64 {
+                    continue;
+                }
+                let t0_us = (abs_t0_ms - wf_origin_ms as f64) * 1000.0;
                 let t1_us = t0_us + us_per_px;
                 if t1_us <= 0.0 {
                     continue;
@@ -2165,6 +2224,8 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
     ui.set_video_is_online(state.video_is_online);
     ui.set_video_online_seekable(state.video_online_seekable);
     ui.set_has_waveform(state.real_waveform.is_some());
+    ui.set_online_wf_enabled(state.online_wf_enabled);
+    ui.set_online_wf_loading(state.online_wf_loading);
     ui.set_online_connected(state.video_is_online && state.video_path.is_some());
     ui.set_online_connecting(state.video_online_connecting);
     ui.set_video_path(SharedString::from(if state.video_is_online {
@@ -2452,7 +2513,28 @@ fn spawn_update_check(
 }
 
 type SharedWaveform = Arc<Mutex<Option<(u64, WaveformMipmap, Vec<VadSegment>, bool)>>>;
+type SharedOnlineWaveform =
+    Arc<Mutex<Option<(u64, i64, i64, Result<(WaveformMipmap, Vec<VadSegment>), String>)>>>;
 type SharedRecentHydration = Arc<Mutex<Option<(String, Option<VideoProbe>, Option<Subtitle>)>>>;
+
+fn spawn_online_waveform_window(
+    path: PathBuf,
+    start_ms: i64,
+    duration_ms: i64,
+    slot: SharedOnlineWaveform,
+    wf_gen: Arc<AtomicU64>,
+) {
+    let my_gen = wf_gen.fetch_add(1, Ordering::SeqCst) + 1;
+    let w_end = start_ms + duration_ms;
+    std::thread::spawn(move || {
+        let res = extract_audio_waveform_window(&path, start_ms, duration_ms, &wf_gen, my_gen);
+        if wf_gen.load(Ordering::SeqCst) == my_gen
+            && let Ok(mut guard) = slot.lock()
+        {
+            *guard = Some((my_gen, start_ms, w_end, res));
+        }
+    });
+}
 type SharedOnlineConnect =
     Arc<Mutex<Option<(u64, Result<(ResolvedOnlineMedia, Option<VideoProbe>, bool), String>)>>>;
 
@@ -2506,6 +2588,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
     let playback = Rc::new(PlaybackEngine::new());
     let latest_release: Arc<Mutex<Option<ReleaseInfo>>> = Arc::new(Mutex::new(None));
     let shared_waveform: SharedWaveform = Arc::new(Mutex::new(None));
+    let shared_online_waveform: SharedOnlineWaveform = Arc::new(Mutex::new(None));
     let shared_recent_hydration: SharedRecentHydration = Arc::new(Mutex::new(None));
     let shared_online_connect: SharedOnlineConnect = Arc::new(Mutex::new(None));
     let waveform_gen: Arc<AtomicU64> = Arc::new(AtomicU64::new(0));
@@ -2547,6 +2630,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
     let wf_timer = slint::Timer::default();
     {
         let sw = Arc::clone(&shared_waveform);
+        let sow = Arc::clone(&shared_online_waveform);
         let sh = Arc::clone(&shared_recent_hydration);
         let so = Arc::clone(&shared_online_connect);
         let wg = Arc::clone(&waveform_gen);
@@ -2675,6 +2759,11 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                             s.video_online_hls = resolved.is_hls;
                             s.real_waveform = None;
                             s.real_vad.clear();
+                            s.online_wf_start_ms = 0;
+                            s.online_wf_end_ms = 0;
+                            s.online_wf_loading = false;
+                            s.online_wf_last_req_ms = -1;
+                            s.online_wf_pending_since = None;
                             s.selected_main_track = -1;
                             s.selected_ref_track = -1;
                             s.embedded_track_labels.clear();
@@ -2791,6 +2880,106 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                             "ONLINE".to_string()
                         };
                         u.set_video_online_status_label(SharedString::from(badge));
+                    }
+                }
+
+                // Poll completed ±20s online sliding-window waveform
+                let online_wf_ready = sow.lock().ok().and_then(|mut g| g.take());
+                if let Some((gen_id, w_start, w_end, res)) = online_wf_ready
+                    && gen_id == wg.load(Ordering::SeqCst)
+                {
+                    let mut s = st.borrow_mut();
+                    s.online_wf_loading = false;
+                    if let Ok((wf, vad)) = res {
+                        s.real_waveform = Some(wf);
+                        s.real_vad = vad;
+                        s.online_wf_start_ms = w_start;
+                        s.online_wf_end_ms = w_end;
+                    }
+                    if let Some(u) = uw.upgrade() {
+                        u.set_has_waveform(s.real_waveform.is_some());
+                        u.set_online_wf_loading(false);
+                        sync_waveform_fast(&u, &s);
+                    }
+                }
+
+                // Auto-schedule debounced ±20s audio waveform around playhead when streaming online
+                {
+                    let mut s = st.borrow_mut();
+                    if s.video_is_online
+                        && s.online_wf_enabled
+                        && s.waveform_drag == WaveformDragMode::None
+                        && let Some(vp) = s.video_path.clone()
+                        && let Some(u) = uw.upgrade()
+                    {
+                        let win_w_dp =
+                            u.window().size().width as f32 / u.window().scale_factor().max(1.0);
+                        let wf_visible = u.get_in_editor()
+                            && if win_w_dp >= 840.0 {
+                                s.studio_preset != 1
+                            } else {
+                                s.mobile_tab != 1
+                            };
+                        if wf_visible {
+                            let cov_start = if s.online_wf_start_ms == 0 {
+                                0
+                            } else {
+                                s.online_wf_start_ms + 5_000
+                            };
+                            let cov_end = if s.video_duration_ms > 0
+                                && s.online_wf_end_ms >= s.video_duration_ms - 500
+                            {
+                                s.video_duration_ms
+                            } else {
+                                s.online_wf_end_ms - 5_000
+                            };
+                            let covered = s.real_waveform.is_some()
+                                && s.online_wf_end_ms > s.online_wf_start_ms
+                                && s.playhead_ms >= cov_start
+                                && s.playhead_ms <= cov_end;
+                            let moved_far = s.online_wf_last_req_ms < 0
+                                || (s.playhead_ms - s.online_wf_last_req_ms).abs() >= 10_000;
+                            if !covered && moved_far && !s.online_wf_loading {
+                                let now = std::time::Instant::now();
+                                let first_load = s.online_wf_last_req_ms < 0;
+                                if first_load {
+                                    s.online_wf_pending_since = Some(now);
+                                    s.online_wf_pending_target_ms = s.playhead_ms;
+                                } else if s.online_wf_pending_since.is_none()
+                                    || (s.playhead_ms - s.online_wf_pending_target_ms).abs() >= 3_000
+                                {
+                                    s.online_wf_pending_since = Some(now);
+                                    s.online_wf_pending_target_ms = s.playhead_ms;
+                                }
+                                let ready_to_fire = first_load
+                                    || s.online_wf_pending_since.is_some_and(|t| {
+                                        t.elapsed() >= std::time::Duration::from_millis(450)
+                                    });
+                                if ready_to_fire {
+                                    s.online_wf_pending_since = None;
+                                    let win_start = (s.playhead_ms - 20_000).max(0);
+                                    let max_end = win_start + 40_000;
+                                    let win_end = if s.video_duration_ms > 0 {
+                                        max_end.min(s.video_duration_ms)
+                                    } else {
+                                        max_end
+                                    };
+                                    let dur_ms = (win_end - win_start).max(1_000);
+                                    s.online_wf_last_req_ms = s.playhead_ms;
+                                    s.online_wf_loading = true;
+                                    u.set_online_wf_loading(true);
+                                    spawn_online_waveform_window(
+                                        vp,
+                                        win_start,
+                                        dur_ms,
+                                        Arc::clone(&sow),
+                                        Arc::clone(&wg),
+                                    );
+                                }
+                            } else if covered {
+                                s.online_wf_pending_since = None;
+                            }
+                        }
                     }
                 }
 
@@ -2978,6 +3167,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         let st = Rc::clone(&state);
         let pb = Rc::clone(&playback);
         let sw = Arc::clone(&shared_waveform);
+        let sow = Arc::clone(&shared_online_waveform);
         let sh = Arc::clone(&shared_recent_hydration);
         let so = Arc::clone(&shared_online_connect);
         let wg = Arc::clone(&waveform_gen);
@@ -3151,6 +3341,11 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 s.video_online_seekable = true;
                 s.video_online_hls = false;
                 s.video_online_connecting = true;
+                s.online_wf_start_ms = 0;
+                s.online_wf_end_ms = 0;
+                s.online_wf_loading = false;
+                s.online_wf_last_req_ms = -1;
+                s.online_wf_pending_since = None;
                 if let Some(u) = uw.upgrade() {
                     u.set_has_video_frame(false);
                     u.set_online_url_input(SharedString::from(rec.video_path.as_str()));
@@ -3287,6 +3482,11 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             s.video_online_connecting = false;
             s.real_waveform = None;
             s.real_vad.clear();
+            s.online_wf_start_ms = 0;
+            s.online_wf_end_ms = 0;
+            s.online_wf_loading = false;
+            s.online_wf_last_req_ms = -1;
+            s.online_wf_pending_since = None;
             s.selected_main_track = -1;
             s.selected_ref_track = -1;
             s.file_name = "untitled.srt".to_string();
@@ -4137,6 +4337,50 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
     open_browser_for!(on_pick_video, BrowsePurpose::Video);
     {
         let st = Rc::clone(&state);
+        let wg = Arc::clone(&waveform_gen);
+        let uw = ui_weak.clone();
+        ui.on_toggle_online_waveform(move || {
+            let mut s = st.borrow_mut();
+            s.online_wf_enabled = !s.online_wf_enabled;
+            let enabled = s.online_wf_enabled;
+            let is_fa = s.settings.ui_persian;
+            if enabled {
+                s.online_wf_last_req_ms = -1;
+                s.online_wf_pending_since = None;
+            } else {
+                wg.fetch_add(1, Ordering::SeqCst);
+                s.online_wf_loading = false;
+                s.online_wf_pending_since = None;
+                s.online_wf_start_ms = 0;
+                s.online_wf_end_ms = 0;
+                s.real_waveform = None;
+                s.real_vad.clear();
+            }
+            if let Some(u) = uw.upgrade() {
+                u.set_online_wf_enabled(enabled);
+                u.set_online_wf_loading(s.online_wf_loading);
+                u.set_has_waveform(s.real_waveform.is_some());
+                sync_waveform_fast(&u, &s);
+                show_toast(
+                    &u,
+                    if enabled {
+                        if is_fa {
+                            "موج صدای آنلاین (±20s) روشن شد"
+                        } else {
+                            "Online ±20s waveform enabled"
+                        }
+                    } else if is_fa {
+                        "موج صدای آنلاین خاموش شد"
+                    } else {
+                        "Online ±20s waveform disabled"
+                    },
+                    TOAST_INFO,
+                );
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
         let pb = Rc::clone(&playback);
         let wg = Arc::clone(&waveform_gen);
         let so = Arc::clone(&shared_online_connect);
@@ -4688,6 +4932,11 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                     s.video_path = Some(path.clone());
                     s.real_waveform = None;
                     s.real_vad.clear();
+                    s.online_wf_start_ms = 0;
+                    s.online_wf_end_ms = 0;
+                    s.online_wf_loading = false;
+                    s.online_wf_last_req_ms = -1;
+                    s.online_wf_pending_since = None;
                     s.save_active_project_snapshot(false);
                     let is_fa = s.settings.ui_persian;
                     if let Some(u) = uw.upgrade() {

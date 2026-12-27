@@ -596,6 +596,97 @@ pub fn extract_or_load_audio_waveform(
     Ok((mipmap, vad, false))
 }
 
+/// Extracts a sliding-window 250Hz (`4ms` bin) signed `WaveformMipmap` + VAD segments for
+/// an online video stream (`start_ms .. start_ms + duration_ms`) with zero disk writes.
+///
+/// Returned `VadSegment` timestamps are already shifted by `+start_ms` so callers can feed
+/// them directly into timeline rendering and magnetic snapping.
+pub fn extract_audio_waveform_window(
+    video_path: &Path,
+    start_ms: i64,
+    duration_ms: i64,
+    cancel_gen: &AtomicU64,
+    my_gen: u64,
+) -> Result<(WaveformMipmap, Vec<VadSegment>), String> {
+    let ff = find_ffmpeg_path().ok_or_else(|| "FFmpeg not available".to_string())?;
+    let ss_secs = (start_ms.max(0) as f64) / 1000.0;
+    let dur_secs = (duration_ms.clamp(1_000, 120_000) as f64) / 1000.0;
+    let mut child = Command::new(ff)
+        .args([
+            "-nostdin",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-analyzeduration",
+            "2000000",
+            "-probesize",
+            "3000000",
+            "-rw_timeout",
+            "15000000",
+            "-ss",
+            &format!("{ss_secs:.3}"),
+            "-i",
+        ])
+        .arg(video_path)
+        .args([
+            "-t",
+            &format!("{dur_secs:.3}"),
+            "-vn",
+            "-sn",
+            "-dn",
+            "-af",
+            "aresample=async=1000:first_pts=0",
+            "-ac",
+            "1",
+            "-ar",
+            "8000",
+            "-f",
+            "s16le",
+            "pipe:1",
+        ])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("online window extract spawn failed: {e}"))?;
+
+    let mut builder = WaveformStreamBuilder::new(8000, 4);
+    let mut buf = [0u8; 32 * 1024];
+    let mut cancelled = false;
+    if let Some(mut stdout) = child.stdout.take() {
+        loop {
+            if cancel_gen.load(Ordering::SeqCst) != my_gen {
+                cancelled = true;
+                let _ = child.kill();
+                break;
+            }
+            match stdout.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => builder.push_s16le_bytes(&buf[..n]),
+                Err(_) => break,
+            }
+        }
+    }
+    let _ = child.wait();
+    if cancelled || cancel_gen.load(Ordering::SeqCst) != my_gen {
+        return Err("cancelled".to_string());
+    }
+    if builder.total_samples() < 200 {
+        return Err("no decodable audio in window".to_string());
+    }
+
+    let mipmap = builder.finish();
+    let offset = start_ms.max(0);
+    let vad = detect_vad_segments(&mipmap, 200, 180)
+        .into_iter()
+        .map(|mut seg| {
+            seg.start = subcore::time::Timestamp::from_millis(seg.start.as_millis_rounded() + offset);
+            seg.end = subcore::time::Timestamp::from_millis(seg.end.as_millis_rounded() + offset);
+            seg
+        })
+        .collect();
+    Ok((mipmap, vad))
+}
+
 /// Extracts an embedded subtitle stream (`-map 0:s:<sub_idx>`) as UTF-8 SRT text.
 pub fn extract_embedded_subtitle(video_path: &Path, sub_idx: usize) -> Result<Vec<u8>, String> {
     let ff = find_ffmpeg_path().ok_or_else(|| "FFmpeg not available".to_string())?;

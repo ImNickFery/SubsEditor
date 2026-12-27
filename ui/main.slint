@@ -96,7 +96,7 @@ export component AppWindow inherits Window {
     in property <int> sub-font-en-idx: 0;
 
     // Auto-update state
-    in property <string> current-version: "V0.1.0-p9";
+    in property <string> current-version: "V0.1.0-p10";
     in property <bool> follow-timeline: true;
     in property <bool> editor-auto-correct: false;
     in property <int> playback-quality: 1;
@@ -119,6 +119,8 @@ export component AppWindow inherits Window {
     in property <bool> video-online-seekable: true;
     in property <string> video-online-status-label: "";
     in property <bool> has-waveform: false;
+    in property <bool> online-wf-enabled: true;
+    in property <bool> online-wf-loading: false;
     in property <string> ref-sub-path: "";
     in property <string> trans-sub-path: "";
     in property <string> import-status: "";
@@ -418,6 +420,7 @@ export component AppWindow inherits Window {
     callback waveform-move(float);
     callback waveform-up();
     callback waveform-resized(int, int);
+    callback toggle-online-waveform();
     callback open-guide();
     callback close-guide();
     callback open-about();
@@ -583,6 +586,8 @@ export component AppWindow inherits Window {
                 video-online-seekable: root.video-online-seekable;
                 video-online-status-label: root.video-online-status-label;
                 has-waveform: root.has-waveform;
+                online-wf-enabled: root.online-wf-enabled;
+                online-wf-loading: root.online-wf-loading;
                 is-playing: root.is-playing;
                 playback-speed-label: root.playback-speed-label;
                 playhead-tc: root.playhead-tc;
@@ -650,6 +655,7 @@ export component AppWindow inherits Window {
                 waveform-move(r) => { root.waveform-move(r); }
                 waveform-up => { root.waveform-up(); }
                 waveform-resized(w, h) => { root.waveform-resized(w, h); }
+                toggle-online-waveform => { root.toggle-online-waveform(); }
             }
 
             if root.import-open: ImportSheet {

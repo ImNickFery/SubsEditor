@@ -16,8 +16,12 @@ export component WaveformTimeline inherits Rectangle {
     in property <string> ui-font-family: "";
     in property <bool> is-online: false;
     in property <bool> has-waveform: true;
+    in property <bool> online-wf-enabled: true;
+    in property <bool> online-wf-loading: false;
     in property <float> scroll-ratio: 0.0; // 0..1 across total timeline duration
     in property <float> thumb-ratio: 0.12; // visible fraction of total duration
+
+    callback toggle-online-waveform();
 
     callback zoom-in();
     callback zoom-out();
@@ -254,8 +258,8 @@ export component WaveformTimeline inherits Rectangle {
                 }
             }
 
-            // Calm notice rendered cleanly above the red center needle when streaming online without full waveform
-            if root.is-online && !root.has-waveform: Rectangle {
+            // Calm notice rendered cleanly above the red center needle when online ±20s waveform is paused
+            if root.is-online && !root.has-waveform && !root.online-wf-loading: Rectangle {
                 width: Math.min(parent.width - 24px, online-wf-lbl.preferred-width + 22px);
                 height: 22px;
                 x: (parent.width - self.width) / 2;
@@ -267,9 +271,9 @@ export component WaveformTimeline inherits Rectangle {
                 online-wf-lbl := Text {
                     width: parent.width;
                     height: parent.height;
-                    text: root.is-persian
-                        ? "پخش آنلاین · موج صدا برای صرفه‌جویی در حجم دریافت نشد"
-                        : "Online stream · full waveform skipped to save data";
+                    text: root.online-wf-enabled
+                        ? (root.is-persian ? "در انتظار دریافت موج صدای ±20s..." : "Waiting for ±20s audio waveform...")
+                        : (root.is-persian ? "موج صدای آنلاین خاموش است · دکمه ±20s را بزنید" : "Online waveform off · tap ±20s to enable");
                     font-family: root.ui-font-family;
                     font-size: 9.5px;
                     color: #cbd5e1;
@@ -294,6 +298,42 @@ export component WaveformTimeline inherits Rectangle {
                     if (self.pressed) {
                         root.waveform-move(Math.clamp(self.mouse-x / Math.max(1px, parent.width), 0.0, 1.0));
                     }
+                }
+            }
+
+            // Compact ±20s live sliding-window waveform toggle pill (placed above TouchArea so tap works cleanly)
+            if root.is-online: Rectangle {
+                width: owf-pill-row.preferred-width + 14px;
+                height: 18px;
+                x: Math.max(4px, parent.width - self.width - 5px);
+                y: 23px;
+                border-radius: 9px;
+                background: #0b1118e8;
+                border-width: 1px;
+                border-color: root.online-wf-loading ? #38bdf877 : (root.online-wf-enabled ? #34d39966 : #52525b88);
+                owf-pill-row := HorizontalLayout {
+                    padding-left: 6px;
+                    padding-right: 7px;
+                    spacing: 4px;
+                    Rectangle {
+                        width: 5px; height: 5px;
+                        y: 6.5px;
+                        border-radius: 2.5px;
+                        background: root.online-wf-loading ? #38bdf8 : (root.online-wf-enabled ? #34d399 : #71717a);
+                    }
+                    Text {
+                        text: root.online-wf-loading
+                            ? (root.is-persian ? "موج ±20s..." : "±20s...")
+                            : (root.online-wf-enabled ? "±20s" : (root.is-persian ? "±20s خاموش" : "±20s Off"));
+                        font-family: root.ui-font-family;
+                        font-size: 8.5px;
+                        font-weight: 600;
+                        color: root.online-wf-loading ? #bae6fd : (root.online-wf-enabled ? #a7f3d0 : #a1a1aa);
+                        vertical-alignment: center;
+                    }
+                }
+                TouchArea {
+                    clicked => { root.toggle-online-waveform(); }
                 }
             }
         }

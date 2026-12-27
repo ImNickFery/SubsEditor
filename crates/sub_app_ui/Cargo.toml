@@ -1,6 +1,6 @@
 [package]
 name = "sub_app_ui"
-version = "0.1.0-p9"
+version = "0.1.0-p10"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

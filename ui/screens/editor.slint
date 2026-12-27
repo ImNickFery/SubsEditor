@@ -96,6 +96,8 @@ export component EditorScreen inherits Rectangle {
     in property <bool> video-online-seekable: true;
     in property <string> video-online-status-label: "";
     in property <bool> has-waveform: false;
+    in property <bool> online-wf-enabled: true;
+    in property <bool> online-wf-loading: false;
     in property <bool> is-playing: false;
     in property <string> playback-speed-label: "1.0x";
     in property <string> playhead-tc: "00:00.000";
@@ -164,6 +166,7 @@ export component EditorScreen inherits Rectangle {
     callback waveform-move(float);
     callback waveform-up();
     callback waveform-resized(int, int);
+    callback toggle-online-waveform();
 
     background: Tokens.bg-base;
 
@@ -919,6 +922,9 @@ export component EditorScreen inherits Rectangle {
                         ui-font-family: root.ui-font-family;
                         is-online: root.video-is-online;
                         has-waveform: root.has-waveform;
+                    online-wf-enabled: root.online-wf-enabled;
+                    online-wf-loading: root.online-wf-loading;
+                    toggle-online-waveform => { root.toggle-online-waveform(); }
                         ruler-ticks: root.ruler-ticks;
                         block-labels: root.block-labels;
                         playhead-tc: root.playhead-tc;
@@ -1182,6 +1188,9 @@ export component EditorScreen inherits Rectangle {
                     ui-font-family: root.ui-font-family;
                     is-online: root.video-is-online;
                     has-waveform: root.has-waveform;
+                    online-wf-enabled: root.online-wf-enabled;
+                    online-wf-loading: root.online-wf-loading;
+                    toggle-online-waveform => { root.toggle-online-waveform(); }
                     ruler-ticks: root.ruler-ticks;
                     block-labels: root.block-labels;
                     playhead-tc: root.playhead-tc;
@@ -2426,6 +2435,9 @@ export component EditorScreen inherits Rectangle {
                     ui-font-family: root.ui-font-family;
                     is-online: root.video-is-online;
                     has-waveform: root.has-waveform;
+                    online-wf-enabled: root.online-wf-enabled;
+                    online-wf-loading: root.online-wf-loading;
+                    toggle-online-waveform => { root.toggle-online-waveform(); }
                     ruler-ticks: root.ruler-ticks;
                     block-labels: root.block-labels;
                     playhead-tc: root.playhead-tc;
