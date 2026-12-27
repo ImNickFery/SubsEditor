@@ -164,11 +164,24 @@ fn parse_hms_ms(s: &str) -> Option<i64> {
     Some((h * 3600 + m * 60 + sec) * 1000 + ms)
 }
 
-/// Probes duration, resolution, and embedded subtitle tracks using `ffmpeg -i`.
+/// Probes duration, resolution, and embedded subtitle tracks using `ffmpeg -i` (supports local files & loopback HTTP URLs).
 pub fn probe_video(video_path: &Path) -> Result<VideoProbe, String> {
     let ff = find_ffmpeg_path().ok_or_else(|| "FFmpeg not available".to_string())?;
-    let out = Command::new(ff)
-        .arg("-hide_banner")
+    let path_str = video_path.to_string_lossy();
+    let is_url = crate::online_stream::is_remote_url(&path_str);
+    let mut cmd = Command::new(ff);
+    cmd.arg("-hide_banner");
+    if is_url {
+        cmd.args([
+            "-analyzeduration",
+            "3000000",
+            "-probesize",
+            "5000000",
+            "-rw_timeout",
+            "15000000",
+        ]);
+    }
+    let out = cmd
         .arg("-i")
         .arg(video_path)
         .stdout(Stdio::null())
@@ -246,7 +259,11 @@ pub fn probe_video(video_path: &Path) -> Result<VideoProbe, String> {
         }
     }
 
-    let file_size_bytes = std::fs::metadata(video_path).map(|m| m.len()).unwrap_or(0);
+    let file_size_bytes = if is_url {
+        0
+    } else {
+        std::fs::metadata(video_path).map(|m| m.len()).unwrap_or(0)
+    };
 
     Ok(VideoProbe {
         container,
@@ -288,19 +305,30 @@ pub fn extract_frame_rgba_raw(
     };
     let secs = (timestamp_ms.max(0) as f64) / 1000.0;
     let vf = format!("scale={w}:{h}:flags=bilinear");
+    let path_str = video_path.to_string_lossy();
+    let is_url = crate::online_stream::is_remote_url(&path_str);
 
-    let out = Command::new(ff)
-        .args([
-            "-nostdin",
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-threads",
-            "2",
-            "-ss",
-            &format!("{secs:.3}"),
-            "-i",
-        ])
+    let mut cmd = Command::new(ff);
+    cmd.args([
+        "-nostdin",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-threads",
+        "2",
+    ]);
+    if is_url {
+        cmd.args([
+            "-analyzeduration",
+            "3000000",
+            "-probesize",
+            "5000000",
+            "-rw_timeout",
+            "15000000",
+        ]);
+    }
+    let out = cmd
+        .args(["-ss", &format!("{secs:.3}"), "-i"])
         .arg(video_path)
         .args([
             "-an",

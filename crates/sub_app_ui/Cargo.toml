@@ -1,6 +1,6 @@
 [package]
 name = "sub_app_ui"
-version = "0.1.0-p7"
+version = "0.1.0-p8"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -64,6 +64,7 @@ label = "Subs Editor"
 icon = "@mipmap/ic_launcher"
 theme = "@android:style/Theme.DeviceDefault.NoActionBar"
 extract_native_libs = true
+uses_cleartext_traffic = true
 
 [[package.metadata.android.application.activity]]
 name = "android.app.NativeActivity"

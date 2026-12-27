@@ -157,6 +157,17 @@ const CHAPTERS_FA: &[ChapterSpec] = &[
                 ],
                 tip: "فونت انتخابی شما در تنظیمات دقیقاً در همین پیش‌نمایش زنده روی ویدیو اعمال می‌شود.",
             },
+            LessonSpec {
+                title: "پخش آنلاین از لینک (چک آنلاین بدون دانلود کامل)",
+                summary: "می‌توانید به‌جای فایل محلی، لینک مستقیم ویدیو یا استریم HLS را وارد کنید تا ویدیو لحظه‌ای پخش و بررسی شود.",
+                steps: &[
+                    "در پنجره «وارد کردن فیلم و زیرنویس»، روی گزینه «لینک آنلاین» در بخش ۱ بزنید و لینک ویدیو را پیست کنید.",
+                    "لینک‌های مستقیم (MP4، MKV، WebM، MOV، AVI، TS)، استریم‌های HLS (.m3u8)، و لینک اشتراک Google Drive، Dropbox، OneDrive و Pixeldrain پشتیبانی می‌شوند.",
+                    "برای سرورهای دارای محدودیت دسترسی، بخش «هدرها» را باز کنید و Referer، Cookie یا User-Agent دلخواه را وارد نمایید.",
+                    "برای صرفه‌جویی در حجم اینترنت، در حالت پخش آنلاین موج صدای کل فیلم و استخراج زیرنویس داخلی اجرا نمی‌شود؛ نشانگر ONLINE بالای پلیر حجم مصرف‌شده را زنده نمایش می‌دهد.",
+                ],
+                tip: "پروکسی داخلی برنامه با Rust و rustls لینک‌های HTTPS، ریدایرکت‌ها و درخواست‌های Range (جلو و عقب بردن سریع) را امن و بدون دانلود کل فایل مدیریت می‌کند.",
+            },
         ],
     },
     ChapterSpec {
@@ -468,6 +479,17 @@ const CHAPTERS_EN: &[ChapterSpec] = &[
                     "Only genuinely overlapping cues render simultaneously in their true screen positions.",
                 ],
                 tip: "Your selected per-language subtitle fonts apply directly to the live video preview.",
+            },
+            LessonSpec {
+                title: "Online Video Streaming from URL (Zero Full Download)",
+                summary: "Paste a direct video URL or HLS stream instead of downloading gigabytes locally before checking subtitles.",
+                steps: &[
+                    "In Import Video & Subtitles, switch Slot 1 to Online URL and paste your video link.",
+                    "Supports direct HTTP/HTTPS files (MP4, MKV, WebM, MOV, AVI, TS), HLS (.m3u8) playlists, and share links from Google Drive, Dropbox, OneDrive, and Pixeldrain.",
+                    "For protected hosts, expand Headers to attach optional Referer, Cookie, or custom User-Agent values.",
+                    "Full-file waveform extraction is skipped on online links to save bandwidth; the live ONLINE pill tracks streamed bytes and buffering state.",
+                ],
+                tip: "An in-process Rust + rustls loopback proxy handles HTTPS, redirects, HLS rewriting, and HTTP Range seeking securely without downloading the entire file.",
             },
         ],
     },

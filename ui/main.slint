@@ -96,7 +96,7 @@ export component AppWindow inherits Window {
     in property <int> sub-font-en-idx: 0;
 
     // Auto-update state
-    in property <string> current-version: "V0.1.0-p7";
+    in property <string> current-version: "V0.1.0-p8";
     in property <bool> follow-timeline: true;
     in property <bool> editor-auto-correct: false;
     in property <int> playback-quality: 1;
@@ -115,9 +115,21 @@ export component AppWindow inherits Window {
     // Import & Media state
     in property <string> ffmpeg-status: "";
     in property <string> video-path: "";
+    in property <bool> video-is-online: false;
+    in property <bool> video-online-seekable: true;
+    in property <string> video-online-status-label: "";
+    in property <bool> has-waveform: false;
     in property <string> ref-sub-path: "";
     in property <string> trans-sub-path: "";
     in property <string> import-status: "";
+    in property <bool> import-status-error: false;
+    in-out property <int> video-source-mode: 0;
+    in-out property <string> online-url-input: "";
+    in-out property <string> online-referer-input: "";
+    in-out property <string> online-cookie-input: "";
+    in-out property <string> online-ua-input: "";
+    in property <bool> online-connecting: false;
+    in property <bool> online-connected: false;
     in property <[SubTrackData]> embedded-tracks;
     in property <int> selected-main-track: -1;
     in property <int> selected-ref-track: -1;
@@ -297,6 +309,7 @@ export component AppWindow inherits Window {
     callback vt-cancel-job();
     callback close-import();
     callback pick-video();
+    callback connect-online-video(string, string, string, string);
     callback pick-ref-sub();
     callback pick-trans-sub();
     callback use-embedded-track-main(int);
@@ -566,6 +579,10 @@ export component AppWindow inherits Window {
                 block-labels: root.block-labels;
                 video-frame-image: root.video-frame-image;
                 has-video-frame: root.has-video-frame;
+                video-is-online: root.video-is-online;
+                video-online-seekable: root.video-online-seekable;
+                video-online-status-label: root.video-online-status-label;
+                has-waveform: root.has-waveform;
                 is-playing: root.is-playing;
                 playback-speed-label: root.playback-speed-label;
                 playhead-tc: root.playhead-tc;
@@ -644,11 +661,20 @@ export component AppWindow inherits Window {
                 ref-sub-path: root.ref-sub-path;
                 trans-sub-path: root.trans-sub-path;
                 import-status: root.import-status;
+                import-status-error: root.import-status-error;
+                video-source-mode <=> root.video-source-mode;
+                online-url-input <=> root.online-url-input;
+                online-referer-input <=> root.online-referer-input;
+                online-cookie-input <=> root.online-cookie-input;
+                online-ua-input <=> root.online-ua-input;
+                online-connecting: root.online-connecting;
+                online-connected: root.online-connected;
                 embedded-tracks: root.embedded-tracks;
                 selected-main-track: root.selected-main-track;
                 selected-ref-track: root.selected-ref-track;
                 close => { root.close-import(); }
                 pick-video => { root.pick-video(); }
+                connect-online-video(u, r, c, ua) => { root.connect-online-video(u, r, c, ua); }
                 pick-ref-sub => { root.pick-ref-sub(); }
                 pick-trans-sub => { root.pick-trans-sub(); }
                 use-embedded-track-main(idx) => { root.use-embedded-track-main(idx); }

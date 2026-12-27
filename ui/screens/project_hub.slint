@@ -1,5 +1,5 @@
 import { Tokens, ProjectItemData, GuideChapterData } from "../tokens.slint";
-import { SettingsIcon, DownloadIcon, FolderIcon, PlusCircleIcon, ArrowIcon, HomeIcon, HelpIcon, CloseIcon, FilmIcon } from "../components/icons.slint";
+import { SettingsIcon, DownloadIcon, FolderIcon, PlusCircleIcon, ArrowIcon, HomeIcon, HelpIcon, CloseIcon, FilmIcon, GlobeIcon } from "../components/icons.slint";
 import { GuideContentView } from "guide_view.slint";
 
 // Studio-unified Project Hub sharing exact Monochrome Graphite tokens, crisp 8px/6px/4px radii,
@@ -680,10 +680,15 @@ export component ProjectHubScreen inherits Rectangle {
                                         if p.video-name != "": HorizontalLayout {
                                             spacing: 5px;
                                             alignment: root.is-persian ? end : start;
-                                            if !root.is-persian: FilmIcon {
+                                            if !root.is-persian && !p.is-online: FilmIcon {
                                                 width: 11px; height: 11px;
                                                 y: (parent.height - self.height) / 2;
                                                 icon-color: Tokens.qc-ok;
+                                            }
+                                            if !root.is-persian && p.is-online: GlobeIcon {
+                                                width: 11px; height: 11px;
+                                                y: (parent.height - self.height) / 2;
+                                                icon-color: #60a5fa;
                                             }
                                             Text {
                                                 text: p.video-name;
@@ -692,10 +697,15 @@ export component ProjectHubScreen inherits Rectangle {
                                                 overflow: elide;
                                                 horizontal-alignment: root.is-persian ? right : left;
                                             }
-                                            if root.is-persian: FilmIcon {
+                                            if root.is-persian && !p.is-online: FilmIcon {
                                                 width: 11px; height: 11px;
                                                 y: (parent.height - self.height) / 2;
                                                 icon-color: Tokens.qc-ok;
+                                            }
+                                            if root.is-persian && p.is-online: GlobeIcon {
+                                                width: 11px; height: 11px;
+                                                y: (parent.height - self.height) / 2;
+                                                icon-color: #60a5fa;
                                             }
                                         }
 

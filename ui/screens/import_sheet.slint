@@ -1,8 +1,8 @@
 import { Tokens, SubTrackData } from "../tokens.slint";
-import { CloseIcon, FolderIcon } from "../components/icons.slint";
+import { CloseIcon, FolderIcon, GlobeIcon, ChevronIcon } from "../components/icons.slint";
 
 // Clean 3-slot translator import sheet:
-// 1. Video file (MP4/MKV/AVI/MOV/WebM) with embedded subtitle track extraction
+// 1. Video source: Local File (MP4/MKV/AVI/MOV/WebM) OR Online Stream URL (Direct HTTP/HTTPS, HLS .m3u8, GDrive/Dropbox/Pixeldrain)
 // 2. Original / Reference subtitle (displayed above active cue)
 // 3. Translated subtitle (open existing or start fresh from original)
 export component ImportSheet inherits Rectangle {
@@ -13,12 +13,22 @@ export component ImportSheet inherits Rectangle {
     in property <string> ref-sub-path: "";
     in property <string> trans-sub-path: "";
     in property <string> import-status: "";
+    in property <bool> import-status-error: false;
+    in-out property <int> video-source-mode: 0; // 0 = Local File, 1 = Online URL
+    in-out property <string> online-url-input: "";
+    in-out property <string> online-referer-input: "";
+    in-out property <string> online-cookie-input: "";
+    in-out property <string> online-ua-input: "";
+    in property <bool> online-connecting: false;
+    in property <bool> online-connected: false;
     in property <[SubTrackData]> embedded-tracks;
     in property <int> selected-main-track: -1;
     in property <int> selected-ref-track: -1;
+    property <bool> show-advanced-headers: false;
 
     callback close();
     callback pick-video();
+    callback connect-online-video(string, string, string, string);
     callback pick-ref-sub();
     callback pick-trans-sub();
     callback use-embedded-track-main(int);
@@ -85,52 +95,271 @@ export component ImportSheet inherits Rectangle {
                         horizontal-alignment: root.is-persian ? right : left;
                     }
 
-                    // Slot 1: Video File
+                    // Slot 1: Video Source (Local File OR Online Streaming URL)
                     Rectangle {
                         border-radius: Tokens.radius-lg;
                         background: Tokens.bg-base;
                         border-width: 1px;
-                        border-color: root.video-path != "" ? Tokens.qc-ok : Tokens.border-hairline;
+                        border-color: (root.video-path != "" || root.online-connected) ? Tokens.qc-ok : Tokens.border-hairline;
                         VerticalLayout {
                             padding: 12px;
-                            spacing: 6px;
+                            spacing: 8px;
+
                             HorizontalLayout {
                                 spacing: 8px;
-                                FolderIcon { y: (parent.height - self.height) / 2; icon-color: Tokens.text-secondary; }
+                                if root.video-source-mode == 0: FolderIcon { y: (parent.height - self.height) / 2; icon-color: Tokens.text-secondary; }
+                                if root.video-source-mode == 1: GlobeIcon { y: (parent.height - self.height) / 2; icon-color: Tokens.qc-ok; }
                                 Text {
-                                    text: root.is-persian ? "۱. فایل فیلم (MP4 / MKV / ...)" : "1. Video file (MP4 / MKV / ...)";
+                                    text: root.is-persian ? "۱. منبع ویدیو" : "1. Video source";
                                     font-family: root.ui-font-family;
                                     font-size: 13px;
                                     font-weight: 500;
                                     color: Tokens.text-primary;
                                     horizontal-stretch: 1;
                                     vertical-alignment: center;
-                                    overflow: elide;
-                                }
-                                Text {
-                                    text: root.is-persian ? "انتخاب" : "Browse";
-                                    font-family: root.ui-font-family;
-                                    font-size: 12px;
-                                    color: Tokens.qc-ok;
-                                    vertical-alignment: center;
+                                    horizontal-alignment: root.is-persian ? right : left;
                                 }
                             }
-                            Text {
-                                text: root.video-path != "" ? root.video-path : (root.is-persian ? "اختیاری — برای فریم واقعی و موج صدا" : "Optional — enables exact frames & waveform");
-                                font-size: 11px;
-                                color: Tokens.text-muted;
-                                overflow: elide;
+
+                            // 2-way Source Mode Switch: Local File | Online URL
+                            Rectangle {
+                                height: 32px;
+                                border-radius: Tokens.radius-sm;
+                                background: Tokens.bg-card;
+                                border-width: 1px;
+                                border-color: Tokens.border-hairline;
+                                HorizontalLayout {
+                                    padding: 2px;
+                                    spacing: 2px;
+                                    Rectangle {
+                                        horizontal-stretch: 1;
+                                        border-radius: Tokens.radius-xs;
+                                        background: root.video-source-mode == 0 ? Tokens.bg-active : transparent;
+                                        animate background { duration: 120ms; }
+                                        HorizontalLayout {
+                                            alignment: center;
+                                            spacing: 5px;
+                                            FolderIcon { width: 13px; height: 13px; y: (parent.height - self.height) / 2; icon-color: root.video-source-mode == 0 ? Tokens.text-primary : Tokens.text-muted; }
+                                            Text {
+                                                text: root.is-persian ? "فایل گوشی" : "Local File";
+                                                font-family: root.ui-font-family;
+                                                font-size: 11px;
+                                                font-weight: root.video-source-mode == 0 ? 600 : 400;
+                                                color: root.video-source-mode == 0 ? Tokens.text-primary : Tokens.text-secondary;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                        TouchArea { clicked => { root.video-source-mode = 0; } }
+                                    }
+                                    Rectangle {
+                                        horizontal-stretch: 1;
+                                        border-radius: Tokens.radius-xs;
+                                        background: root.video-source-mode == 1 ? #132820 : transparent;
+                                        border-width: root.video-source-mode == 1 ? 1px : 0px;
+                                        border-color: #34d39966;
+                                        animate background { duration: 120ms; }
+                                        HorizontalLayout {
+                                            alignment: center;
+                                            spacing: 5px;
+                                            GlobeIcon { width: 13px; height: 13px; y: (parent.height - self.height) / 2; icon-color: root.video-source-mode == 1 ? Tokens.qc-ok : Tokens.text-muted; }
+                                            Text {
+                                                text: root.is-persian ? "لینک آنلاین" : "Online URL";
+                                                font-family: root.ui-font-family;
+                                                font-size: 11px;
+                                                font-weight: root.video-source-mode == 1 ? 600 : 400;
+                                                color: root.video-source-mode == 1 ? Tokens.qc-ok : Tokens.text-secondary;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                        TouchArea { clicked => { root.video-source-mode = 1; } }
+                                    }
+                                }
+                            }
+
+                            // Mode 0: Local Video File Picker
+                            if root.video-source-mode == 0: Rectangle {
+                                border-radius: Tokens.radius-sm;
+                                background: Tokens.bg-card;
+                                border-width: 1px;
+                                border-color: Tokens.border-hairline;
+                                VerticalLayout {
+                                    padding: 10px;
+                                    spacing: 4px;
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        Text {
+                                            text: root.video-path != "" ? root.video-path : (root.is-persian ? "انتخاب فایل MP4 / MKV / WebM / AVI / MOV" : "Select MP4 / MKV / WebM / AVI / MOV file");
+                                            font-family: root.ui-font-family;
+                                            font-size: 11px;
+                                            color: root.video-path != "" ? Tokens.text-primary : Tokens.text-muted;
+                                            horizontal-stretch: 1;
+                                            overflow: elide;
+                                            vertical-alignment: center;
+                                        }
+                                        Text {
+                                            text: root.is-persian ? "انتخاب" : "Browse";
+                                            font-family: root.ui-font-family;
+                                            font-size: 12px;
+                                            font-weight: 500;
+                                            color: Tokens.qc-ok;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
+                                TouchArea { clicked => { root.pick-video(); } }
+                            }
+
+                            // Mode 1: Online Streaming Link (Direct MP4/MKV/WebM, HLS .m3u8, GDrive, Dropbox, Pixeldrain)
+                            if root.video-source-mode == 1: VerticalLayout {
+                                spacing: 7px;
+
+                                Rectangle {
+                                    height: 40px;
+                                    border-radius: Tokens.radius-sm;
+                                    background: Tokens.bg-card;
+                                    border-width: 1px;
+                                    border-color: url-input.has-focus ? Tokens.qc-ok : Tokens.border-strong;
+                                    HorizontalLayout {
+                                        padding-left: 10px;
+                                        padding-right: 4px;
+                                        spacing: 4px;
+                                        Rectangle {
+                                            horizontal-stretch: 1;
+                                            if root.online-url-input == "": Text {
+                                                width: 100%; height: 100%;
+                                                text: "https://... (mp4, mkv, webm, m3u8, GDrive, Dropbox)";
+                                                font-size: 11px;
+                                                color: Tokens.text-muted;
+                                                vertical-alignment: center;
+                                                overflow: elide;
+                                            }
+                                            url-input := TextInput {
+                                                width: 100%; height: 100%;
+                                                text <=> root.online-url-input;
+                                                font-size: 11.5px;
+                                                color: Tokens.text-primary;
+                                                single-line: true;
+                                                vertical-alignment: center;
+                                                input-method-hints: {
+                                                    capitalization: CapitalizationMode.none,
+                                                    auto-correct: false,
+                                                    auto-complete: false,
+                                                };
+                                                accepted => {
+                                                    if (!root.online-connecting && root.online-url-input != "") {
+                                                        root.connect-online-video(
+                                                            root.online-url-input,
+                                                            root.online-referer-input,
+                                                            root.online-cookie-input,
+                                                            root.online-ua-input
+                                                        );
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        if root.online-url-input != "": Rectangle {
+                                            width: 28px; height: 28px; y: 5px;
+                                            border-radius: 4px;
+                                            CloseIcon { width: 13px; height: 13px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.text-muted; }
+                                            TouchArea { clicked => { root.online-url-input = ""; } }
+                                        }
+                                    }
+                                }
+
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    Rectangle {
+                                        height: 36px;
+                                        horizontal-stretch: 1;
+                                        border-radius: Tokens.radius-sm;
+                                        background: root.online-connecting ? Tokens.bg-active : (root.online-url-input != "" ? Tokens.qc-ok : Tokens.bg-raised);
+                                        opacity: root.online-url-input == "" && !root.online-connecting ? 0.55 : 1.0;
+                                        Text {
+                                            text: root.online-connecting
+                                                ? (root.is-persian ? "در حال بررسی و اتصال..." : "Checking & connecting...")
+                                                : (root.is-persian ? "بررسی و پخش آنلاین" : "Check & Stream Online");
+                                            font-family: root.ui-font-family;
+                                            font-size: 12px;
+                                            font-weight: 600;
+                                            color: (!root.online-connecting && root.online-url-input != "") ? Tokens.text-on-primary : Tokens.text-primary;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                        }
+                                        TouchArea {
+                                            enabled: !root.online-connecting && root.online-url-input != "";
+                                            clicked => {
+                                                root.connect-online-video(
+                                                    root.online-url-input,
+                                                    root.online-referer-input,
+                                                    root.online-cookie-input,
+                                                    root.online-ua-input
+                                                );
+                                            }
+                                        }
+                                    }
+                                    Rectangle {
+                                        height: 36px;
+                                        border-radius: Tokens.radius-sm;
+                                        background: Tokens.bg-card;
+                                        border-width: 1px;
+                                        border-color: Tokens.border-hairline;
+                                        HorizontalLayout {
+                                            padding-left: 8px; padding-right: 8px; spacing: 4px;
+                                            Text {
+                                                text: root.is-persian ? "هدرها" : "Headers";
+                                                font-family: root.ui-font-family;
+                                                font-size: 11px;
+                                                color: Tokens.text-secondary;
+                                                vertical-alignment: center;
+                                            }
+                                            ChevronIcon { width: 12px; height: 12px; y: (parent.height - self.height) / 2; up: root.show-advanced-headers; icon-color: Tokens.text-muted; }
+                                        }
+                                        TouchArea { clicked => { root.show-advanced-headers = !root.show-advanced-headers; } }
+                                    }
+                                }
+
+                                Text {
+                                    text: root.is-persian
+                                        ? "پخش مستقیم بدون دانلود کامل · پشتیبانی از MP4، MKV، WebM، HLS (.m3u8)، گوگل‌درایو، دراپ‌باکس و Pixeldrain"
+                                        : "Streams on demand without full download · Supports MP4, MKV, WebM, HLS (.m3u8), Google Drive, Dropbox & Pixeldrain";
+                                    font-family: root.ui-font-family;
+                                    font-size: 10px;
+                                    color: Tokens.text-muted;
+                                    wrap: word-wrap;
+                                    horizontal-alignment: root.is-persian ? right : left;
+                                }
+
+                                if root.show-advanced-headers: VerticalLayout {
+                                    spacing: 5px;
+                                    Rectangle {
+                                        height: 34px; border-radius: Tokens.radius-xs; background: Tokens.bg-card;
+                                        border-width: 1px; border-color: Tokens.border-hairline;
+                                        if root.online-referer-input == "": Text { x: 8px; width: parent.width - 16px; height: 100%; text: "Referer (optional)"; font-size: 10.5px; color: Tokens.text-muted; vertical-alignment: center; }
+                                        TextInput { x: 8px; width: parent.width - 16px; height: 100%; text <=> root.online-referer-input; font-size: 10.5px; color: Tokens.text-primary; single-line: true; vertical-alignment: center; input-method-hints: { capitalization: CapitalizationMode.none, auto-correct: false, auto-complete: false }; }
+                                    }
+                                    Rectangle {
+                                        height: 34px; border-radius: Tokens.radius-xs; background: Tokens.bg-card;
+                                        border-width: 1px; border-color: Tokens.border-hairline;
+                                        if root.online-cookie-input == "": Text { x: 8px; width: parent.width - 16px; height: 100%; text: "Cookie (optional)"; font-size: 10.5px; color: Tokens.text-muted; vertical-alignment: center; }
+                                        TextInput { x: 8px; width: parent.width - 16px; height: 100%; text <=> root.online-cookie-input; font-size: 10.5px; color: Tokens.text-primary; single-line: true; vertical-alignment: center; input-method-hints: { capitalization: CapitalizationMode.none, auto-correct: false, auto-complete: false }; }
+                                    }
+                                    Rectangle {
+                                        height: 34px; border-radius: Tokens.radius-xs; background: Tokens.bg-card;
+                                        border-width: 1px; border-color: Tokens.border-hairline;
+                                        if root.online-ua-input == "": Text { x: 8px; width: parent.width - 16px; height: 100%; text: "Custom User-Agent (optional)"; font-size: 10.5px; color: Tokens.text-muted; vertical-alignment: center; }
+                                        TextInput { x: 8px; width: parent.width - 16px; height: 100%; text <=> root.online-ua-input; font-size: 10.5px; color: Tokens.text-primary; single-line: true; vertical-alignment: center; input-method-hints: { capitalization: CapitalizationMode.none, auto-correct: false, auto-complete: false }; }
+                                    }
+                                }
                             }
                         }
-                        TouchArea { clicked => { root.pick-video(); } }
                     }
 
                     // Live status feedback right below Video slot so it is always visible
                     if root.import-status != "": Rectangle {
                         border-radius: Tokens.radius-sm;
-                        background: Tokens.bg-raised;
+                        background: root.import-status-error ? #2a1416 : Tokens.bg-raised;
                         border-width: 1px;
-                        border-color: Tokens.border-hairline;
+                        border-color: root.import-status-error ? #e5484d66 : Tokens.border-hairline;
                         HorizontalLayout {
                             padding-left: 10px;
                             padding-right: 10px;
@@ -140,8 +369,9 @@ export component ImportSheet inherits Rectangle {
                                 text: root.import-status;
                                 font-family: root.ui-font-family;
                                 font-size: 11px;
-                                color: Tokens.qc-ok;
+                                color: root.import-status-error ? Tokens.qc-err-text : Tokens.qc-ok;
                                 wrap: word-wrap;
+                                horizontal-alignment: root.is-persian ? right : left;
                             }
                         }
                     }

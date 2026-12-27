@@ -12,6 +12,10 @@ export component WaveformTimeline inherits Rectangle {
     in property <bool> snap-cut: true;
     in property <bool> snap-vad: true;
     in property <bool> compact: false;
+    in property <bool> is-persian: false;
+    in property <string> ui-font-family: "";
+    in property <bool> is-online: false;
+    in property <bool> has-waveform: true;
     in property <float> scroll-ratio: 0.0; // 0..1 across total timeline duration
     in property <float> thumb-ratio: 0.12; // visible fraction of total duration
 
@@ -189,6 +193,31 @@ export component WaveformTimeline inherits Rectangle {
                 height: Math.max(1px, parent.height - 20px);
                 source: root.waveform-image;
                 image-fit: fill;
+            }
+
+            // Calm notice when streaming an online video without downloading the entire file for waveform
+            if root.is-online && !root.has-waveform: Rectangle {
+                width: Math.min(parent.width - 24px, online-wf-lbl.preferred-width + 20px);
+                height: 22px;
+                x: (parent.width - self.width) / 2;
+                y: 20px + (parent.height - 20px - self.height) / 2;
+                border-radius: 11px;
+                background: #0d1218d4;
+                border-width: 1px;
+                border-color: #34d39944;
+                online-wf-lbl := Text {
+                    width: parent.width;
+                    height: parent.height;
+                    text: root.is-persian
+                        ? "پخش آنلاین · موج صدا برای صرفه‌جویی در حجم دریافت نشد"
+                        : "Online stream · full waveform skipped to save data";
+                    font-family: root.ui-font-family;
+                    font-size: 9.5px;
+                    color: #94a3b8;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
             }
 
             // Crisp native vector cue number badges (#1, #2, ...) tucked in each block's top-left corner

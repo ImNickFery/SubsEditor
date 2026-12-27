@@ -92,6 +92,10 @@ export component EditorScreen inherits Rectangle {
     in property <[WaveformBlockLabel]> block-labels;
     in property <image> video-frame-image;
     in property <bool> has-video-frame: false;
+    in property <bool> video-is-online: false;
+    in property <bool> video-online-seekable: true;
+    in property <string> video-online-status-label: "";
+    in property <bool> has-waveform: false;
     in property <bool> is-playing: false;
     in property <string> playback-speed-label: "1.0x";
     in property <string> playhead-tc: "00:00.000";
@@ -586,6 +590,26 @@ export component EditorScreen inherits Rectangle {
                                         ui-font-family: root.ui-font-family;
                                         font-size: 14px;
                                     }
+                                    if root.video-is-online: HorizontalLayout {
+                                        x: 8px; y: 8px; spacing: 5px;
+                                        Rectangle {
+                                            height: 20px; border-radius: 10px;
+                                            background: #0b1118d8; border-width: 1px; border-color: #38bdf866;
+                                            HorizontalLayout {
+                                                padding-left: 7px; padding-right: 7px; spacing: 4px;
+                                                Rectangle { width: 6px; height: 6px; y: 7px; border-radius: 3px; background: #38bdf8; }
+                                                Text { text: root.video-online-status-label; font-family: root.ui-font-family; font-size: 9.5px; font-weight: 600; color: #bae6fd; vertical-alignment: center; }
+                                            }
+                                        }
+                                        if !root.video-online-seekable: Rectangle {
+                                            height: 20px; border-radius: 10px;
+                                            background: #271a07d8; border-width: 1px; border-color: #f59e0b66;
+                                            HorizontalLayout {
+                                                padding-left: 6px; padding-right: 6px;
+                                                Text { text: root.is-persian ? "بدون Seek" : "No Seek"; font-family: root.ui-font-family; font-size: 9px; font-weight: 600; color: #fcd34d; vertical-alignment: center; }
+                                            }
+                                        }
+                                    }
                                 }
 
                                 Rectangle { height: 1px; background: Tokens.border-hairline; }
@@ -883,6 +907,10 @@ export component EditorScreen inherits Rectangle {
                     if root.studio-preset != 1: WaveformTimeline {
                         height: root.studio-preset == 2 ? 220px : 156px;
                         waveform-image: root.waveform-image;
+                        is-persian: root.is-persian;
+                        ui-font-family: root.ui-font-family;
+                        is-online: root.video-is-online;
+                        has-waveform: root.has-waveform;
                         ruler-ticks: root.ruler-ticks;
                         block-labels: root.block-labels;
                         playhead-tc: root.playhead-tc;
@@ -1004,6 +1032,26 @@ export component EditorScreen inherits Rectangle {
                         ui-font-family: root.ui-font-family;
                         font-size: 13px;
                     }
+                    if !root.video-collapsed && root.video-is-online: HorizontalLayout {
+                        x: 8px; y: 8px; spacing: 5px;
+                        Rectangle {
+                            height: 20px; border-radius: 10px;
+                            background: #0b1118d8; border-width: 1px; border-color: #38bdf866;
+                            HorizontalLayout {
+                                padding-left: 7px; padding-right: 7px; spacing: 4px;
+                                Rectangle { width: 6px; height: 6px; y: 7px; border-radius: 3px; background: #38bdf8; }
+                                Text { text: root.video-online-status-label; font-family: root.ui-font-family; font-size: 9.5px; font-weight: 600; color: #bae6fd; vertical-alignment: center; }
+                            }
+                        }
+                        if !root.video-online-seekable: Rectangle {
+                            height: 20px; border-radius: 10px;
+                            background: #271a07d8; border-width: 1px; border-color: #f59e0b66;
+                            HorizontalLayout {
+                                padding-left: 6px; padding-right: 6px;
+                                Text { text: root.is-persian ? "بدون Seek" : "No Seek"; font-family: root.ui-font-family; font-size: 9px; font-weight: 600; color: #fcd34d; vertical-alignment: center; }
+                            }
+                        }
+                    }
                 }
                 if root.has-video-frame && !root.video-collapsed: Rectangle { height: 1px; background: Tokens.border-hairline; }
                 // Compact Video + Audio Transport Bar (Rewind 2s | Play/Pause | Play Cue | Speed | Live TC)
@@ -1114,6 +1162,10 @@ export component EditorScreen inherits Rectangle {
                     height: 92px;
                     compact: true;
                     waveform-image: root.waveform-image;
+                    is-persian: root.is-persian;
+                    ui-font-family: root.ui-font-family;
+                    is-online: root.video-is-online;
+                    has-waveform: root.has-waveform;
                     ruler-ticks: root.ruler-ticks;
                     block-labels: root.block-labels;
                     playhead-tc: root.playhead-tc;
@@ -2142,6 +2194,26 @@ export component EditorScreen inherits Rectangle {
                         ui-font-family: root.ui-font-family;
                         font-size: 14px;
                     }
+                    if !root.video-collapsed && root.video-is-online: HorizontalLayout {
+                        x: 8px; y: 8px; spacing: 5px;
+                        Rectangle {
+                            height: 20px; border-radius: 10px;
+                            background: #0b1118d8; border-width: 1px; border-color: #38bdf866;
+                            HorizontalLayout {
+                                padding-left: 7px; padding-right: 7px; spacing: 4px;
+                                Rectangle { width: 6px; height: 6px; y: 7px; border-radius: 3px; background: #38bdf8; }
+                                Text { text: root.video-online-status-label; font-family: root.ui-font-family; font-size: 9.5px; font-weight: 600; color: #bae6fd; vertical-alignment: center; }
+                            }
+                        }
+                        if !root.video-online-seekable: Rectangle {
+                            height: 20px; border-radius: 10px;
+                            background: #271a07d8; border-width: 1px; border-color: #f59e0b66;
+                            HorizontalLayout {
+                                padding-left: 6px; padding-right: 6px;
+                                Text { text: root.is-persian ? "بدون Seek" : "No Seek"; font-family: root.ui-font-family; font-size: 9px; font-weight: 600; color: #fcd34d; vertical-alignment: center; }
+                            }
+                        }
+                    }
                 }
                 // Zero-Dead-Space compact video attach prompt when no video is loaded
                 if !root.has-video-frame: Rectangle {
@@ -2326,6 +2398,10 @@ export component EditorScreen inherits Rectangle {
                 WaveformTimeline {
                     vertical-stretch: 1;
                     waveform-image: root.waveform-image;
+                    is-persian: root.is-persian;
+                    ui-font-family: root.ui-font-family;
+                    is-online: root.video-is-online;
+                    has-waveform: root.has-waveform;
                     ruler-ticks: root.ruler-ticks;
                     block-labels: root.block-labels;
                     playhead-tc: root.playhead-tc;

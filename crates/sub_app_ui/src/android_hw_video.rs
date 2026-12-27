@@ -279,6 +279,10 @@ mod ndk_mediacodec {
     unsafe extern "C" {
         fn AMediaExtractor_new() -> *mut AMediaExtractor;
         fn AMediaExtractor_delete(ex: *mut AMediaExtractor) -> i32;
+        fn AMediaExtractor_setDataSource(
+            ex: *mut AMediaExtractor,
+            location: *const c_char,
+        ) -> i32;
         fn AMediaExtractor_setDataSourceFd(
             ex: *mut AMediaExtractor,
             fd: c_int,
@@ -474,14 +478,10 @@ mod ndk_mediacodec {
             return HwVideoOutcome::Completed;
         }
 
-        let Ok(file) = File::open(video_path) else {
-            return HwVideoOutcome::FallbackToFfmpeg;
-        };
-        let Ok(meta) = file.metadata() else {
-            return HwVideoOutcome::FallbackToFfmpeg;
-        };
-        let file_len = meta.len() as i64;
-        if file_len <= 0 {
+        let path_str = video_path.to_string_lossy();
+        let is_url = crate::online_stream::is_remote_url(&path_str);
+        // HLS (.m3u8) plays far more reliably through FFmpeg's native HLS demuxer.
+        if is_url && path_str.contains("/hls?") {
             return HwVideoOutcome::FallbackToFfmpeg;
         }
 
@@ -491,11 +491,32 @@ mod ndk_mediacodec {
         }
         let ex = ExtractorGuard(ex_ptr);
 
-        let status = unsafe { AMediaExtractor_setDataSourceFd(ex.0, file.as_raw_fd(), 0, file_len) };
-        if status != AMEDIA_OK {
-            return HwVideoOutcome::FallbackToFfmpeg;
+        if is_url {
+            let Ok(c_url) = std::ffi::CString::new(path_str.as_ref()) else {
+                return HwVideoOutcome::FallbackToFfmpeg;
+            };
+            let status = unsafe { AMediaExtractor_setDataSource(ex.0, c_url.as_ptr()) };
+            if status != AMEDIA_OK {
+                return HwVideoOutcome::FallbackToFfmpeg;
+            }
+        } else {
+            let Ok(file) = File::open(video_path) else {
+                return HwVideoOutcome::FallbackToFfmpeg;
+            };
+            let Ok(meta) = file.metadata() else {
+                return HwVideoOutcome::FallbackToFfmpeg;
+            };
+            let file_len = meta.len() as i64;
+            if file_len <= 0 {
+                return HwVideoOutcome::FallbackToFfmpeg;
+            }
+            let status =
+                unsafe { AMediaExtractor_setDataSourceFd(ex.0, file.as_raw_fd(), 0, file_len) };
+            if status != AMEDIA_OK {
+                return HwVideoOutcome::FallbackToFfmpeg;
+            }
+            // `AMediaExtractor_setDataSourceFd` dups the fd internally, so `file` drops cleanly.
         }
-        // `AMediaExtractor_setDataSourceFd` dups the fd internally, so `file` can drop safely after this scope.
 
         let track_count = unsafe { AMediaExtractor_getTrackCount(ex.0) };
         let mut chosen_track: Option<(usize, FormatGuard, String)> = None;

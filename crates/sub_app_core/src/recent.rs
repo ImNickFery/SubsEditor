@@ -48,10 +48,30 @@ impl RecentProject {
             .min(100) as i32
     }
 
-    /// Extracts the basename of the attached video path (handles both `/` and `\`).
+    /// Returns `true` when `video_path` points to an online `http(s)://` stream URL.
+    pub fn is_online_video(&self) -> bool {
+        let t = self.video_path.trim();
+        t.starts_with("http://") || t.starts_with("https://")
+    }
+
+    /// Extracts a clean display name for the attached video (handles local paths & online URLs).
     pub fn video_display_name(&self) -> &str {
         if self.video_path.is_empty() {
             return "";
+        }
+        if self.is_online_video() {
+            let no_q = self.video_path.split(['?', '#']).next().unwrap_or(&self.video_path);
+            let seg = no_q.rsplit('/').next().unwrap_or(no_q);
+            if !seg.is_empty() && seg.contains('.') {
+                return seg;
+            }
+            return no_q
+                .split_once("://")
+                .map(|x| x.1)
+                .unwrap_or(no_q)
+                .split('/')
+                .next()
+                .unwrap_or(no_q);
         }
         self.video_path
             .rsplit(['/', '\\'])
@@ -345,5 +365,31 @@ mod tests {
         p.updated_epoch_secs = 1_000_000 - 3 * 86_400;
         assert_eq!(p.relative_updated_label(1_000_000, true), "3 روز پیش");
         assert_eq!(p.relative_updated_label(1_000_000, false), "3d ago");
+    }
+
+    #[test]
+    fn online_video_detection_and_display_name() {
+        let mut p = RecentProject {
+            id: "url:https://cdn.example.com/shows/ep08.mkv?sig=secret".into(),
+            name: "ep08.fa.srt".into(),
+            format: "SRT".into(),
+            sub_path: String::new(),
+            ref_path: String::new(),
+            video_path: "https://cdn.example.com/shows/ep08.mkv?sig=secret".into(),
+            autosave_file: String::new(),
+            embedded_main_track: -1,
+            embedded_ref_track: -1,
+            cue_count: 10,
+            translated_count: 5,
+            last_cue_index: 2,
+            dirty: false,
+            updated_epoch_secs: 100,
+        };
+        assert!(p.is_online_video());
+        assert_eq!(p.video_display_name(), "ep08.mkv");
+
+        p.video_path = "https://drive.usercontent.google.com/download?id=abc123".into();
+        assert!(p.is_online_video());
+        assert_eq!(p.video_display_name(), "drive.usercontent.google.com");
     }
 }

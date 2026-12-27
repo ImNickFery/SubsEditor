@@ -7,6 +7,7 @@ mod android_hw_video;
 mod file_io;
 mod guide_data;
 mod media_engine;
+mod online_stream;
 mod playback_engine;
 mod updater_client;
 mod video_tools;
@@ -18,6 +19,10 @@ use file_io::{
 use media_engine::{
     FrameFetcher, VideoProbe, extract_embedded_subtitle, extract_or_load_audio_waveform,
     ffmpeg_status_label, probe_video, raw_frame_to_image,
+};
+use online_stream::{
+    OnlineStreamHeaders, OnlineStreamProxy, ResolvedOnlineMedia, extract_display_name,
+    format_stream_bytes, is_remote_url,
 };
 use playback_engine::PlaybackEngine;
 use slint::{Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, VecModel, Weak};
@@ -112,6 +117,12 @@ struct UiState {
     autosave_ticks: u8,
     // Media & Import/Export state
     video_path: Option<PathBuf>,
+    video_is_online: bool,
+    video_online_url: String,
+    video_online_seekable: bool,
+    video_online_hls: bool,
+    video_online_connecting: bool,
+    video_online_headers: OnlineStreamHeaders,
     video_w: u32,
     video_h: u32,
     video_duration_ms: i64,
@@ -204,6 +215,12 @@ impl UiState {
             autosave_pending: false,
             autosave_ticks: 0,
             video_path: None,
+            video_is_online: false,
+            video_online_url: String::new(),
+            video_online_seekable: true,
+            video_online_hls: false,
+            video_online_connecting: false,
+            video_online_headers: OnlineStreamHeaders::default(),
             video_w: 1280,
             video_h: 720,
             video_duration_ms: 0,
@@ -440,6 +457,9 @@ impl UiState {
         if let Some(ref p) = self.disk_sub_path {
             return format!("sub:{}", p.to_string_lossy());
         }
+        if self.video_is_online && !self.video_online_url.is_empty() {
+            return format!("url:{}", self.video_online_url);
+        }
         if let Some(ref vp) = self.video_path {
             return format!(
                 "vid:{}#m:{}#r:{}",
@@ -506,11 +526,14 @@ impl UiState {
                 .as_ref()
                 .map(|p| p.to_string_lossy().to_string())
                 .unwrap_or_default(),
-            video_path: self
-                .video_path
-                .as_ref()
-                .map(|p| p.to_string_lossy().to_string())
-                .unwrap_or_default(),
+            video_path: if self.video_is_online {
+                self.video_online_url.clone()
+            } else {
+                self.video_path
+                    .as_ref()
+                    .map(|p| p.to_string_lossy().to_string())
+                    .unwrap_or_default()
+            },
             autosave_file,
             embedded_main_track: self.selected_main_track,
             embedded_ref_track: self.selected_ref_track,
@@ -2024,10 +2047,20 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
 
     ui.set_file_name(SharedString::from(state.file_name.as_str()));
     ui.set_file_meta(SharedString::from(state.file_meta.as_str()));
-    let has_proj = !state.file_name.is_empty() || !state.ctrl.subtitle.cues.is_empty() || state.video_path.is_some();
+    let has_proj = !state.file_name.is_empty()
+        || !state.ctrl.subtitle.cues.is_empty()
+        || state.video_path.is_some()
+        || state.video_is_online;
     ui.set_has_active_project(has_proj);
+    let fallback_online_name = if state.video_is_online && !state.video_online_url.is_empty() {
+        extract_display_name(&state.video_online_url, None)
+    } else {
+        String::new()
+    };
     ui.set_active_project_name(SharedString::from(if !state.file_name.is_empty() {
         state.file_name.as_str()
+    } else if !fallback_online_name.is_empty() {
+        fallback_online_name.as_str()
     } else {
         state
             .video_path
@@ -2055,6 +2088,7 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
         .map(|p| ProjectItemData {
             name: SharedString::from(p.name.as_str()),
             video_name: SharedString::from(p.video_display_name()),
+            is_online: p.is_online_video(),
             format: SharedString::from(p.format.as_str()),
             cue_count: p.cue_count as i32,
             progress: p.progress_percent(),
@@ -2122,13 +2156,20 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
         sync_styles_sheet_data(ui, state);
     }
     ui.set_export_folder(SharedString::from(state.export_folder.to_string_lossy().as_ref()));
-    ui.set_video_path(SharedString::from(
+    ui.set_video_is_online(state.video_is_online);
+    ui.set_video_online_seekable(state.video_online_seekable);
+    ui.set_has_waveform(state.real_waveform.is_some());
+    ui.set_online_connected(state.video_is_online && state.video_path.is_some());
+    ui.set_online_connecting(state.video_online_connecting);
+    ui.set_video_path(SharedString::from(if state.video_is_online {
+        state.video_online_url.clone()
+    } else {
         state
             .video_path
             .as_ref()
             .map(|p| p.to_string_lossy().to_string())
-            .unwrap_or_default(),
-    ));
+            .unwrap_or_default()
+    }));
     ui.set_ref_sub_path(SharedString::from(state.ref_sub_path.as_str()));
     ui.set_trans_sub_path(SharedString::from(state.trans_sub_path.as_str()));
 
@@ -2149,7 +2190,7 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
             .unwrap_or_default(),
     ));
     ui.set_vt_pipeline_summary(SharedString::from(state.vt_pipeline_summary()));
-    ui.set_vt_has_project_video(state.video_path.is_some());
+    ui.set_vt_has_project_video(state.video_path.is_some() && !state.video_is_online);
     ui.set_vt_has_project_sub(!state.ctrl.subtitle.cues.is_empty());
     let proj_sub_lbl = if !state.ctrl.subtitle.cues.is_empty() {
         let name = if state.file_name.is_empty() {
@@ -2406,6 +2447,37 @@ fn spawn_update_check(
 
 type SharedWaveform = Arc<Mutex<Option<(u64, WaveformMipmap, Vec<VadSegment>, bool)>>>;
 type SharedRecentHydration = Arc<Mutex<Option<(String, Option<VideoProbe>, Option<Subtitle>)>>>;
+type SharedOnlineConnect =
+    Arc<Mutex<Option<(u64, Result<(ResolvedOnlineMedia, Option<VideoProbe>, bool), String>)>>>;
+
+fn spawn_online_connect_job(
+    raw_url: String,
+    headers: OnlineStreamHeaders,
+    quality: PlaybackQuality,
+    is_persian: bool,
+    from_recent: bool,
+    slot: SharedOnlineConnect,
+    gen_counter: Arc<AtomicU64>,
+) {
+    let my_gen = gen_counter.fetch_add(1, Ordering::SeqCst) + 1;
+    std::thread::spawn(move || {
+        let outcome = OnlineStreamProxy::global()
+            .and_then(|proxy| {
+                proxy
+                    .open_url(&raw_url, headers, quality)
+                    .map_err(|e| e.localized_message(is_persian))
+            })
+            .map(|resolved| {
+                let probe_opt = probe_video(&PathBuf::from(&resolved.proxy_url)).ok();
+                (resolved, probe_opt, from_recent)
+            });
+        if gen_counter.load(Ordering::SeqCst) == my_gen
+            && let Ok(mut guard) = slot.lock()
+        {
+            *guard = Some((my_gen, outcome));
+        }
+    });
+}
 
 fn spawn_waveform_job(path: PathBuf, sw: SharedWaveform, wf_gen: Arc<AtomicU64>) {
     let my_gen = wf_gen.fetch_add(1, Ordering::SeqCst) + 1;
@@ -2429,7 +2501,9 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
     let latest_release: Arc<Mutex<Option<ReleaseInfo>>> = Arc::new(Mutex::new(None));
     let shared_waveform: SharedWaveform = Arc::new(Mutex::new(None));
     let shared_recent_hydration: SharedRecentHydration = Arc::new(Mutex::new(None));
+    let shared_online_connect: SharedOnlineConnect = Arc::new(Mutex::new(None));
     let waveform_gen: Arc<AtomicU64> = Arc::new(AtomicU64::new(0));
+    let online_gen: Arc<AtomicU64> = Arc::new(AtomicU64::new(0));
     let vt_running_flag: Arc<AtomicBool> = Arc::new(AtomicBool::new(false));
     let vt_cancel_handle: Arc<Mutex<Option<VideoJobCancelHandle>>> = Arc::new(Mutex::new(None));
 
@@ -2468,7 +2542,9 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
     {
         let sw = Arc::clone(&shared_waveform);
         let sh = Arc::clone(&shared_recent_hydration);
+        let so = Arc::clone(&shared_online_connect);
         let wg = Arc::clone(&waveform_gen);
+        let og = Arc::clone(&online_gen);
         let st = Rc::clone(&state);
         let pb = Rc::clone(&playback);
         let uw = ui.as_weak();
@@ -2575,6 +2651,143 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                         }
                     }
                 }
+                // Poll completed background online stream connection (`on_connect_online_video` / recent reopen)
+                let online_ready = so.lock().ok().and_then(|mut g| g.take());
+                if let Some((gen_id, result)) = online_ready
+                    && gen_id == og.load(Ordering::SeqCst)
+                {
+                    let mut s = st.borrow_mut();
+                    let is_fa = s.settings.ui_persian;
+                    s.video_online_connecting = false;
+                    match result {
+                        Ok((resolved, probe_opt, from_recent)) => {
+                            let proxy_pb = PathBuf::from(&resolved.proxy_url);
+                            s.video_path = Some(proxy_pb.clone());
+                            s.video_is_online = true;
+                            s.video_online_url = resolved.original_url.clone();
+                            s.video_online_seekable = resolved.supports_seek;
+                            s.video_online_hls = resolved.is_hls;
+                            s.real_waveform = None;
+                            s.real_vad.clear();
+                            s.selected_main_track = -1;
+                            s.selected_ref_track = -1;
+                            s.embedded_track_labels.clear();
+                            let mut meta_parts = Vec::new();
+                            if resolved.is_hls {
+                                meta_parts.push("HLS".to_string());
+                            }
+                            if let Some(info) = probe_opt {
+                                if info.width > 0 && info.height > 0 {
+                                    s.video_w = info.width;
+                                    s.video_h = info.height;
+                                    meta_parts.push(format!("{}x{}", info.width, info.height));
+                                }
+                                if info.duration_ms > 0 {
+                                    s.video_duration_ms = info.duration_ms;
+                                }
+                                if !info.video_codec.is_empty() && info.video_codec != "unknown" {
+                                    meta_parts.push(info.video_codec.to_ascii_uppercase());
+                                }
+                            }
+                            if resolved.total_size > 0 {
+                                meta_parts.push(format_stream_bytes(resolved.total_size));
+                            }
+                            meta_parts.push(if resolved.supports_seek {
+                                "Seek ✓".to_string()
+                            } else if is_fa {
+                                "بدون Seek".to_string()
+                            } else {
+                                "No Seek".to_string()
+                            });
+                            let summary = if is_fa {
+                                format!(
+                                    "متصل شد: {} ({})",
+                                    resolved.display_name,
+                                    meta_parts.join(" · ")
+                                )
+                            } else {
+                                format!(
+                                    "Connected: {} ({})",
+                                    resolved.display_name,
+                                    meta_parts.join(" · ")
+                                )
+                            };
+                            spawn_video_frame_fetch(
+                                uw.clone(),
+                                proxy_pb,
+                                s.playhead_ms,
+                                s.video_w,
+                                s.video_h,
+                            );
+                            s.save_active_project_snapshot(false);
+                            if let Some(u) = uw.upgrade() {
+                                u.set_embedded_tracks(ModelRc::new(VecModel::from(
+                                    Vec::<SubTrackData>::new(),
+                                )));
+                                u.set_import_status_error(false);
+                                u.set_import_status(SharedString::from(summary.as_str()));
+                                sync_to_window(&u, &s);
+                                show_toast(
+                                    &u,
+                                    if from_recent {
+                                        if is_fa {
+                                            "پخش آنلاین مجدداً متصل شد"
+                                        } else {
+                                            "Online stream reconnected"
+                                        }
+                                    } else {
+                                        summary.as_str()
+                                    },
+                                    TOAST_OK,
+                                );
+                            }
+                        }
+                        Err(msg) => {
+                            if let Some(u) = uw.upgrade() {
+                                u.set_import_status_error(true);
+                                u.set_import_status(SharedString::from(msg.as_str()));
+                                sync_to_window(&u, &s);
+                                show_toast(&u, msg, TOAST_ERR);
+                            }
+                        }
+                    }
+                }
+
+                // Refresh live downloaded-bytes badge while an online stream is active
+                {
+                    let s = st.borrow();
+                    if s.video_is_online
+                        && let Some(u) = uw.upgrade()
+                    {
+                        let badge = if s.video_online_connecting {
+                            if s.settings.ui_persian {
+                                "در حال اتصال...".to_string()
+                            } else {
+                                "Connecting...".to_string()
+                            }
+                        } else if let Ok(proxy) = OnlineStreamProxy::global() {
+                            let bytes_txt = format_stream_bytes(proxy.bytes_downloaded());
+                            let hls_tag = if s.video_online_hls { " HLS" } else { "" };
+                            if proxy.is_buffering() {
+                                if s.settings.ui_persian {
+                                    format!("بافر{hls_tag}... · {bytes_txt}")
+                                } else {
+                                    format!("Buffering{hls_tag}... · {bytes_txt}")
+                                }
+                            } else if s.settings.ui_persian {
+                                format!("آنلاین{hls_tag} · {bytes_txt}")
+                            } else {
+                                format!("ONLINE{hls_tag} · {bytes_txt}")
+                            }
+                        } else if s.settings.ui_persian {
+                            "آنلاین".to_string()
+                        } else {
+                            "ONLINE".to_string()
+                        };
+                        u.set_video_online_status_label(SharedString::from(badge));
+                    }
+                }
+
                 let ready = sw.lock().ok().and_then(|mut g| g.take());
                 if let Some((gen_id, wf, vad, from_cache)) = ready
                     && gen_id == wg.load(Ordering::SeqCst)
@@ -2760,7 +2973,9 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         let pb = Rc::clone(&playback);
         let sw = Arc::clone(&shared_waveform);
         let sh = Arc::clone(&shared_recent_hydration);
+        let so = Arc::clone(&shared_online_connect);
         let wg = Arc::clone(&waveform_gen);
+        let og = Arc::clone(&online_gen);
         let uw = ui_weak.clone();
         ui.on_open_recent_project(move |idx| {
             let mut s = st.borrow_mut();
@@ -2798,7 +3013,8 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             let disk_sub_pb = (!rec.sub_path.is_empty())
                 .then(|| PathBuf::from(&rec.sub_path))
                 .filter(|p| p.is_file());
-            let video_pb = (!rec.video_path.is_empty())
+            let rec_video_is_online = is_remote_url(&rec.video_path);
+            let video_pb = (!rec.video_path.is_empty() && !rec_video_is_online)
                 .then(|| PathBuf::from(&rec.video_path))
                 .filter(|p| p.is_file());
             let disk_ref_pb = (!rec.ref_path.is_empty())
@@ -2917,11 +3133,39 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 format!("{fmt_tag} · UTF-8 · {n} cues")
             };
 
-            // 4. Reattach video + non-blocking background probe/ref-demux + cached waveform (zero UI-thread stall!)
+            // 4. Reattach video (local file OR non-blocking online stream URL reconnect)
             s.real_waveform = None;
             s.real_vad.clear();
             s.embedded_track_labels.clear();
-            if let Some(vp) = video_pb {
+            if rec_video_is_online {
+                wg.fetch_add(1, Ordering::SeqCst);
+                s.video_path = None;
+                s.video_is_online = true;
+                s.video_online_url = rec.video_path.clone();
+                s.video_online_seekable = true;
+                s.video_online_hls = false;
+                s.video_online_connecting = true;
+                if let Some(u) = uw.upgrade() {
+                    u.set_has_video_frame(false);
+                    u.set_online_url_input(SharedString::from(rec.video_path.as_str()));
+                    u.set_embedded_tracks(ModelRc::new(VecModel::from(Vec::<SubTrackData>::new())));
+                }
+                spawn_online_connect_job(
+                    rec.video_path.clone(),
+                    s.video_online_headers.clone(),
+                    s.settings.playback_quality,
+                    is_fa,
+                    true,
+                    Arc::clone(&so),
+                    Arc::clone(&og),
+                );
+            } else if let Some(vp) = video_pb {
+                og.fetch_add(1, Ordering::SeqCst);
+                s.video_is_online = false;
+                s.video_online_url.clear();
+                s.video_online_seekable = true;
+                s.video_online_hls = false;
+                s.video_online_connecting = false;
                 s.video_path = Some(vp.clone());
                 spawn_video_frame_fetch(uw.clone(), vp.clone(), s.playhead_ms, s.video_w, s.video_h);
                 spawn_waveform_job(vp.clone(), Arc::clone(&sw), Arc::clone(&wg));
@@ -2941,7 +3185,13 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 });
             } else {
                 wg.fetch_add(1, Ordering::SeqCst);
+                og.fetch_add(1, Ordering::SeqCst);
                 s.video_path = None;
+                s.video_is_online = false;
+                s.video_online_url.clear();
+                s.video_online_seekable = true;
+                s.video_online_hls = false;
+                s.video_online_connecting = false;
                 if let Some(u) = uw.upgrade() {
                     u.set_has_video_frame(false);
                     u.set_embedded_tracks(ModelRc::new(VecModel::from(Vec::<SubTrackData>::new())));
@@ -2999,6 +3249,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         let st = Rc::clone(&state);
         let pb = Rc::clone(&playback);
         let wg = Arc::clone(&waveform_gen);
+        let og = Arc::clone(&online_gen);
         let uw = ui_weak.clone();
         ui.on_create_new_project(move || {
             let mut s = st.borrow_mut();
@@ -3007,6 +3258,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 stop_playback_session(&mut s, &pb);
             }
             wg.fetch_add(1, Ordering::SeqCst);
+            og.fetch_add(1, Ordering::SeqCst);
             s.ctrl.subtitle = Subtitle::new();
             s.ctrl.history.clear();
             let id = s
@@ -3022,6 +3274,11 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             s.disk_sub_path = None;
             s.disk_ref_path = None;
             s.video_path = None;
+            s.video_is_online = false;
+            s.video_online_url.clear();
+            s.video_online_seekable = true;
+            s.video_online_hls = false;
+            s.video_online_connecting = false;
             s.real_waveform = None;
             s.real_vad.clear();
             s.selected_main_track = -1;
@@ -3872,6 +4129,60 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         }};
     }
     open_browser_for!(on_pick_video, BrowsePurpose::Video);
+    {
+        let st = Rc::clone(&state);
+        let pb = Rc::clone(&playback);
+        let wg = Arc::clone(&waveform_gen);
+        let so = Arc::clone(&shared_online_connect);
+        let og = Arc::clone(&online_gen);
+        let uw = ui_weak.clone();
+        ui.on_connect_online_video(move |raw_url, referer, cookie, ua| {
+            let url = raw_url.trim().to_string();
+            let mut s = st.borrow_mut();
+            let is_fa = s.settings.ui_persian;
+            if url.is_empty() {
+                if let Some(u) = uw.upgrade() {
+                    u.set_import_status_error(true);
+                    u.set_import_status(SharedString::from(if is_fa {
+                        "لطفاً لینک ویدیو را وارد کنید"
+                    } else {
+                        "Please enter a video URL"
+                    }));
+                }
+                return;
+            }
+            if s.is_playing {
+                stop_playback_session(&mut s, &pb);
+            }
+            wg.fetch_add(1, Ordering::SeqCst);
+            let headers = OnlineStreamHeaders {
+                referer: referer.to_string(),
+                cookie: cookie.to_string(),
+                user_agent: ua.to_string(),
+            };
+            s.video_online_headers = headers.clone();
+            s.video_online_connecting = true;
+            let quality = s.settings.playback_quality;
+            if let Some(u) = uw.upgrade() {
+                u.set_import_status_error(false);
+                u.set_import_status(SharedString::from(if is_fa {
+                    "در حال بررسی لینک و اتصال..."
+                } else {
+                    "Probing URL & connecting..."
+                }));
+                u.set_online_connecting(true);
+            }
+            spawn_online_connect_job(
+                url,
+                headers,
+                quality,
+                is_fa,
+                false,
+                Arc::clone(&so),
+                Arc::clone(&og),
+            );
+        });
+    }
     open_browser_for!(on_pick_ref_sub, BrowsePurpose::ReferenceSub);
     open_browser_for!(on_pick_trans_sub, BrowsePurpose::TranslatedSub);
     open_browser_for!(on_export_pick_folder, BrowsePurpose::ExportFolder);
@@ -3887,6 +4198,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             let mut s = st.borrow_mut();
             let mut updated_fname = false;
             if s.vt_video_path.is_none()
+                && !s.video_is_online
                 && let Some(vp) = s.video_path.clone()
             {
                 s.set_vt_input_video(vp);
@@ -3956,6 +4268,21 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         let uw = ui_weak.clone();
         ui.on_vt_use_project_video(move || {
             let mut s = st.borrow_mut();
+            if s.video_is_online {
+                let is_fa = s.settings.ui_persian;
+                if let Some(u) = uw.upgrade() {
+                    show_toast(
+                        &u,
+                        if is_fa {
+                            "ابزارهای ویدیو فقط روی فایل‌های داخل حافظه گوشی کار می‌کنند"
+                        } else {
+                            "Video Tools require a local video file"
+                        },
+                        TOAST_WARN,
+                    );
+                }
+                return;
+            }
             if let Some(vp) = s.video_path.clone() {
                 s.set_vt_input_video(vp);
                 if let Some(u) = uw.upgrade() {
@@ -4328,6 +4655,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         let uw = ui_weak.clone();
         let sw = Arc::clone(&shared_waveform);
         let wg = Arc::clone(&waveform_gen);
+        let og = Arc::clone(&online_gen);
         ui.on_browser_select_entry(move |full_path, is_dir| {
             let path = PathBuf::from(full_path.as_str());
             if is_dir {
@@ -4345,6 +4673,12 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                     if s.is_playing {
                         stop_playback_session(&mut s, &pb);
                     }
+                    og.fetch_add(1, Ordering::SeqCst);
+                    s.video_is_online = false;
+                    s.video_online_url.clear();
+                    s.video_online_seekable = true;
+                    s.video_online_hls = false;
+                    s.video_online_connecting = false;
                     s.video_path = Some(path.clone());
                     s.real_waveform = None;
                     s.real_vad.clear();
@@ -4352,6 +4686,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                     let is_fa = s.settings.ui_persian;
                     if let Some(u) = uw.upgrade() {
                         u.set_browser_open(false);
+                        u.set_import_status_error(false);
                         u.set_import_status(SharedString::from("Probing video & extracting audio waveform..."));
                         sync_to_window(&u, &s);
                         show_toast(
@@ -4562,6 +4897,9 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         let uw = ui_weak.clone();
         ui.on_use_embedded_track_main(move |sub_idx| {
             let mut s = st.borrow_mut();
+            if s.video_is_online {
+                return;
+            }
             let Some(vpath) = s.video_path.clone() else {
                 return;
             };
@@ -4627,6 +4965,9 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         let uw = ui_weak.clone();
         ui.on_use_embedded_track_ref(move |sub_idx| {
             let mut s = st.borrow_mut();
+            if s.video_is_online {
+                return;
+            }
             let Some(vpath) = s.video_path.clone() else {
                 return;
             };

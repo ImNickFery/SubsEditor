@@ -539,19 +539,31 @@ fn run_video_stream(
         .map(|n| n.get().clamp(2, 4))
         .unwrap_or(2)
         .to_string();
+    let is_url = crate::online_stream::is_remote_url(&video_path.to_string_lossy());
 
-    let Ok(mut child) = Command::new(&ffmpeg)
-        .args([
-            "-nostdin",
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-threads",
-            &decode_threads,
-            "-ss",
-            &ss,
-            "-i",
-        ])
+    let mut cmd = Command::new(&ffmpeg);
+    cmd.args([
+        "-nostdin",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-threads",
+        &decode_threads,
+    ]);
+    if is_url {
+        cmd.args([
+            "-reconnect",
+            "1",
+            "-reconnect_streamed",
+            "1",
+            "-reconnect_delay_max",
+            "2",
+            "-rw_timeout",
+            "20000000",
+        ]);
+    }
+    let Ok(mut child) = cmd
+        .args(["-ss", &ss, "-i"])
         .arg(&video_path)
         .args([
             "-an",
@@ -889,16 +901,23 @@ fn run_android_audio_stream(
 
         // `-af aresample=async=1000:first_pts=0` guarantees sample 0 is locked strictly to `-ss <ss>`
         // (eliminating MKV/MP4 AAC priming & container seek offset skew vs video and waveform).
-        let Ok(mut child) = Command::new(&ffmpeg)
-            .args([
-                "-nostdin",
-                "-hide_banner",
-                "-loglevel",
-                "error",
-                "-ss",
-                &ss,
-                "-i",
-            ])
+        let is_url = crate::online_stream::is_remote_url(&video_path.to_string_lossy());
+        let mut cmd = Command::new(&ffmpeg);
+        cmd.args(["-nostdin", "-hide_banner", "-loglevel", "error"]);
+        if is_url {
+            cmd.args([
+                "-reconnect",
+                "1",
+                "-reconnect_streamed",
+                "1",
+                "-reconnect_delay_max",
+                "2",
+                "-rw_timeout",
+                "20000000",
+            ]);
+        }
+        let Ok(mut child) = cmd
+            .args(["-ss", &ss, "-i"])
             .arg(&video_path)
             .args([
                 "-vn",
