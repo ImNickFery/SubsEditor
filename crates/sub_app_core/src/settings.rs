@@ -53,6 +53,83 @@ impl TextDirection {
     }
 }
 
+/// Video preview resolution & frame-rate quality preset during continuous playback.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PlaybackQuality {
+    /// Battery-saving mode (`480p @ 20 FPS`, `640p` paused still frames).
+    Eco,
+    /// Recommended balanced mode (`720p @ 24 FPS`, `800p` paused still frames).
+    #[default]
+    Balanced,
+    /// High-sharpness mode (`960p @ 30 FPS`, `960p` paused still frames).
+    High,
+}
+
+impl PlaybackQuality {
+    /// Integer code used across the UI boundary (`0=Eco, 1=Balanced, 2=High`).
+    pub const fn to_int(self) -> i32 {
+        match self {
+            Self::Eco => 0,
+            Self::Balanced => 1,
+            Self::High => 2,
+        }
+    }
+
+    /// Converts a UI integer code back into [`PlaybackQuality`].
+    pub const fn from_int(v: i32) -> Self {
+        match v {
+            0 => Self::Eco,
+            2 => Self::High,
+            _ => Self::Balanced,
+        }
+    }
+
+    /// Human-readable label for persistence.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Eco => "eco",
+            Self::Balanced => "balanced",
+            Self::High => "high",
+        }
+    }
+
+    /// Parses a persisted quality label.
+    pub fn parse(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "eco" | "low" | "480p" => Self::Eco,
+            "high" | "960p" | "1080p" => Self::High,
+            _ => Self::Balanced,
+        }
+    }
+
+    /// Target maximum video width in pixels during continuous playback.
+    pub const fn max_playback_width(self) -> u32 {
+        match self {
+            Self::Eco => 480,
+            Self::Balanced => 720,
+            Self::High => 960,
+        }
+    }
+
+    /// Target playback frame rate in frames per second.
+    pub const fn target_fps(self) -> u64 {
+        match self {
+            Self::Eco => 20,
+            Self::Balanced => 24,
+            Self::High => 30,
+        }
+    }
+
+    /// Target paused/scrubbed still-frame width in pixels.
+    pub const fn still_frame_width(self) -> u32 {
+        match self {
+            Self::Eco => 640,
+            Self::Balanced => 800,
+            Self::High => 960,
+        }
+    }
+}
+
 /// Curated font entry bundled in `ui/fonts/` (or system default when `family` is empty).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FontChoice {
@@ -220,6 +297,8 @@ pub struct AppSettings {
     pub auto_inherit_ref_style: bool,
     /// Automatically track & scroll the subtitle list as the waveform timeline moves or plays.
     pub follow_timeline: bool,
+    /// Video preview quality preset during playback & scrubbing (`Eco` / `Balanced` / `High`).
+    pub playback_quality: PlaybackQuality,
     /// Check for updates automatically every time the app opens.
     pub auto_check_updates: bool,
     /// GitHub Releases API or `update.json` manifest URL.
@@ -239,6 +318,7 @@ impl Default for AppSettings {
             sub_dir_mode: TextDirection::Auto,
             auto_inherit_ref_style: true,
             follow_timeline: true,
+            playback_quality: PlaybackQuality::Balanced,
             auto_check_updates: true,
             update_url:
                 "https://api.github.com/repos/ImNickFery/SubsEditor/releases/latest"
@@ -307,7 +387,7 @@ impl AppSettings {
     /// Serializes settings into a tiny dependency-free UTF-8 `key=value` format.
     pub fn encode(&self) -> String {
         format!(
-            "ui_persian={}\nui_font_fa={}\nui_font_en={}\nsub_font_fa={}\nsub_font_en={}\nsub_dir_mode={}\nauto_inherit_ref_style={}\nfollow_timeline={}\nauto_check_updates={}\nupdate_url={}\nupdate_token={}\n",
+            "ui_persian={}\nui_font_fa={}\nui_font_en={}\nsub_font_fa={}\nsub_font_en={}\nsub_dir_mode={}\nauto_inherit_ref_style={}\nfollow_timeline={}\nplayback_quality={}\nauto_check_updates={}\nupdate_url={}\nupdate_token={}\n",
             self.ui_persian,
             self.ui_font_fa,
             self.ui_font_en,
@@ -316,6 +396,7 @@ impl AppSettings {
             self.sub_dir_mode.as_str(),
             self.auto_inherit_ref_style,
             self.follow_timeline,
+            self.playback_quality.as_str(),
             self.auto_check_updates,
             self.update_url,
             self.update_token,
@@ -339,6 +420,7 @@ impl AppSettings {
                 "sub_dir_mode" => s.sub_dir_mode = TextDirection::parse(v),
                 "auto_inherit_ref_style" => s.auto_inherit_ref_style = v == "true" || v == "1",
                 "follow_timeline" => s.follow_timeline = v == "true" || v == "1",
+                "playback_quality" => s.playback_quality = PlaybackQuality::parse(v),
                 "auto_check_updates" => s.auto_check_updates = v == "true" || v == "1",
                 "update_url" if !v.is_empty() => {
                     s.update_url = if v
@@ -397,6 +479,7 @@ mod tests {
             sub_dir_mode: TextDirection::Rtl,
             auto_inherit_ref_style: false,
             follow_timeline: false,
+            playback_quality: PlaybackQuality::High,
             auto_check_updates: false,
             update_url: "https://example.com/update.json".to_string(),
             update_token: String::new(),

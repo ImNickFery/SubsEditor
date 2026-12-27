@@ -3,6 +3,7 @@
 //! Runs identically on **Android** (`android_main` via `backend-android-activity-06`),
 //! **Windows**, **macOS**, and **Linux** using Rust 1.100.1, Slint 1.19.1, and FFmpeg 9.1.
 
+mod android_hw_video;
 mod file_io;
 mod guide_data;
 mod media_engine;
@@ -24,11 +25,12 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use sub_app_core::{
     AppController, AppSettings, BulkStylePattern, BulkStyleSpec, CueStyleEnvelope, CueVisualStyle,
-    LATIN_FONTS, MAX_RECENT_PROJECTS, PERSIAN_FONTS, RecentProject, ReleaseInfo, SearchQuery,
+    LATIN_FONTS, MAX_RECENT_PROJECTS, PERSIAN_FONTS, PlaybackQuality, RecentProject, ReleaseInfo,
+    SearchQuery,
     StyleFlag, TextDirection, apply_bulk_style, clear_all_cue_styles, clear_cue_inline_styles,
     compute_cue_telemetry, compute_rich_video_overlay_at, count_broken_tag_cues,
     count_bulk_matches, count_cues_using_style, cue_prefers_ass, delete_ass_style,
@@ -148,6 +150,7 @@ struct UiState {
     waveform_pan_moved: bool,
     pending_tap_cue_id: Option<u64>,
     last_pan_fetch: std::time::Instant,
+    last_wf_paint: std::time::Instant,
     last_home_back: Option<std::time::Instant>,
     wf_canvas_w: u32,
     wf_canvas_h: u32,
@@ -238,6 +241,7 @@ impl UiState {
             waveform_pan_moved: false,
             pending_tap_cue_id: None,
             last_pan_fetch: std::time::Instant::now(),
+            last_wf_paint: std::time::Instant::now(),
             last_home_back: None,
             wf_canvas_w: 800,
             wf_canvas_h: 160,
@@ -1139,13 +1143,15 @@ fn render_waveform_image(
 }
 
 static FRAME_FETCHER: OnceLock<FrameFetcher> = OnceLock::new();
+static STILL_FRAME_WIDTH: AtomicU32 = AtomicU32::new(800);
 
 fn frame_fetcher() -> &'static FrameFetcher {
     FRAME_FETCHER.get_or_init(FrameFetcher::new)
 }
 
 fn spawn_video_frame_fetch(weak: Weak<AppWindow>, path: PathBuf, ts_ms: i64, w: u32, h: u32) {
-    frame_fetcher().request(path, ts_ms, w, h, move |raw| {
+    let target_w = STILL_FRAME_WIDTH.load(Ordering::Relaxed).clamp(480, 1280);
+    frame_fetcher().request(path, ts_ms, target_w, w, h, move |raw| {
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(u) = weak.upgrade() {
                 u.set_video_frame_image(raw_frame_to_image(&raw));
@@ -1166,7 +1172,14 @@ fn start_playback_session(
     s.play_origin_ms = start_ms.max(0);
     s.play_stop_at_ms = stop_at_ms;
     frame_fetcher().set_playing(true);
-    pb.start(vp, s.play_origin_ms, s.video_w, s.video_h, s.playback_speed);
+    pb.start(
+        vp,
+        s.play_origin_ms,
+        s.video_w,
+        s.video_h,
+        s.playback_speed,
+        s.settings.playback_quality,
+    );
 }
 
 fn stop_playback_session(s: &mut UiState, pb: &PlaybackEngine) {
@@ -2059,6 +2072,11 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
     ui.set_can_redo(state.ctrl.history.can_redo());
     ui.set_lock_timing(state.lock_timing);
     ui.set_follow_timeline(state.settings.follow_timeline);
+    ui.set_playback_quality(state.settings.playback_quality.to_int());
+    STILL_FRAME_WIDTH.store(
+        state.settings.playback_quality.still_frame_width(),
+        Ordering::Relaxed,
+    );
     ui.set_inspector_open(state.inspector_open);
     ui.set_spotting_armed(state.spotting_start_ms.is_some());
     ui.set_mobile_tab(state.mobile_tab);
@@ -2417,6 +2435,9 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
     ));
     ui.set_current_version(SharedString::from(current_version()));
     ui.set_ffmpeg_status(SharedString::from(ffmpeg_status_label()));
+    ui.set_playback_engine_label(SharedString::from(
+        playback.backend_label(state.borrow().settings.ui_persian),
+    ));
     ui.set_update_url(SharedString::from(state.borrow().settings.update_url.as_str()));
     ui.set_update_token(SharedString::from(state.borrow().settings.update_token.as_str()));
     sync_to_window(&ui, &state.borrow());
@@ -2552,6 +2573,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 if let Some(raw) = pb.take_latest_frame() {
                     u.set_video_frame_image(raw_frame_to_image(&raw));
                     u.set_has_video_frame(true);
+                    pb.recycle_frame_buffer(raw.pixels);
                 }
 
                 // Auto-follow active cue in Browse list & Timing strip when Timeline Follow is ON
@@ -2568,12 +2590,33 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                         );
                     }
                     sync_to_window(&u, &s);
+                    u.set_playback_engine_label(SharedString::from(
+                        pb.backend_label(s.settings.ui_persian),
+                    ));
                     if s.settings.follow_timeline {
                         request_browse_scroll_to_active(&u, &mut s);
                     }
                 } else {
-                    // Continuously glide waveform underneath the fixed dead-center playhead needle
-                    sync_waveform_fast(&u, &s);
+                    // Save CPU/battery: never paint the 520k-px waveform when hidden (Translate tab
+                    // on mobile or FocusTranslate preset on desktop), and throttle visible waveform
+                    // repaints to ~30 Hz while keeping video frame delivery & subtitles at 60 Hz.
+                    let win_w_dp =
+                        u.window().size().width as f32 / u.window().scale_factor().max(1.0);
+                    let is_desktop = win_w_dp >= 840.0;
+                    let waveform_visible = if is_desktop {
+                        s.studio_preset != 1
+                    } else {
+                        s.mobile_tab != 1
+                    };
+                    if waveform_visible
+                        && s.last_wf_paint.elapsed() >= std::time::Duration::from_millis(30)
+                    {
+                        s.last_wf_paint = std::time::Instant::now();
+                        sync_waveform_fast(&u, &s);
+                    } else {
+                        u.set_playhead_tc(SharedString::from(fmt_tc_short(s.playhead_ms)));
+                        sync_video_overlay(&u, &s);
+                    }
                 }
             },
         );
@@ -4655,9 +4698,15 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
 
     // Settings & Update handlers
     {
+        let st = Rc::clone(&state);
+        let pb = Rc::clone(&playback);
         let uw = ui_weak.clone();
         ui.on_open_settings(move || {
             if let Some(u) = uw.upgrade() {
+                let s = st.borrow();
+                u.set_playback_engine_label(SharedString::from(
+                    pb.backend_label(s.settings.ui_persian),
+                ));
                 u.set_settings_open(true);
             }
         });
@@ -5539,6 +5588,64 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                     },
                     TOAST_INFO,
                 );
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let pb = Rc::clone(&playback);
+        let uw = ui_weak.clone();
+        ui.on_set_playback_quality(move |q_idx| {
+            let mut s = st.borrow_mut();
+            let q = PlaybackQuality::from_int(q_idx);
+            s.settings.playback_quality = q;
+            save_settings(&s.settings);
+            STILL_FRAME_WIDTH.store(q.still_frame_width(), Ordering::Relaxed);
+            let is_fa = s.settings.ui_persian;
+
+            if s.is_playing {
+                if let Some(vp) = s.video_path.clone() {
+                    let ph = s.playhead_ms;
+                    let stop_at = s.play_stop_at_ms;
+                    start_playback_session(&mut s, &pb, vp, ph, stop_at);
+                }
+            } else if let Some(ref vp) = s.video_path {
+                spawn_video_frame_fetch(
+                    uw.clone(),
+                    vp.clone(),
+                    s.playhead_ms,
+                    s.video_w,
+                    s.video_h,
+                );
+            }
+
+            if let Some(u) = uw.upgrade() {
+                u.set_playback_quality(q.to_int());
+                u.set_playback_engine_label(SharedString::from(pb.backend_label(is_fa)));
+                let label = match q {
+                    PlaybackQuality::Eco => {
+                        if is_fa {
+                            "کیفیت پخش: اقتصادی (480p · 20fps)"
+                        } else {
+                            "Playback quality: Eco (480p · 20fps)"
+                        }
+                    }
+                    PlaybackQuality::Balanced => {
+                        if is_fa {
+                            "کیفیت پخش: HD پیشنهادی (720p · 24fps)"
+                        } else {
+                            "Playback quality: HD Balanced (720p · 24fps)"
+                        }
+                    }
+                    PlaybackQuality::High => {
+                        if is_fa {
+                            "کیفیت پخش: عالی (960p · 30fps)"
+                        } else {
+                            "Playback quality: High (960p · 30fps)"
+                        }
+                    }
+                };
+                show_toast(&u, label, TOAST_INFO);
             }
         });
     }

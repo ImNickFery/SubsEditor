@@ -1,33 +1,75 @@
-//! Pure Rust synchronized Video + Audio playback engine:
+//! Pure Rust hybrid Hardware (`Android NDK AMediaCodec`) + FFmpeg synchronized Video + Audio engine:
+//! - **Android Hardware VPU First:** On Android, decodes H.264/HEVC/VP8/VP9/AV1/MPEG-4 directly on
+//!   the device's hardware video silicon via `libmediandk.so` (`AMediaExtractor` + `AMediaCodec`)
+//!   with 1-pass scaled BT.709/BT.601 YUV420→RGBA conversion into a zero-allocation buffer pool.
+//! - **Automatic FFmpeg Fallback:** Transparently falls back to optimized `-O3` FFmpeg on Desktop
+//!   or for rotated/10-bit/exotic formats without breaking the pre-roll sync barrier.
 //! - **Audio-Master Hardware Clock (Android):** Tracks exact speaker/headphone presentation time
 //!   via `AudioTrack.getTimestamp(AudioTimestamp)` (automatically compensating AudioFlinger, HAL,
 //!   and Bluetooth latency) with `getPlaybackHeadPosition()` fallback and bounded 60 Hz interpolation.
 //! - **2-Thread Pre-Roll Sync Barrier:** Video Frame 0 and Audio Chunk 0 decode into RAM before
 //!   audio playback starts, eliminating the 300–900 ms startup A/V skew on H.264/HEVC keyframe seeks.
-//! - **PTS-Locked FFmpeg Streams:** Both audio (`aresample=async=1000:first_pts=0`) and video
-//!   (`-fps_mode cfr -r 16`) align strictly to the requested seek timestamp (`-ss <ss>`).
-//! - **Video Master-Clock Pacing & Catch-Up:** Video frames pace directly against the hardware
-//!   audio clock, waiting when early and dropping stale decoded frames when behind.
 
 use crate::media_engine::{RawRgbaFrame, find_ffmpeg_path};
 use std::io::Read;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
+use sub_app_core::PlaybackQuality;
 
-const PLAYBACK_FPS: u64 = 16;
-const PLAYBACK_WIDTH: u32 = 480;
+/// Active video decode backend indicator: not yet started.
+pub(crate) const BACKEND_IDLE: u8 = 0;
+/// Active video decode backend indicator: Android NDK `AMediaCodec` hardware decoder.
+pub(crate) const BACKEND_HW_MEDIACODEC: u8 = 1;
+/// Active video decode backend indicator: bundled FFmpeg software decoder.
+pub(crate) const BACKEND_SW_FFMPEG: u8 = 2;
 
 #[cfg(target_os = "android")]
 type TrackSlot = Arc<Mutex<Option<jni::refs::Global<jni::objects::JObject<'static>>>>>;
 
-type SharedSyncGate = Arc<(Mutex<SyncGate>, Condvar)>;
+pub(crate) type SharedSyncGate = Arc<(Mutex<SyncGate>, Condvar)>;
+
+/// Zero-allocation recycled RGBA frame buffer pool shared between decode thread and UI thread.
+pub(crate) struct FrameBufferPool {
+    buffers: Mutex<Vec<Vec<u8>>>,
+}
+
+impl FrameBufferPool {
+    pub(crate) fn new() -> Self {
+        Self {
+            buffers: Mutex::new(Vec::with_capacity(2)),
+        }
+    }
+
+    pub(crate) fn take(&self, byte_len: usize) -> Vec<u8> {
+        if let Ok(mut guard) = self.buffers.lock()
+            && let Some(mut buf) = guard.pop()
+        {
+            if buf.len() != byte_len {
+                buf.resize(byte_len, 255);
+            }
+            return buf;
+        }
+        vec![255u8; byte_len]
+    }
+
+    pub(crate) fn recycle(&self, buf: Vec<u8>) {
+        if buf.capacity() == 0 {
+            return;
+        }
+        if let Ok(mut guard) = self.buffers.lock()
+            && guard.len() < 2
+        {
+            guard.push(buf);
+        }
+    }
+}
 
 /// Pre-roll synchronization gate ensuring Video Frame 0 and Audio Chunk 0 are both decoded
 /// before playback starts (prevents audio from jumping 300–900 ms ahead during keyframe seek).
-struct SyncGate {
+pub(crate) struct SyncGate {
     #[cfg_attr(not(target_os = "android"), allow(dead_code))]
     video_ready: bool,
     audio_ready: bool,
@@ -71,7 +113,7 @@ impl Default for ClockState {
 }
 
 /// Shared Audio-Master media clock (interpolated smoothly at 60 Hz, bounded against runaway drift).
-struct MediaClock {
+pub(crate) struct MediaClock {
     inner: Mutex<ClockState>,
 }
 
@@ -89,7 +131,7 @@ impl MediaClock {
     }
 
     /// Switches to wall-clock master when no audio stream is present (or on Desktop).
-    fn activate_video_only(&self) {
+    pub(crate) fn activate_video_only(&self) {
         if let Ok(mut g) = self.inner.lock()
             && !g.active
         {
@@ -126,7 +168,7 @@ impl MediaClock {
     ///
     /// Stays at `0` while pre-rolling / priming the audio hardware, then glides smoothly at 60 Hz
     /// tightly bounded to the latest hardware audio anchor (never runs away during CPU/IO hiccups).
-    fn media_elapsed_ms(&self, speed: f32) -> i64 {
+    pub(crate) fn media_elapsed_ms(&self, speed: f32) -> i64 {
         let Ok(mut g) = self.inner.lock() else {
             return 0;
         };
@@ -157,6 +199,8 @@ pub struct PlaybackEngine {
     audio_child: Arc<Mutex<Option<Child>>>,
     video_child: Arc<Mutex<Option<Child>>>,
     latest_frame: Arc<Mutex<Option<RawRgbaFrame>>>,
+    frame_pool: Arc<FrameBufferPool>,
+    active_backend: Arc<AtomicU8>,
     #[cfg(target_os = "android")]
     active_audio_track: TrackSlot,
 }
@@ -170,6 +214,8 @@ impl PlaybackEngine {
             audio_child: Arc::new(Mutex::new(None)),
             video_child: Arc::new(Mutex::new(None)),
             latest_frame: Arc::new(Mutex::new(None)),
+            frame_pool: Arc::new(FrameBufferPool::new()),
+            active_backend: Arc::new(AtomicU8::new(BACKEND_IDLE)),
             #[cfg(target_os = "android")]
             active_audio_track: Arc::new(Mutex::new(None)),
         }
@@ -191,8 +237,10 @@ impl PlaybackEngine {
         flush_active_audio_track(&self.active_audio_track);
         kill_child_slot(&self.audio_child);
         kill_child_slot(&self.video_child);
-        if let Ok(mut f) = self.latest_frame.lock() {
-            *f = None;
+        if let Ok(mut f) = self.latest_frame.lock()
+            && let Some(old) = f.take()
+        {
+            self.frame_pool.recycle(old.pixels);
         }
     }
 
@@ -206,6 +254,44 @@ impl PlaybackEngine {
         self.latest_frame.lock().ok().and_then(|mut g| g.take())
     }
 
+    /// Returns a consumed RGBA frame pixel buffer back into the zero-allocation pool.
+    pub fn recycle_frame_buffer(&self, pixels: Vec<u8>) {
+        self.frame_pool.recycle(pixels);
+    }
+
+    /// Returns a short localized label identifying the active or last-used video decoder backend.
+    pub fn backend_label(&self, is_persian: bool) -> &'static str {
+        match self.active_backend.load(Ordering::Relaxed) {
+            BACKEND_HW_MEDIACODEC => {
+                if is_persian {
+                    "MediaCodec (سخت‌افزاری)"
+                } else {
+                    "MediaCodec (Hardware)"
+                }
+            }
+            BACKEND_SW_FFMPEG => {
+                if is_persian {
+                    "FFmpeg (نرم‌افزاری)"
+                } else {
+                    "FFmpeg (Software)"
+                }
+            }
+            _ => {
+                if cfg!(target_os = "android") {
+                    if is_persian {
+                        "آماده · MediaCodec + FFmpeg"
+                    } else {
+                        "Ready · MediaCodec + FFmpeg"
+                    }
+                } else if is_persian {
+                    "آماده · FFmpeg"
+                } else {
+                    "Ready · FFmpeg"
+                }
+            }
+        }
+    }
+
     /// Starts synchronized continuous video + audio streaming from `start_ms` at `speed` (`0.5..=2.0`).
     pub fn start(
         &self,
@@ -214,28 +300,34 @@ impl PlaybackEngine {
         src_w: u32,
         src_h: u32,
         speed: f32,
+        quality: PlaybackQuality,
     ) {
         self.stop();
-        let Some(ffmpeg) = find_ffmpeg_path() else {
+        let ffmpeg = find_ffmpeg_path();
+        if !cfg!(target_os = "android") && ffmpeg.is_none() {
             return;
-        };
+        }
         let my_gen = self.generation.load(Ordering::SeqCst);
         let speed = speed.clamp(0.5, 2.0);
+        let max_width = quality.max_playback_width();
+        let target_fps = quality.target_fps();
         let ss = format!("{:.3}", (start_ms.max(0) as f64) / 1000.0);
 
-        let has_audio_thread = cfg!(target_os = "android");
+        let has_audio_thread = cfg!(target_os = "android") && ffmpeg.is_some();
         let gate = Arc::new((Mutex::new(SyncGate::new(has_audio_thread)), Condvar::new()));
         if let Ok(mut slot) = self.active_gate.lock() {
             *slot = Some(Arc::clone(&gate));
         }
 
-        // 1. Spawn Video Stream Thread
+        // 1. Spawn Video Stream Thread (Android NDK Hardware MediaCodec first, automatic FFmpeg fallback)
         {
             let gen_counter = Arc::clone(&self.generation);
             let clock = Arc::clone(&self.clock);
             let gate_v = Arc::clone(&gate);
             let v_slot = Arc::clone(&self.video_child);
             let frame_slot = Arc::clone(&self.latest_frame);
+            let pool = Arc::clone(&self.frame_pool);
+            let backend = Arc::clone(&self.active_backend);
             let ff = ffmpeg.clone();
             let vp = video_path.clone();
             let ss_v = ss.clone();
@@ -243,9 +335,12 @@ impl PlaybackEngine {
                 run_video_stream(
                     ff,
                     vp,
+                    start_ms,
                     ss_v,
                     src_w,
                     src_h,
+                    max_width,
+                    target_fps,
                     speed,
                     my_gen,
                     gen_counter,
@@ -253,13 +348,15 @@ impl PlaybackEngine {
                     gate_v,
                     v_slot,
                     frame_slot,
+                    pool,
+                    backend,
                 );
             });
         }
 
         // 2. Spawn Audio Stream Thread (Modern Android AudioTrack.Builder + Hardware AudioTimestamp)
         #[cfg(target_os = "android")]
-        {
+        if let Some(ffmpeg_audio) = ffmpeg {
             let gen_counter = Arc::clone(&self.generation);
             let clock = Arc::clone(&self.clock);
             let gate_a = Arc::clone(&gate);
@@ -267,7 +364,7 @@ impl PlaybackEngine {
             let track_slot = Arc::clone(&self.active_audio_track);
             std::thread::spawn(move || {
                 run_android_audio_stream(
-                    ffmpeg,
+                    ffmpeg_audio,
                     video_path,
                     ss,
                     speed,
@@ -289,7 +386,7 @@ impl Drop for PlaybackEngine {
     }
 }
 
-fn signal_video_ready_and_wait(
+pub(crate) fn signal_video_ready_and_wait(
     gate: &SharedSyncGate,
     timeout: Duration,
 ) -> bool {
@@ -372,11 +469,14 @@ fn flush_active_audio_track(track_slot: &TrackSlot) {
 
 #[allow(clippy::too_many_arguments)]
 fn run_video_stream(
-    ffmpeg: PathBuf,
+    ffmpeg: Option<PathBuf>,
     video_path: PathBuf,
+    start_ms: i64,
     ss: String,
     src_w: u32,
     src_h: u32,
+    max_width: u32,
+    target_fps: u64,
     speed: f32,
     my_gen: u64,
     gen_counter: Arc<AtomicU64>,
@@ -384,16 +484,50 @@ fn run_video_stream(
     gate: SharedSyncGate,
     v_slot: Arc<Mutex<Option<Child>>>,
     frame_slot: Arc<Mutex<Option<RawRgbaFrame>>>,
+    pool: Arc<FrameBufferPool>,
+    active_backend: Arc<AtomicU8>,
 ) {
     if gen_counter.load(Ordering::SeqCst) != my_gen {
         return;
     }
 
-    let out_w = PLAYBACK_WIDTH.min(src_w.max(2)) & !1;
+    // 1. Android Hardware-First Path: NDK AMediaExtractor + AMediaCodec (zero child FFmpeg video process)
+    #[cfg(target_os = "android")]
+    {
+        let outcome = crate::android_hw_video::run_android_hw_video_stream(
+            &video_path,
+            start_ms,
+            max_width,
+            target_fps,
+            speed,
+            my_gen,
+            &gen_counter,
+            &clock,
+            &gate,
+            &frame_slot,
+            &pool,
+            &active_backend,
+        );
+        if outcome == crate::android_hw_video::HwVideoOutcome::Completed
+            || gen_counter.load(Ordering::SeqCst) != my_gen
+        {
+            return;
+        }
+    }
+    #[cfg(not(target_os = "android"))]
+    let _ = start_ms;
+
+    // 2. Supercharged FFmpeg Path (Desktop primary + seamless Android fallback for exotic/rotated/10-bit streams)
+    let Some(ffmpeg) = ffmpeg else {
+        let _ = signal_video_ready_and_wait(&gate, Duration::from_millis(1));
+        return;
+    };
+
+    let out_w = (max_width.min(src_w.max(2)) & !1).max(2);
     let out_h = if src_w > 0 && src_h > 0 {
         ((out_w as u64 * src_h as u64 / src_w as u64) as u32 & !1).max(2)
     } else {
-        270
+        ((out_w * 9 / 16) & !1).max(2)
     };
     let frame_len = (out_w as usize) * (out_h as usize) * 4;
     if frame_len == 0 {
@@ -424,11 +558,11 @@ fn run_video_stream(
             "-sn",
             "-dn",
             "-vf",
-            &format!("scale={out_w}:{out_h}:flags=fast_bilinear,format=rgba"),
+            &format!("scale={out_w}:{out_h}:flags=bilinear,format=rgba"),
             "-fps_mode",
             "cfr",
             "-r",
-            &PLAYBACK_FPS.to_string(),
+            &target_fps.to_string(),
             "-pix_fmt",
             "rgba",
             "-f",
@@ -459,8 +593,9 @@ fn run_video_stream(
     }
 
     // Decode Frame 0 first and meet Audio Chunk 0 at the pre-roll sync barrier
-    let mut buf0 = vec![0u8; frame_len];
+    let mut buf0 = pool.take(frame_len);
     if stdout.read_exact(&mut buf0).is_err() || gen_counter.load(Ordering::SeqCst) != my_gen {
+        pool.recycle(buf0);
         let _ = signal_video_ready_and_wait(&gate, Duration::from_millis(1));
         if gen_counter.load(Ordering::SeqCst) == my_gen {
             kill_child_slot(&v_slot);
@@ -468,13 +603,19 @@ fn run_video_stream(
         return;
     }
 
+    active_backend.store(BACKEND_SW_FFMPEG, Ordering::SeqCst);
+
     // Deliver Frame 0 immediately so the exact starting scene appears crisp without waiting
     if let Ok(mut slot) = frame_slot.lock() {
-        *slot = Some(RawRgbaFrame {
+        if let Some(old) = slot.replace(RawRgbaFrame {
             width: out_w,
             height: out_h,
             pixels: buf0,
-        });
+        }) {
+            pool.recycle(old.pixels);
+        }
+    } else {
+        pool.recycle(buf0);
     }
 
     if !signal_video_ready_and_wait(&gate, Duration::from_millis(1200))
@@ -495,16 +636,18 @@ fn run_video_stream(
     let mut consecutive_skips: u32 = 0;
 
     while gen_counter.load(Ordering::SeqCst) == my_gen {
-        let mut buf = vec![0u8; frame_len];
+        let mut buf = pool.take(frame_len);
         if stdout.read_exact(&mut buf).is_err() {
+            pool.recycle(buf);
             break;
         }
         if gen_counter.load(Ordering::SeqCst) != my_gen {
+            pool.recycle(buf);
             break;
         }
 
         // Exact media timestamp of this CFR frame relative to `start_ms`
-        let frame_pts_ms = ((frame_idx * 1000) as f64 / PLAYBACK_FPS as f64).round() as i64;
+        let frame_pts_ms = ((frame_idx * 1000) as f64 / target_fps as f64).round() as i64;
 
         // Pace directly against the shared Audio-Master clock!
         // While audio hardware is priming (`clock_ms == 0`), hold Frame 1 cleanly until audio moves.
@@ -528,6 +671,7 @@ fn run_video_stream(
         }
 
         if gen_counter.load(Ordering::SeqCst) != my_gen {
+            pool.recycle(buf);
             break;
         }
 
@@ -536,14 +680,19 @@ fn run_video_stream(
         // Drop stale frames when behind audio so video catches right back up cleanly
         if late_ms > 85 && consecutive_skips < 6 {
             consecutive_skips += 1;
+            pool.recycle(buf);
         } else {
             consecutive_skips = 0;
             if let Ok(mut slot) = frame_slot.lock() {
-                *slot = Some(RawRgbaFrame {
+                if let Some(old) = slot.replace(RawRgbaFrame {
                     width: out_w,
                     height: out_h,
                     pixels: buf,
-                });
+                }) {
+                    pool.recycle(old.pixels);
+                }
+            } else {
+                pool.recycle(buf);
             }
         }
         frame_idx += 1;

@@ -18,8 +18,8 @@ pub use recent::{
 };
 pub use search_engine::{SearchHit, SearchQuery, SearchReport, execute_replace_all, preview_search};
 pub use settings::{
-    AppSettings, FontChoice, LATIN_FONTS, PERSIAN_FONTS, TextDirection, contains_rtl_script,
-    detect_bidi_direction, wrap_bidi_text,
+    AppSettings, FontChoice, LATIN_FONTS, PERSIAN_FONTS, PlaybackQuality, TextDirection,
+    contains_rtl_script, detect_bidi_direction, wrap_bidi_text,
 };
 pub use styling::{
     BulkStylePattern, BulkStyleSpec, CueRowStyleSummary, CueStyleEnvelope, CueVisualStyle,

@@ -287,7 +287,7 @@ pub fn extract_frame_rgba_raw(
         (w * 9 / 16 / 2) * 2
     };
     let secs = (timestamp_ms.max(0) as f64) / 1000.0;
-    let vf = format!("scale={w}:{h}:flags=fast_bilinear");
+    let vf = format!("scale={w}:{h}:flags=bilinear");
 
     let out = Command::new(ff)
         .args([
@@ -337,6 +337,7 @@ struct PendingFrameRequest {
     seq: u64,
     path: PathBuf,
     ts_ms: i64,
+    target_w: u32,
     src_w: u32,
     src_h: u32,
     on_frame: FrameDeliverFn,
@@ -386,9 +387,13 @@ impl FrameFetcher {
                 if req.seq != seq_bg.load(Ordering::SeqCst) || play_bg.load(Ordering::SeqCst) {
                     continue;
                 }
-                if let Ok(raw) =
-                    extract_frame_rgba_raw(&req.path, req.ts_ms, 640, req.src_w, req.src_h)
-                    && req.seq == seq_bg.load(Ordering::SeqCst)
+                if let Ok(raw) = extract_frame_rgba_raw(
+                    &req.path,
+                    req.ts_ms,
+                    req.target_w,
+                    req.src_w,
+                    req.src_h,
+                ) && req.seq == seq_bg.load(Ordering::SeqCst)
                     && !play_bg.load(Ordering::SeqCst)
                 {
                     (req.on_frame)(raw);
@@ -419,6 +424,7 @@ impl FrameFetcher {
         &self,
         path: PathBuf,
         ts_ms: i64,
+        target_w: u32,
         src_w: u32,
         src_h: u32,
         on_frame: impl FnOnce(RawRgbaFrame) + Send + 'static,
@@ -430,6 +436,7 @@ impl FrameFetcher {
                 seq,
                 path,
                 ts_ms,
+                target_w,
                 src_w,
                 src_h,
                 on_frame: Box::new(on_frame),
@@ -439,18 +446,18 @@ impl FrameFetcher {
     }
 }
 
-/// Converts a [`RawRgbaFrame`] into a Slint [`Image`] on the UI thread.
+/// Converts a [`RawRgbaFrame`] into a Slint [`Image`] on the UI thread via a single fast memcpy.
 pub fn raw_frame_to_image(frame: &RawRgbaFrame) -> Image {
-    let mut buf = SharedPixelBuffer::<Rgba8Pixel>::new(frame.width, frame.height);
-    let dst = buf.make_mut_slice();
-    for (out, px) in dst.iter_mut().zip(frame.pixels.as_chunks::<4>().0) {
-        *out = Rgba8Pixel {
-            r: px[0],
-            g: px[1],
-            b: px[2],
-            a: 255,
-        };
+    let expected = (frame.width as usize) * (frame.height as usize) * 4;
+    if frame.pixels.len() >= expected {
+        let buf = SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(
+            &frame.pixels[..expected],
+            frame.width,
+            frame.height,
+        );
+        return Image::from_rgba8(buf);
     }
+    let buf = SharedPixelBuffer::<Rgba8Pixel>::new(frame.width, frame.height);
     Image::from_rgba8(buf)
 }
 

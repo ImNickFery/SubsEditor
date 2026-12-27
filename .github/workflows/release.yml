@@ -220,7 +220,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: crates/sub_app_ui/runtime_libs/${{ matrix.abi }}/libffmpeg_bin.so
-          key: ffmpeg-${{ env.FFMPEG_VERSION }}-min-v6-${{ matrix.abi }}
+          key: ffmpeg-${{ env.FFMPEG_VERSION }}-fast-v7-${{ matrix.abi }}
 
       - name: Cross-compile ultra-lightweight FFmpeg (${{ matrix.abi }})
         if: steps.ff-bin-cache.outputs.cache-hit != 'true'
@@ -247,7 +247,7 @@ jobs:
             --disable-podpages --disable-txtpages --disable-debug --disable-avdevice \
             --disable-network --disable-ffplay --disable-ffprobe \
             --disable-autodetect ${{ matrix.ff_extra }} \
-            --enable-small --enable-static --disable-shared --enable-pic \
+            --enable-static --disable-shared --enable-pic \
             --enable-ffmpeg --enable-avformat --enable-avcodec --enable-avutil \
             --enable-swscale --enable-swresample \
             --enable-protocol=file,pipe \
