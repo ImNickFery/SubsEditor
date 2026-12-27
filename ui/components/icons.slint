@@ -445,7 +445,7 @@ export component GlobeIcon inherits Rectangle {
         height: 100%;
         viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
         stroke: root.icon-color;
-        stroke-width: 2px;
+        stroke-width: Math.max(1.05px, root.width * 0.085);
         stroke-line-cap: round;
         stroke-line-join: round;
         fill: transparent;

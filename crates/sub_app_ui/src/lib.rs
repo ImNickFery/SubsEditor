@@ -2045,18 +2045,24 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
         })
         .collect();
 
-    ui.set_file_name(SharedString::from(state.file_name.as_str()));
+    let fallback_online_name = if state.video_is_online && !state.video_online_url.is_empty() {
+        extract_display_name(&state.video_online_url, None)
+    } else {
+        String::new()
+    };
+    ui.set_file_name(SharedString::from(if !state.file_name.is_empty() {
+        state.file_name.as_str()
+    } else if !fallback_online_name.is_empty() {
+        fallback_online_name.as_str()
+    } else {
+        ""
+    }));
     ui.set_file_meta(SharedString::from(state.file_meta.as_str()));
     let has_proj = !state.file_name.is_empty()
         || !state.ctrl.subtitle.cues.is_empty()
         || state.video_path.is_some()
         || state.video_is_online;
     ui.set_has_active_project(has_proj);
-    let fallback_online_name = if state.video_is_online && !state.video_online_url.is_empty() {
-        extract_display_name(&state.video_online_url, None)
-    } else {
-        String::new()
-    };
     ui.set_active_project_name(SharedString::from(if !state.file_name.is_empty() {
         state.file_name.as_str()
     } else if !fallback_online_name.is_empty() {

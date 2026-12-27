@@ -590,23 +590,31 @@ export component EditorScreen inherits Rectangle {
                                         ui-font-family: root.ui-font-family;
                                         font-size: 14px;
                                     }
-                                    if root.video-is-online: HorizontalLayout {
-                                        x: 8px; y: 8px; spacing: 5px;
-                                        Rectangle {
-                                            height: 20px; border-radius: 10px;
-                                            background: #0b1118d8; border-width: 1px; border-color: #38bdf866;
-                                            HorizontalLayout {
-                                                padding-left: 7px; padding-right: 7px; spacing: 4px;
-                                                Rectangle { width: 6px; height: 6px; y: 7px; border-radius: 3px; background: #38bdf8; }
-                                                Text { text: root.video-online-status-label; font-family: root.ui-font-family; font-size: 9.5px; font-weight: 600; color: #bae6fd; vertical-alignment: center; }
+                                    if root.video-is-online: Rectangle {
+                                        x: 8px; y: 8px;
+                                        width: ob-desk.preferred-width;
+                                        height: 20px;
+                                        ob-desk := HorizontalLayout {
+                                            spacing: 5px;
+                                            alignment: start;
+                                            Rectangle {
+                                                width: ob-desk-t.preferred-width + 28px;
+                                                height: 20px; border-radius: 10px;
+                                                background: #0b1118e0; border-width: 1px; border-color: #38bdf866;
+                                                HorizontalLayout {
+                                                    padding-left: 7px; padding-right: 8px; spacing: 5px;
+                                                    Rectangle { width: 6px; height: 6px; y: 7px; border-radius: 3px; background: #38bdf8; }
+                                                    ob-desk-t := Text { text: root.video-online-status-label; font-family: root.ui-font-family; font-size: 9.5px; font-weight: 600; color: #bae6fd; vertical-alignment: center; }
+                                                }
                                             }
-                                        }
-                                        if !root.video-online-seekable: Rectangle {
-                                            height: 20px; border-radius: 10px;
-                                            background: #271a07d8; border-width: 1px; border-color: #f59e0b66;
-                                            HorizontalLayout {
-                                                padding-left: 6px; padding-right: 6px;
-                                                Text { text: root.is-persian ? "بدون Seek" : "No Seek"; font-family: root.ui-font-family; font-size: 9px; font-weight: 600; color: #fcd34d; vertical-alignment: center; }
+                                            if !root.video-online-seekable: Rectangle {
+                                                width: ob-desk-ns.preferred-width + 14px;
+                                                height: 20px; border-radius: 10px;
+                                                background: #271a07e0; border-width: 1px; border-color: #f59e0b66;
+                                                HorizontalLayout {
+                                                    padding-left: 7px; padding-right: 7px;
+                                                    ob-desk-ns := Text { text: root.is-persian ? "بدون Seek" : "No Seek"; font-family: root.ui-font-family; font-size: 9px; font-weight: 600; color: #fcd34d; vertical-alignment: center; }
+                                                }
                                             }
                                         }
                                     }
@@ -1032,23 +1040,31 @@ export component EditorScreen inherits Rectangle {
                         ui-font-family: root.ui-font-family;
                         font-size: 13px;
                     }
-                    if !root.video-collapsed && root.video-is-online: HorizontalLayout {
-                        x: 8px; y: 8px; spacing: 5px;
-                        Rectangle {
-                            height: 20px; border-radius: 10px;
-                            background: #0b1118d8; border-width: 1px; border-color: #38bdf866;
-                            HorizontalLayout {
-                                padding-left: 7px; padding-right: 7px; spacing: 4px;
-                                Rectangle { width: 6px; height: 6px; y: 7px; border-radius: 3px; background: #38bdf8; }
-                                Text { text: root.video-online-status-label; font-family: root.ui-font-family; font-size: 9.5px; font-weight: 600; color: #bae6fd; vertical-alignment: center; }
+                    if !root.video-collapsed && root.video-is-online: Rectangle {
+                        x: 8px; y: 8px;
+                        width: ob-mb.preferred-width;
+                        height: 20px;
+                        ob-mb := HorizontalLayout {
+                            spacing: 5px;
+                            alignment: start;
+                            Rectangle {
+                                width: ob-mb-t.preferred-width + 28px;
+                                height: 20px; border-radius: 10px;
+                                background: #0b1118e0; border-width: 1px; border-color: #38bdf866;
+                                HorizontalLayout {
+                                    padding-left: 7px; padding-right: 8px; spacing: 5px;
+                                    Rectangle { width: 6px; height: 6px; y: 7px; border-radius: 3px; background: #38bdf8; }
+                                    ob-mb-t := Text { text: root.video-online-status-label; font-family: root.ui-font-family; font-size: 9.5px; font-weight: 600; color: #bae6fd; vertical-alignment: center; }
+                                }
                             }
-                        }
-                        if !root.video-online-seekable: Rectangle {
-                            height: 20px; border-radius: 10px;
-                            background: #271a07d8; border-width: 1px; border-color: #f59e0b66;
-                            HorizontalLayout {
-                                padding-left: 6px; padding-right: 6px;
-                                Text { text: root.is-persian ? "بدون Seek" : "No Seek"; font-family: root.ui-font-family; font-size: 9px; font-weight: 600; color: #fcd34d; vertical-alignment: center; }
+                            if !root.video-online-seekable: Rectangle {
+                                width: ob-mb-ns.preferred-width + 14px;
+                                height: 20px; border-radius: 10px;
+                                background: #271a07e0; border-width: 1px; border-color: #f59e0b66;
+                                HorizontalLayout {
+                                    padding-left: 7px; padding-right: 7px;
+                                    ob-mb-ns := Text { text: root.is-persian ? "بدون Seek" : "No Seek"; font-family: root.ui-font-family; font-size: 9px; font-weight: 600; color: #fcd34d; vertical-alignment: center; }
+                                }
                             }
                         }
                     }
@@ -2194,23 +2210,31 @@ export component EditorScreen inherits Rectangle {
                         ui-font-family: root.ui-font-family;
                         font-size: 14px;
                     }
-                    if !root.video-collapsed && root.video-is-online: HorizontalLayout {
-                        x: 8px; y: 8px; spacing: 5px;
-                        Rectangle {
-                            height: 20px; border-radius: 10px;
-                            background: #0b1118d8; border-width: 1px; border-color: #38bdf866;
-                            HorizontalLayout {
-                                padding-left: 7px; padding-right: 7px; spacing: 4px;
-                                Rectangle { width: 6px; height: 6px; y: 7px; border-radius: 3px; background: #38bdf8; }
-                                Text { text: root.video-online-status-label; font-family: root.ui-font-family; font-size: 9.5px; font-weight: 600; color: #bae6fd; vertical-alignment: center; }
+                    if !root.video-collapsed && root.video-is-online: Rectangle {
+                        x: 8px; y: 8px;
+                        width: ob-mt.preferred-width;
+                        height: 20px;
+                        ob-mt := HorizontalLayout {
+                            spacing: 5px;
+                            alignment: start;
+                            Rectangle {
+                                width: ob-mt-t.preferred-width + 28px;
+                                height: 20px; border-radius: 10px;
+                                background: #0b1118e0; border-width: 1px; border-color: #38bdf866;
+                                HorizontalLayout {
+                                    padding-left: 7px; padding-right: 8px; spacing: 5px;
+                                    Rectangle { width: 6px; height: 6px; y: 7px; border-radius: 3px; background: #38bdf8; }
+                                    ob-mt-t := Text { text: root.video-online-status-label; font-family: root.ui-font-family; font-size: 9.5px; font-weight: 600; color: #bae6fd; vertical-alignment: center; }
+                                }
                             }
-                        }
-                        if !root.video-online-seekable: Rectangle {
-                            height: 20px; border-radius: 10px;
-                            background: #271a07d8; border-width: 1px; border-color: #f59e0b66;
-                            HorizontalLayout {
-                                padding-left: 6px; padding-right: 6px;
-                                Text { text: root.is-persian ? "بدون Seek" : "No Seek"; font-family: root.ui-font-family; font-size: 9px; font-weight: 600; color: #fcd34d; vertical-alignment: center; }
+                            if !root.video-online-seekable: Rectangle {
+                                width: ob-mt-ns.preferred-width + 14px;
+                                height: 20px; border-radius: 10px;
+                                background: #271a07e0; border-width: 1px; border-color: #f59e0b66;
+                                HorizontalLayout {
+                                    padding-left: 7px; padding-right: 7px;
+                                    ob-mt-ns := Text { text: root.is-persian ? "بدون Seek" : "No Seek"; font-family: root.ui-font-family; font-size: 9px; font-weight: 600; color: #fcd34d; vertical-alignment: center; }
+                                }
                             }
                         }
                     }

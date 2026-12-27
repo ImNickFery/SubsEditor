@@ -5,9 +5,9 @@
 //! - Smart share-link resolvers (**Google Drive**, **Dropbox**, **OneDrive**, **Pixeldrain**)
 //! - Full **HLS (`.m3u8`)** proxy with quality-aware master playlist selection, fMP4 `#EXT-X-MAP`,
 //!   and `#EXT-X-KEY` URI rewriting
-//! - Bounded **24 MB** aligned **256 KB** chunk cache (pins MP4 `moov` / MKV `Cues` header & tail
-//!   for near-instant probing, frame grabs, and seeking)
-//! - Automatic transient mid-stream reconnect (`Range: bytes=<pos>-`, up to 3 retries)
+//! - Bounded **32 MB** aligned **256 KB** chunk cache (pins MP4 `moov` / MKV `Cues` header & tail
+//!   for near-instant probing, frame grabs, and seeking; eliminates open-ended multi-GB overshoot)
+//! - Automatic transient mid-stream block retries (up to 3 retries with backoff)
 //! - Strict loopback security (`127.0.0.1:0`, random 128-bit session token, `http`/`https` only)
 
 use std::collections::{HashMap, HashSet, VecDeque, hash_map::RandomState};
@@ -20,7 +20,7 @@ use std::time::Duration;
 use sub_app_core::PlaybackQuality;
 
 const BLOCK_SIZE: usize = 256 * 1024;
-const MAX_CACHE_BYTES: usize = 24 * 1024 * 1024;
+const MAX_CACHE_BYTES: usize = 32 * 1024 * 1024;
 const MAX_CACHE_BLOCKS: usize = MAX_CACHE_BYTES / BLOCK_SIZE;
 const MAX_REDIRECTS: usize = 10;
 const STREAM_CHUNK: usize = 64 * 1024;
@@ -1465,7 +1465,9 @@ fn serve_direct_cached(
     }
 
     let req_range = range_hdr.and_then(|r| parse_range_header(r, known_total));
-    if supports_seek && let Some(total) = known_total && let Some((start, end_opt)) = req_range {
+    if supports_seek && let Some(total) = known_total {
+        let is_partial = req_range.is_some();
+        let (start, end_opt) = req_range.unwrap_or((0, None));
         if start >= total {
             let hdr = format!(
                 "HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */{total}\r\nConnection: close\r\n\r\n"
@@ -1475,75 +1477,56 @@ fn serve_direct_cached(
         }
         let end = end_opt.unwrap_or(total - 1).min(total - 1);
         let resp_len = end - start + 1;
-        let hdr = format!(
-            "HTTP/1.1 206 Partial Content\r\nContent-Type: {content_type}\r\nAccept-Ranges: bytes\r\nContent-Range: bytes {start}-{end}/{total}\r\nContent-Length: {resp_len}\r\nConnection: close\r\n\r\n"
-        );
+        let hdr = if is_partial {
+            format!(
+                "HTTP/1.1 206 Partial Content\r\nContent-Type: {content_type}\r\nAccept-Ranges: bytes\r\nContent-Range: bytes {start}-{end}/{total}\r\nContent-Length: {resp_len}\r\nConnection: close\r\n\r\n"
+            )
+        } else {
+            format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nAccept-Ranges: bytes\r\nContent-Length: {resp_len}\r\nConnection: close\r\n\r\n"
+            )
+        };
         if stream.write_all(hdr.as_bytes()).is_err() {
             return;
         }
 
-        // Fast path: serve small random-access reads (MP4 moov / MKV header & Cues / frame seeks)
-        // from the aligned 256 KB block cache so repeated seeks hit RAM in <1 ms!
+        // Serve every seekable Range read strictly via bounded 256 KB cached blocks:
+        // 1. NEVER sends open-ended multi-GB `Range: bytes=0-<EOF>` requests upstream, eliminating
+        //    huge TCP send-window overshoot when FFmpeg probes/seeks/closes.
+        // 2. Shares identical blocks across `probe_video`, frame grabs, video stream, and audio
+        //    stream in RAM (cutting total bandwidth drastically!).
         let mut cursor = start;
-        if resp_len <= (BLOCK_SIZE as u64) * 4 {
-            while cursor <= end {
-                let blk_idx = cursor / (BLOCK_SIZE as u64);
-                let blk_off = (cursor % (BLOCK_SIZE as u64)) as usize;
-                let blk_bytes = fetch_cached_block(
-                    session_id,
-                    blk_idx,
-                    total,
-                    agent,
-                    upstream_url,
-                    headers,
-                    ua,
-                    cache,
-                    bytes_dl,
-                );
-                let Some(blk) = blk_bytes else {
-                    break;
-                };
-                if blk_off >= blk.len() {
-                    break;
-                }
-                let take = ((end - cursor + 1) as usize).min(blk.len() - blk_off);
-                if stream.write_all(&blk[blk_off..blk_off + take]).is_err() {
-                    return;
-                }
-                cursor += take as u64;
-            }
-            return;
-        }
-
-        // Streaming path: drain any already-cached leading blocks first, then stream continuously
-        // with automatic mid-stream Range reconnect if the remote socket drops transiently.
         while cursor <= end {
             let blk_idx = cursor / (BLOCK_SIZE as u64);
             let blk_off = (cursor % (BLOCK_SIZE as u64)) as usize;
-            let hit = cache.lock().ok().and_then(|mut c| c.get((session_id, blk_idx)));
-            if let Some(blk) = hit {
-                if blk_off >= blk.len() {
-                    break;
-                }
-                let take = ((end - cursor + 1) as usize).min(blk.len() - blk_off);
-                if stream.write_all(&blk[blk_off..blk_off + take]).is_err() {
-                    return;
-                }
-                cursor += take as u64;
-            } else {
+            let Some(blk) = fetch_cached_block(
+                session_id,
+                blk_idx,
+                total,
+                agent,
+                upstream_url,
+                headers,
+                ua,
+                cache,
+                bytes_dl,
+            ) else {
+                break;
+            };
+            if blk_off >= blk.len() {
                 break;
             }
+            let mut off = blk_off;
+            let mut left = (end - cursor + 1).min((blk.len() - off) as u64) as usize;
+            while left > 0 {
+                let piece = STREAM_CHUNK.min(left);
+                if stream.write_all(&blk[off..off + piece]).is_err() {
+                    return;
+                }
+                off += piece;
+                left -= piece;
+                cursor += piece as u64;
+            }
         }
-        stream_upstream_with_retry(
-            stream,
-            agent,
-            upstream_url,
-            headers,
-            ua,
-            cursor,
-            Some(end),
-            bytes_dl,
-        );
         return;
     }
 
@@ -1612,99 +1595,37 @@ fn fetch_cached_block(
     }
     let blk_end = (blk_start + BLOCK_SIZE as u64 - 1).min(total_size - 1);
     let range_str = format!("bytes={blk_start}-{blk_end}");
-    let mut resp = None;
-    for attempt in 0..2 {
-        match fetch_following_redirects(agent, upstream_url, headers, ua, Some(&range_str)) {
-            Ok((_, 200 | 206, r)) => {
-                resp = Some(r);
-                break;
-            }
-            _ if attempt == 0 => std::thread::sleep(Duration::from_millis(250)),
-            _ => return None,
-        }
-    }
-    let mut r = resp?;
     let expected = (blk_end - blk_start + 1) as usize;
     let mut data = Vec::with_capacity(expected);
-    let _ = r.body_mut().as_reader().take(expected as u64).read_to_end(&mut data);
+    for attempt in 0..=MAX_STREAM_RETRIES {
+        let resp = match fetch_following_redirects(agent, upstream_url, headers, ua, Some(&range_str)) {
+            Ok((_, 200 | 206, r)) => r,
+            _ if attempt < MAX_STREAM_RETRIES => {
+                std::thread::sleep(Duration::from_millis(200 * (attempt as u64 + 1)));
+                continue;
+            }
+            _ => return None,
+        };
+        data.clear();
+        let mut r = resp;
+        let _ = r.body_mut().as_reader().take(expected as u64).read_to_end(&mut data);
+        if !data.is_empty() {
+            break;
+        }
+        if attempt < MAX_STREAM_RETRIES {
+            std::thread::sleep(Duration::from_millis(200 * (attempt as u64 + 1)));
+        }
+    }
     if data.is_empty() {
         return None;
     }
     bytes_dl.fetch_add(data.len() as u64, Ordering::Relaxed);
     let is_header_or_tail =
-        blk_start < 2 * 1024 * 1024 || blk_end + 1024 * 1024 >= total_size;
+        blk_start < 4 * 1024 * 1024 || blk_end + 2 * 1024 * 1024 >= total_size;
     if let Ok(mut c) = cache.lock() {
         c.insert((session_id, blk_idx), data.clone(), is_header_or_tail);
     }
     Some(data)
-}
-
-#[allow(clippy::too_many_arguments)]
-fn stream_upstream_with_retry(
-    stream: &mut TcpStream,
-    agent: &ureq::Agent,
-    upstream_url: &str,
-    headers: &OnlineStreamHeaders,
-    ua: &str,
-    mut cursor: u64,
-    end_opt: Option<u64>,
-    bytes_dl: &Arc<AtomicU64>,
-) {
-    let mut buf = vec![0u8; STREAM_CHUNK];
-    let mut retries = 0usize;
-    while end_opt.is_none_or(|e| cursor <= e) {
-        let range_str = match end_opt {
-            Some(e) => format!("bytes={cursor}-{e}"),
-            None => format!("bytes={cursor}-"),
-        };
-        let Ok((_, 200 | 206, mut resp)) =
-            fetch_following_redirects(agent, upstream_url, headers, ua, Some(&range_str))
-        else {
-            if retries >= MAX_STREAM_RETRIES {
-                return;
-            }
-            retries += 1;
-            std::thread::sleep(Duration::from_millis(350 * retries as u64));
-            continue;
-        };
-        let mut reader = resp.body_mut().as_reader();
-        let mut got_any = false;
-        let mut broken_client = false;
-        loop {
-            match reader.read(&mut buf) {
-                Ok(0) => {
-                    // Clean EOF or truncated stream
-                    if end_opt.is_none_or(|e| cursor > e) || !got_any {
-                        return;
-                    }
-                    break;
-                }
-                Ok(n) => {
-                    got_any = true;
-                    retries = 0;
-                    let write_n = match end_opt {
-                        Some(e) => (n as u64).min(e - cursor + 1) as usize,
-                        None => n,
-                    };
-                    bytes_dl.fetch_add(write_n as u64, Ordering::Relaxed);
-                    if stream.write_all(&buf[..write_n]).is_err() {
-                        broken_client = true;
-                        break;
-                    }
-                    cursor += write_n as u64;
-                    if end_opt.is_some_and(|e| cursor > e) {
-                        return;
-                    }
-                }
-                Err(_) => break,
-            }
-        }
-        if broken_client || retries >= MAX_STREAM_RETRIES {
-            return;
-        }
-        retries += 1;
-        std::thread::sleep(Duration::from_millis(300 * retries as u64));
-    }
 }
 
 #[cfg(test)]
