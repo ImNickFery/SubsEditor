@@ -876,7 +876,7 @@ mod tests {
         let mut rgba = Vec::new();
         assert!(convert_yuv420_scaled_to_rgba(&nv12, &spec, 4, 2, &mut lut, &mut rgba));
         assert_eq!(rgba.len(), 4 * 2 * 4);
-        for px in rgba.chunks_exact(4) {
+        for px in rgba.as_chunks::<4>().0 {
             assert!(px[0] >= 253 && px[1] >= 253 && px[2] >= 253 && px[3] == 255);
         }
 
@@ -894,7 +894,7 @@ mod tests {
             ..spec
         };
         assert!(convert_yuv420_scaled_to_rgba(&i420, &spec_i420, 4, 2, &mut lut, &mut rgba));
-        for px in rgba.chunks_exact(4) {
+        for px in rgba.as_chunks::<4>().0 {
             assert_eq!(px, &[0, 0, 0, 255]);
         }
     }
