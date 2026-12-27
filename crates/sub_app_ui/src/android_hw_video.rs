@@ -110,6 +110,7 @@ impl YuvScaleLut {
 /// Uses BT.709 coefficients for HD (`crop_h >= 720`) and BT.601 for SD (`crop_h < 720`) in pure
 /// fixed-point integer math (zero floating point, zero heap allocations when `dst` is reused).
 /// Returns `false` if the source buffer is shorter than required by `spec`.
+#[optimize(speed)]
 pub fn convert_yuv420_scaled_to_rgba(
     src: &[u8],
     spec: &YuvFrameSpec,

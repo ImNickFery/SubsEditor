@@ -5,14 +5,14 @@
   <h1>🎬 Subs Editor — استودیوی حرفه‌ای زیرنویس</h1>
   <p>
     <strong>ویرایشگر و مترجم کراس‌پلتفرم زیرنویس با ۱۰۰٪ Pure Rust برای اندروید و دسکتاپ</strong><br />
-    ساخته‌شده با Rust <code>1.100.1</code> (Edition 2024) · Slint <code>1.19.1</code> · FFmpeg <code>9.1</code> · <code>subcore</code>
+    ساخته‌شده با Rust <code>1.101.0</code> (Edition 2024) · Slint <code>1.19.1</code> · FFmpeg <code>9.1</code> · <code>subcore</code>
   </p>
   <p>
     <a href="README.md">🌐 English</a> &nbsp;·&nbsp; <strong>فارسی</strong> &nbsp;·&nbsp; <a href="https://github.com/ImNickFery/SubsEditor/releases">⬇️ پیش‌انتشار (V0.1.0-p6)</a>
   </p>
   <p>
     <a href="https://github.com/ImNickFery/SubsEditor/releases"><img src="https://img.shields.io/badge/Pre--release-V0.1.0--p6-f59e0b?style=flat&labelColor=1e293b" alt="پیش‌انتشار V0.1.0-p6" /></a>
-    <img src="https://img.shields.io/badge/Rust-1.100.1-f97316?style=flat&labelColor=1e293b&logo=rust&logoColor=white" alt="Rust 1.100.1" />
+    <img src="https://img.shields.io/badge/Rust-1.101.0-f97316?style=flat&labelColor=1e293b&logo=rust&logoColor=white" alt="Rust 1.101.0" />
     <img src="https://img.shields.io/badge/UI-Slint%201.19.1-3b82f6?style=flat&labelColor=1e293b" alt="Slint 1.19.1" />
     <img src="https://img.shields.io/badge/FFmpeg-9.1-22c55e?style=flat&labelColor=1e293b&logo=ffmpeg&logoColor=white" alt="FFmpeg 9.1" />
     <img src="https://img.shields.io/badge/Android-All%20ABIs%20%2B%20Universal-3ddc84?style=flat&labelColor=1e293b&logo=android&logoColor=white" alt="همه پردازنده‌های اندروید + Universal" />
@@ -27,7 +27,7 @@
 
 **Subs Editor** یک استودیوی سریع، مدرن و بدون حواس‌پرتی برای **ترجمه، استایل‌دهی، زمان‌بندی و ویرایش زیرنویس** (الهام‌گرفته از **Subtitle Edit** و بهینه‌شده برای اندروید) است که از صفر تا صد با **Pure Rust** ساخته شده است.
 
-از پخش پیوسته ویدیو و صدا، ویوفورم HiDPI سبز Subtitle Edit، استایل‌دهی حرفه‌ای HTML و ASS و جستجوی Regex گرفته تا سیستم هوشمند دوزبانه فارسی/انگلیسی، ابزارهای ویدیو با FFmpeg 9.1 و آپدیت مستقیم از داخل برنامه روی اندروید ۱۵ — تمام لایه‌های برنامه به‌صورت بومی با **Rust `1.100.1`**، **Slint `1.19.1`** و **FFmpeg `9.1`** توسعه یافته است.
+از پخش پیوسته ویدیو و صدا، ویوفورم HiDPI سبز Subtitle Edit، استایل‌دهی حرفه‌ای HTML و ASS و جستجوی Regex گرفته تا سیستم هوشمند دوزبانه فارسی/انگلیسی، ابزارهای ویدیو با FFmpeg 9.1 و آپدیت مستقیم از داخل برنامه روی اندروید ۱۵ — تمام لایه‌های برنامه به‌صورت بومی با **Rust `1.101.0`**، **Slint `1.19.1`** و **FFmpeg `9.1`** توسعه یافته است.
 
 ---
 

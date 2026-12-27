@@ -49,10 +49,10 @@ jobs:
             libwayland-dev libx11-dev libxcb-shape0-dev libxcb-xfixes0-dev \
             libgl1-mesa-dev libegl1-mesa-dev libdbus-1-dev libudev-dev
 
-      - name: Install Rust 1.100.1
+      - name: Install Rust 1.101.0
         run: |
-          rustup toolchain install 1.100.1 --profile minimal --component clippy,rustfmt
-          rustup default 1.100.1
+          rustup toolchain install 1.101.0 --profile minimal --component clippy,rustfmt
+          rustup default 1.101.0
           rustc --version
           cargo --version
 
@@ -192,10 +192,10 @@ jobs:
           echo "ANDROID_NDK_ROOT=$CHOSEN" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_HOME=$CHOSEN" >> "$GITHUB_ENV"
 
-      - name: Install Rust 1.100.1 + ${{ matrix.abi }}
+      - name: Install Rust 1.101.0 + ${{ matrix.abi }}
         run: |
-          rustup toolchain install 1.100.1 --profile minimal
-          rustup default 1.100.1
+          rustup toolchain install 1.101.0 --profile minimal
+          rustup default 1.101.0
           rustup target add ${{ matrix.target }}
 
       - name: Cache Cargo artifacts
@@ -652,10 +652,10 @@ jobs:
             libwayland-dev libx11-dev libxcb-shape0-dev libxcb-xfixes0-dev \
             libgl1-mesa-dev libegl1-mesa-dev libdbus-1-dev libudev-dev
 
-      - name: Install Rust 1.100.1 + ${{ matrix.target }}
+      - name: Install Rust 1.101.0 + ${{ matrix.target }}
         run: |
-          rustup toolchain install 1.100.1 --profile minimal
-          rustup default 1.100.1
+          rustup toolchain install 1.101.0 --profile minimal
+          rustup default 1.101.0
           rustup target add ${{ matrix.target }}
 
       - name: Cache Cargo artifacts
@@ -762,6 +762,6 @@ jobs:
             | **`SubsEditor-${{ steps.meta.outputs.tag }}-android-x86_64.apk`** | 64-bit x86 (`x86_64`) | Android emulators (MuMuPlayer, WSA) & x86_64 Chromebooks |
             | **`SubsEditor-${{ steps.meta.outputs.tag }}-android-x86.apk`** | 32-bit x86 (`x86`) | 32-bit Android emulators & Intel tablets |
 
-            - Built with **Rust `1.100.1`** (Edition 2024) + **Slint `1.19.1`** (`jni 0.22.5` · `ureq 3.6.0` · `subcore`)
+            - Built with **Rust `1.101.0`** (Edition 2024) + **Slint `1.19.1`** (`jni 0.22.5` · `ureq 3.6.0` · `subcore`)
             - Bundled ultra-lightweight **FFmpeg `9.1`** + **6 Persian fonts** (`Vazirmatn` default)
             - Signed with **Android v3.2 Hybrid Post-Quantum (`RSA-4096` + `FIPS 204 ML-DSA`)** for seamless in-app updates

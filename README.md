@@ -3,14 +3,14 @@
   <h1>🎬 Subs Editor</h1>
   <p>
     <strong>A 100% Pure Rust Cross-Platform Subtitle Studio for Android &amp; Desktop</strong><br />
-    Powered by Rust <code>1.100.1</code> (Edition 2024) · Slint <code>1.19.1</code> · FFmpeg <code>9.1</code> · <code>subcore</code>
+    Powered by Rust <code>1.101.0</code> (Edition 2024) · Slint <code>1.19.1</code> · FFmpeg <code>9.1</code> · <code>subcore</code>
   </p>
   <p>
     <strong>🌐 English</strong> &nbsp;·&nbsp; <a href="README.fa.md">فارسی (Persian)</a> &nbsp;·&nbsp; <a href="https://github.com/ImNickFery/SubsEditor/releases">⬇️ Pre-release (V0.1.0-p6)</a>
   </p>
   <p>
     <a href="https://github.com/ImNickFery/SubsEditor/releases"><img src="https://img.shields.io/badge/Pre--release-V0.1.0--p6-f59e0b?style=flat&labelColor=1e293b" alt="Pre-release V0.1.0-p6" /></a>
-    <img src="https://img.shields.io/badge/Rust-1.100.1-f97316?style=flat&labelColor=1e293b&logo=rust&logoColor=white" alt="Rust 1.100.1" />
+    <img src="https://img.shields.io/badge/Rust-1.101.0-f97316?style=flat&labelColor=1e293b&logo=rust&logoColor=white" alt="Rust 1.101.0" />
     <img src="https://img.shields.io/badge/UI-Slint%201.19.1-3b82f6?style=flat&labelColor=1e293b" alt="Slint 1.19.1" />
     <img src="https://img.shields.io/badge/FFmpeg-9.1-22c55e?style=flat&labelColor=1e293b&logo=ffmpeg&logoColor=white" alt="FFmpeg 9.1" />
     <img src="https://img.shields.io/badge/Android-All%20ABIs%20%2B%20Universal-3ddc84?style=flat&labelColor=1e293b&logo=android&logoColor=white" alt="Android All ABIs + Universal" />
@@ -25,7 +25,7 @@
 
 **Subs Editor** is a fast, distraction-free, Android-first subtitle translation, styling, and timing workstation inspired by **Subtitle Edit** — engineered from scratch in **100% Pure Rust**.
 
-From continuous video & audio playback, HiDPI Subtitle Edit–style emerald waveforms, rich HTML/ASS subtitle styling, and Unicode/Regex search & replace to Persian/Arabic BiDi typography, lossless FFmpeg remux/softsub muxing, and Android 15 native `PackageInstaller` auto-updates, every single layer is engineered natively with **Rust `1.100.1`**, **Slint `1.19.1`**, and **FFmpeg `9.1`**.
+From continuous video & audio playback, HiDPI Subtitle Edit–style emerald waveforms, rich HTML/ASS subtitle styling, and Unicode/Regex search & replace to Persian/Arabic BiDi typography, lossless FFmpeg remux/softsub muxing, and Android 15 native `PackageInstaller` auto-updates, every single layer is engineered natively with **Rust `1.101.0`**, **Slint `1.19.1`**, and **FFmpeg `9.1`**.
 
 ---
 
@@ -92,7 +92,7 @@ SubsEditor/
 ## 🛠️ Building from Source
 
 ### Prerequisites
-- **Rust `1.100.1`** (`edition = "2024"`)
+- **Rust `1.101.0`** (`edition = "2024"`)
 - **Desktop (Linux):** `pkg-config`, `cmake`, `libfontconfig1-dev`, `libfreetype6-dev`, `libxkbcommon-dev`, `libwayland-dev`, `libgl1-mesa-dev`
 - **Desktop (Windows):** MSVC C++ Build Tools
 - **Android:** Android SDK (`platform-tools`, `platforms;android-35`, `build-tools;37.0.0`), Android NDK (r30+), JDK 17 + JDK 25, and `cargo-apk2`

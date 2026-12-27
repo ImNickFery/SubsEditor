@@ -1,7 +1,7 @@
 //! Pure Rust cross-platform UI host powered by **Slint 1.19.1** + `sub_app_core` + `sub_media`.
 //!
 //! Runs identically on **Android** (`android_main` via `backend-android-activity-06`),
-//! **Windows**, **macOS**, and **Linux** using Rust 1.100.1, Slint 1.19.1, and FFmpeg 9.1.
+//! **Windows**, **macOS**, and **Linux** using Rust 1.101.0, Slint 1.19.1, and FFmpeg 9.1.
 
 mod android_hw_video;
 mod file_io;
@@ -757,6 +757,7 @@ fn compute_ruler_ticks(state: &UiState) -> Vec<RulerTickData> {
 ///   distinct 2px Start/End edge bars with corner notches, 3px amber drag handles with grip tabs,
 ///   and native vector `#N` block labels (NO harsh full-width horizontal lines)
 /// - Golden shot-change markers + bottom Speech VAD strip
+#[optimize(speed)]
 fn render_waveform_image(
     state: &UiState,
     sev_map: &BTreeMap<usize, QcSeverity>,
