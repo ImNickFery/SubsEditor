@@ -243,7 +243,12 @@ impl SubtitleFormat for SccFormat {
                         }
                         // PAC: Preamble Address Code (new row positioning -> line break if current line non-empty)
                         (0x10..=0x17, 0x40..=0x7F) => {
-                            flush_line(&mut buffer_lines, &mut cur_line, &mut italic);
+                            let target = if rollup_rows > 0 || paint_on {
+                                &mut roll_lines
+                            } else {
+                                &mut buffer_lines
+                            };
+                            flush_line(target, &mut cur_line, &mut italic);
                         }
                         _ => {}
                     }
@@ -476,6 +481,8 @@ fn encode_cea608_char(ch: char) -> u8 {
         '÷' => 0x7C,
         'Ñ' => 0x7D,
         'ñ' => 0x7E,
+        // These 9 ASCII codepoints are reassigned to accented Latin in CEA-608's basic table.
+        '*' | '\\' | '^' | '_' | '`' | '{' | '|' | '}' | '~' => b'?',
         c if (0x20..=0x7E).contains(&(c as u32)) => c as u8,
         _ => b'?',
     }

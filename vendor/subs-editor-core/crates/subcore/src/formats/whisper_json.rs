@@ -289,15 +289,67 @@ fn extract_json_string_field(obj: &str, key: &str) -> Option<String> {
     while i < bytes.len() {
         if bytes[i] == b'\\' && i + 1 < bytes.len() {
             match bytes[i + 1] {
-                b'"' => out.push('"'),
-                b'\\' => out.push('\\'),
-                b'n' => out.push('\n'),
-                b'r' => out.push('\r'),
-                b't' => out.push('\t'),
-                b'/' => out.push('/'),
-                other => out.push(other as char),
+                b'"' => {
+                    out.push('"');
+                    i += 2;
+                }
+                b'\\' => {
+                    out.push('\\');
+                    i += 2;
+                }
+                b'n' => {
+                    out.push('\n');
+                    i += 2;
+                }
+                b'r' => {
+                    out.push('\r');
+                    i += 2;
+                }
+                b't' => {
+                    out.push('\t');
+                    i += 2;
+                }
+                b'/' => {
+                    out.push('/');
+                    i += 2;
+                }
+                b'b' => {
+                    out.push('\x08');
+                    i += 2;
+                }
+                b'f' => {
+                    out.push('\x0c');
+                    i += 2;
+                }
+                b'u' if i + 6 <= bytes.len() => {
+                    if let Ok(hex_s) = std::str::from_utf8(&bytes[i + 2..i + 6])
+                        && let Ok(cp) = u16::from_str_radix(hex_s, 16)
+                    {
+                        i += 6;
+                        if (0xD800..=0xDBFF).contains(&cp)
+                            && i + 6 <= bytes.len()
+                            && &bytes[i..i + 2] == b"\\u"
+                            && let Ok(low_s) = std::str::from_utf8(&bytes[i + 2..i + 6])
+                            && let Ok(low) = u16::from_str_radix(low_s, 16)
+                            && (0xDC00..=0xDFFF).contains(&low)
+                        {
+                            i += 6;
+                            let full = 0x10000
+                                + (((cp as u32 - 0xD800) << 10) | (low as u32 - 0xDC00));
+                            out.push(char::from_u32(full).unwrap_or(char::REPLACEMENT_CHARACTER));
+                        } else {
+                            out.push(char::from_u32(cp as u32).unwrap_or(char::REPLACEMENT_CHARACTER));
+                        }
+                    } else {
+                        out.push('u');
+                        i += 2;
+                    }
+                }
+                other => {
+                    out.push(other as char);
+                    i += 2;
+                }
             }
-            i += 2;
             continue;
         }
         if bytes[i] == b'"' {

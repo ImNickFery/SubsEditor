@@ -61,7 +61,7 @@ pub fn split_cue(sub: &mut Subtitle, index: usize) -> Result<()> {
 
 /// Merges two adjacent cues `index` and `index + 1` into one.
 pub fn merge_cues(sub: &mut Subtitle, index: usize, as_dialogue: bool) -> Result<()> {
-    if index + 1 >= sub.cues.len() {
+    if index.saturating_add(1) >= sub.cues.len() {
         return Err(SubError::InvalidArgument(format!("cannot merge cue at index {index}")));
     }
     let second = sub.cues.remove(index + 1);

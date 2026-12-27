@@ -43,9 +43,13 @@ impl SubtitleFormat for SubViewerFormat {
 
         while i < lines.len() {
             let line = lines[i].trim();
-            if line.starts_with('[') && line.ends_with(']') {
-                if let Some((k, v)) = line[1..line.len() - 1].split_once(']') {
-                    sub.metadata.insert(k.to_string(), v.to_string());
+            if let Some(rest) = line.strip_prefix('[') {
+                if let Some((k, v)) = rest.split_once(']') {
+                    let key = k.trim();
+                    let val = v.trim();
+                    if !key.is_empty() && !val.is_empty() {
+                        sub.metadata.insert(key.to_string(), val.to_string());
+                    }
                 }
                 i += 1;
                 continue;

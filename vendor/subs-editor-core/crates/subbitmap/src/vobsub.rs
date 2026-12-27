@@ -93,6 +93,9 @@ impl VobSubIndex {
 /// Parses 6-digit (`rrggbb`) or 8-digit (`aarrggbb`) `.idx` palette hex colors.
 pub fn parse_idx_hex_color(hex: &str) -> Option<RgbaColor> {
     let h = hex.trim().trim_start_matches('#');
+    if !h.is_ascii() {
+        return None;
+    }
     match h.len() {
         6 => {
             let r = u8::from_str_radix(&h[0..2], 16).ok()?;
@@ -197,6 +200,7 @@ pub fn decode_vobsub_spu(
 
     let mut p = ctrl_off;
     while p + 4 <= spu.len() {
+        let cur_ctrl = p;
         let stm = u16::from_be_bytes([spu[p], spu[p + 1]]) as i64;
         let next_ctrl = u16::from_be_bytes([spu[p + 2], spu[p + 3]]) as usize;
         p += 4;
@@ -248,7 +252,7 @@ pub fn decode_vobsub_spu(
                 _ => break,
             }
         }
-        if next_ctrl == p.saturating_sub(1) || next_ctrl <= ctrl_off || next_ctrl >= spu.len() {
+        if next_ctrl <= cur_ctrl || next_ctrl >= spu.len() {
             break;
         }
         p = next_ctrl;

@@ -67,7 +67,15 @@ impl SubtitleFormat for Cavena890Format {
                 message: "file shorter than 128-byte header".into(),
             });
         }
-        let fps = fps_opt.unwrap_or(FrameRate::FPS_25);
+        let header_fps = match bytes[10] {
+            24 => Some(FrameRate::FPS_24),
+            25 => Some(FrameRate::FPS_25),
+            30 => Some(FrameRate::FPS_30),
+            50 => Some(FrameRate::FPS_50),
+            60 => Some(FrameRate::FPS_60),
+            _ => None,
+        };
+        let fps = fps_opt.or(header_fps).unwrap_or(FrameRate::FPS_25);
         let mut sub = Subtitle::new();
         sub.frame_rate = Some(fps);
 

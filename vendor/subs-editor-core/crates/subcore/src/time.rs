@@ -78,31 +78,35 @@ impl Timestamp {
     /// Returns total milliseconds rounded half-away-from-zero.
     #[inline]
     pub const fn as_millis_rounded(self) -> i64 {
-        if self.0 >= 0 {
-            (self.0 + 500) / MICROS_PER_MS
+        let v = self.0 as i128;
+        let r = if v >= 0 {
+            (v + 500) / MICROS_PER_MS as i128
         } else {
-            (self.0 - 500) / MICROS_PER_MS
-        }
+            (v - 500) / MICROS_PER_MS as i128
+        };
+        r as i64
     }
 
     /// Returns total centiseconds (10ms) rounded half-away-from-zero.
     #[inline]
     pub const fn as_centis_rounded(self) -> i64 {
-        if self.0 >= 0 {
-            (self.0 + 5_000) / (10 * MICROS_PER_MS)
-        } else {
-            (self.0 - 5_000) / (10 * MICROS_PER_MS)
-        }
+        let v = self.0 as i128;
+        let div = (10 * MICROS_PER_MS) as i128;
+        let r = if v >= 0 { (v + 5_000) / div } else { (v - 5_000) / div };
+        r as i64
     }
 
     /// Returns total deciseconds (100ms) rounded half-away-from-zero.
     #[inline]
     pub const fn as_decis_rounded(self) -> i64 {
-        if self.0 >= 0 {
-            (self.0 + 50_000) / (100 * MICROS_PER_MS)
+        let v = self.0 as i128;
+        let div = (100 * MICROS_PER_MS) as i128;
+        let r = if v >= 0 {
+            (v + 50_000) / div
         } else {
-            (self.0 - 50_000) / (100 * MICROS_PER_MS)
-        }
+            (v - 50_000) / div
+        };
+        r as i64
     }
 
     /// Returns total seconds as `f64`.
@@ -407,23 +411,37 @@ impl Timestamp {
         if parts.len() != 4 {
             return Err(SubError::InvalidTimestamp(s.to_string()));
         }
-        let h = parse_u64_strict(parts[0], s)?;
-        let m = parse_u64_strict(parts[1], s)?;
-        let sec = parse_u64_strict(parts[2], s)?;
-        let ff = parse_u64_strict(parts[3], s)?;
-        let nominal = fps.nominal_int();
+        let h = parse_u64_strict(parts[0], s)? as u128;
+        let m = parse_u64_strict(parts[1], s)? as u128;
+        let sec = parse_u64_strict(parts[2], s)? as u128;
+        let ff = parse_u64_strict(parts[3], s)? as u128;
+        let nominal = fps.nominal_int() as u128;
+
+        let total_secs = h
+            .checked_mul(3600)
+            .and_then(|v| v.checked_add(m.checked_mul(60)?))
+            .and_then(|v| v.checked_add(sec))
+            .ok_or_else(|| SubError::InvalidTimestamp(s.to_string()))?;
+        let raw = total_secs
+            .checked_mul(nominal)
+            .and_then(|v| v.checked_add(ff))
+            .ok_or_else(|| SubError::InvalidTimestamp(s.to_string()))?;
 
         let total_frames = if fps.is_drop_frame() || drop_marker {
-            let drop = if nominal == 60 { 4u64 } else { 2u64 };
-            let total_minutes = h * 60 + m;
-            let raw = (h * 3600 + m * 60 + sec) * nominal + ff;
-            let dropped = drop * (total_minutes - total_minutes / 10);
+            let drop = if nominal == 60 { 4u128 } else { 2u128 };
+            let total_minutes = h
+                .checked_mul(60)
+                .and_then(|v| v.checked_add(m))
+                .ok_or_else(|| SubError::InvalidTimestamp(s.to_string()))?;
+            let dropped = drop.saturating_mul(total_minutes - total_minutes / 10);
             raw.saturating_sub(dropped)
         } else {
-            (h * 3600 + m * 60 + sec) * nominal + ff
+            raw
         };
 
-        let ts = Self::from_frame(total_frames as i64, fps);
+        let frames_i64 = i64::try_from(total_frames)
+            .map_err(|_| SubError::InvalidTimestamp(s.to_string()))?;
+        let ts = Self::from_frame(frames_i64, fps);
         Ok(if neg { -ts } else { ts })
     }
 }
@@ -619,7 +637,9 @@ impl FrameRate {
     /// Returns `true` if SMPTE drop-frame counting is enabled.
     #[inline]
     pub const fn is_drop_frame(self) -> bool {
-        self.drop_frame && (self.num * 1001 == 30_000 * self.den || self.num * 1001 == 60_000 * self.den)
+        let num = self.num as u128;
+        let den = self.den as u128;
+        self.drop_frame && (num * 1001 == 30_000 * den || num * 1001 == 60_000 * den)
     }
 
     /// Returns the nominal integer frame rate (e.g. `30` for 29.97, `24` for 23.976).

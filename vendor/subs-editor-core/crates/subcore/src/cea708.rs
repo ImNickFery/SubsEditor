@@ -165,6 +165,9 @@ pub fn decode_cea708(packets: &[Cea708Packet]) -> Subtitle {
                     // FF: form feed (clear current window)
                     emit_window(&mut windows[cur_win], pts, &mut sub);
                     windows[cur_win].clear();
+                    if windows[cur_win].visible {
+                        windows[cur_win].shown_at = Some(pts);
+                    }
                 }
                 0x0D => {
                     // CR: carriage return
@@ -182,10 +185,18 @@ pub fn decode_cea708(packets: &[Cea708Packet]) -> Subtitle {
                 }
                 // G0 printable ASCII (`0x7F` = musical note ♪ in CEA-708)
                 0x20..=0x7E => {
-                    windows[cur_win].cur_line.push(b as char);
+                    let w = &mut windows[cur_win];
+                    if w.visible && w.shown_at.is_none() {
+                        w.shown_at = Some(pts);
+                    }
+                    w.cur_line.push(b as char);
                 }
                 0x7F => {
-                    windows[cur_win].cur_line.push('♪');
+                    let w = &mut windows[cur_win];
+                    if w.visible && w.shown_at.is_none() {
+                        w.shown_at = Some(pts);
+                    }
+                    w.cur_line.push('♪');
                 }
                 // C1 command codes
                 0x80..=0x87 => {
@@ -202,6 +213,9 @@ pub fn decode_cea708(packets: &[Cea708Packet]) -> Subtitle {
                                     emit_window(w, pts, &mut sub);
                                 }
                                 w.clear();
+                                if w.visible {
+                                    w.shown_at = Some(pts);
+                                }
                             }
                         }
                     }

@@ -25,6 +25,10 @@ const ID_LANGUAGE: u64 = 0x22_B59C;
 const ID_NAME: u64 = 0x536E;
 const ID_CODEC_ID: u64 = 0x86;
 const ID_CODEC_PRIVATE: u64 = 0x63A2;
+const ID_SEEK_HEAD: u64 = 0x114D_9B74;
+const ID_CUES: u64 = 0x1C53_BB6B;
+const ID_TAGS: u64 = 0x1254_C367;
+const ID_CHAPTERS: u64 = 0x1043_A770;
 const ID_CLUSTER: u64 = 0x1F43_B675;
 const ID_CLUSTER_TIME: u64 = 0xE7;
 const ID_SIMPLE_BLOCK: u64 = 0xA3;
@@ -103,10 +107,14 @@ pub fn extract_track(bytes: &[u8], track_number: u64) -> Result<Subtitle> {
         pos += id_len;
         let Some((size_opt, sz_len)) = read_vint_size(&bytes[pos..seg_end]) else { break };
         pos += sz_len;
-        let elem_end = size_opt.map_or(seg_end, |s| (pos + s as usize).min(seg_end));
+        let elem_end = ebml_end(pos, size_opt, seg_end);
 
         if id == ID_CLUSTER {
-            parse_cluster(&bytes[pos..elem_end], ts_scale_ns, track_number, is_ass, &mut sub);
+            let consumed = parse_cluster(&bytes[pos..elem_end], ts_scale_ns, track_number, is_ass, &mut sub);
+            if size_opt.is_none() {
+                pos = pos.saturating_add(consumed);
+                continue;
+            }
         }
         pos = elem_end;
     }
@@ -133,7 +141,7 @@ fn parse_header(bytes: &[u8]) -> Result<(u64, Vec<MkvTrack>)> {
         pos += id_len;
         let Some((size_opt, sz_len)) = read_vint_size(&bytes[pos..seg.1]) else { break };
         pos += sz_len;
-        let elem_end = size_opt.map_or(seg.1, |s| (pos + s as usize).min(seg.1));
+        let elem_end = ebml_end(pos, size_opt, seg.1);
 
         match id {
             ID_INFO => {
@@ -162,7 +170,7 @@ fn find_segment_body(bytes: &[u8]) -> Result<(usize, usize)> {
         pos += id_len;
         let Some((size_opt, sz_len)) = read_vint_size(&bytes[pos..]) else { break };
         pos += sz_len;
-        let elem_end = size_opt.map_or(bytes.len(), |s| (pos + s as usize).min(bytes.len()));
+        let elem_end = ebml_end(pos, size_opt, bytes.len());
         if id == ID_SEGMENT {
             return Ok((pos, elem_end));
         }
@@ -189,7 +197,7 @@ fn parse_tracks(data: &[u8], out: &mut Vec<MkvTrack>) {
         pos += id_len;
         let Some((size_opt, sz_len)) = read_vint_size(&data[pos..]) else { break };
         pos += sz_len;
-        let end = size_opt.map_or(data.len(), |s| (pos + s as usize).min(data.len()));
+        let end = ebml_end(pos, size_opt, data.len());
 
         if id == ID_TRACK_ENTRY
             && let Some(t) = parse_track_entry(&data[pos..end])
@@ -214,7 +222,7 @@ fn parse_track_entry(data: &[u8]) -> Option<MkvTrack> {
         pos += id_len;
         let (size_opt, sz_len) = read_vint_size(&data[pos..])?;
         pos += sz_len;
-        let end = size_opt.map_or(data.len(), |s| (pos + s as usize).min(data.len()));
+        let end = ebml_end(pos, size_opt, data.len());
         let body = &data[pos..end];
 
         match id {
@@ -254,16 +262,24 @@ fn parse_cluster(
     target_track: u64,
     is_ass: bool,
     sub: &mut Subtitle,
-) {
+) -> usize {
     let mut cluster_time: i128 = 0;
     let mut pos = 0usize;
 
     while pos < data.len() {
+        let elem_start = pos;
         let Some((id, id_len)) = read_vint_id(&data[pos..]) else { break };
+        // Stop before consuming the next Segment-level sibling (needed for unknown-size clusters).
+        if matches!(
+            id,
+            ID_CLUSTER | ID_INFO | ID_TRACKS | ID_CUES | ID_TAGS | ID_CHAPTERS | ID_SEEK_HEAD
+        ) {
+            return elem_start;
+        }
         pos += id_len;
         let Some((size_opt, sz_len)) = read_vint_size(&data[pos..]) else { break };
         pos += sz_len;
-        let end = size_opt.map_or(data.len(), |s| (pos + s as usize).min(data.len()));
+        let end = ebml_end(pos, size_opt, data.len());
         let body = &data[pos..end];
 
         match id {
@@ -280,7 +296,7 @@ fn parse_cluster(
                     bp += bl;
                     let Some((bs_opt, bsl)) = read_vint_size(&body[bp..]) else { break };
                     bp += bsl;
-                    let bend = bs_opt.map_or(body.len(), |s| (bp + s as usize).min(body.len()));
+                    let bend = ebml_end(bp, bs_opt, body.len());
                     match bid {
                         ID_BLOCK => block_slice = Some(&body[bp..bend]),
                         ID_BLOCK_DURATION => block_dur = Some(read_uint_be(&body[bp..bend])),
@@ -296,6 +312,15 @@ fn parse_cluster(
         }
         pos = end;
     }
+    pos
+}
+
+#[inline]
+fn ebml_end(pos: usize, size_opt: Option<u64>, limit: usize) -> usize {
+    size_opt.map_or(limit, |s| {
+        pos.saturating_add(usize::try_from(s).unwrap_or(usize::MAX))
+            .min(limit)
+    })
 }
 
 fn emit_block(
@@ -314,12 +339,16 @@ fn emit_block(
     let rel_time = i16::from_be_bytes([block[tlen], block[tlen + 1]]) as i128;
     let payload = &block[tlen + 3..];
     let abs_ticks = (cluster_time + rel_time).max(0);
-    let start_us = ((abs_ticks * ts_scale_ns as i128) / 1_000) as i64;
+    let start_us = ((abs_ticks.saturating_mul(ts_scale_ns as i128)) / 1_000)
+        .clamp(i64::MIN as i128, i64::MAX as i128) as i64;
     let dur_us = block_dur
-        .map(|d| ((d as i128 * ts_scale_ns as i128) / 1_000) as i64)
+        .map(|d| {
+            ((d as i128).saturating_mul(ts_scale_ns as i128) / 1_000)
+                .clamp(0, i64::MAX as i128) as i64
+        })
         .unwrap_or(2_000_000);
     let start = Timestamp::from_micros(start_us);
-    let end = Timestamp::from_micros(start_us + dur_us);
+    let end = Timestamp::from_micros(start_us.saturating_add(dur_us));
 
     let raw = String::from_utf8_lossy(payload).trim_matches('\0').to_string();
     if raw.is_empty() {

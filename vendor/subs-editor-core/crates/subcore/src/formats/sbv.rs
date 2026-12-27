@@ -107,8 +107,16 @@ fn parse_sbv_timing(line: &str) -> Option<(Timestamp, Timestamp)> {
     let (a, b) = line.split_once(',')?;
     let a = a.trim();
     let b = b.trim();
-    // SBV uses 3-digit millis with '.' (`H:MM:SS.mmm,H:MM:SS.mmm`)
-    if !a.contains('.') || !b.contains('.') || !a.contains(':') || !b.contains(':') {
+    // SBV uses 3-digit millis with '.' (`H:MM:SS.mmm,H:MM:SS.mmm`), distinct from SubViewer 2.0's 2-digit centiseconds.
+    let (_, a_frac) = a.rsplit_once('.')?;
+    let (_, b_frac) = b.rsplit_once('.')?;
+    if a_frac.len() != 3
+        || b_frac.len() != 3
+        || !a_frac.bytes().all(|c| c.is_ascii_digit())
+        || !b_frac.bytes().all(|c| c.is_ascii_digit())
+        || !a.contains(':')
+        || !b.contains(':')
+    {
         return None;
     }
     let start = Timestamp::parse_any(a).ok()?;

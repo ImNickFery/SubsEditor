@@ -172,8 +172,8 @@ pub fn decode_dvbsub_segments(raw: &[u8]) -> (Option<DvbDisplayDefinition>, Vec<
         match seg_type {
             SEG_DDS if body.len() >= 5 => {
                 let flags = body[0];
-                let width = u16::from_be_bytes([body[1], body[2]]) + 1;
-                let height = u16::from_be_bytes([body[3], body[4]]) + 1;
+                let width = u16::from_be_bytes([body[1], body[2]]).saturating_add(1);
+                let height = u16::from_be_bytes([body[3], body[4]]).saturating_add(1);
                 let (wx, wy) = if (flags & 0x08) != 0 && body.len() >= 13 {
                     (
                         u16::from_be_bytes([body[5], body[6]]),
@@ -253,7 +253,7 @@ pub fn decode_dvbsub_segments(raw: &[u8]) -> (Option<DvbDisplayDefinition>, Vec<
                             break;
                         }
                         let y = body[i] & 0xFC;
-                        let cr = ((body[i] & 0x03) << 6) | ((body[i + 1] >> 2) & 0x3C);
+                        let cr = ((body[i] & 0x03) << 6) | ((body[i + 1] >> 2) & 0x30);
                         let cb = (body[i + 1] & 0x3C) << 2;
                         let t = (body[i + 1] & 0x03) * 85;
                         i += 2;
@@ -339,8 +339,8 @@ pub fn decode_dvbsub_segments(raw: &[u8]) -> (Option<DvbDisplayDefinition>, Vec<
         out.push(DvbSubRegion {
             page_id,
             region_id: rid,
-            x: off_x + r.x,
-            y: off_y + r.y,
+            x: off_x.saturating_add(r.x),
+            y: off_y.saturating_add(r.y),
             bitmap: IndexedBitmap {
                 width: r.width,
                 height: r.height,

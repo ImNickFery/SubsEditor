@@ -762,6 +762,6 @@ jobs:
             | **`SubsEditor-${{ steps.meta.outputs.tag }}-android-x86_64.apk`** | 64-bit x86 (`x86_64`) | Android emulators (MuMuPlayer, WSA) & x86_64 Chromebooks |
             | **`SubsEditor-${{ steps.meta.outputs.tag }}-android-x86.apk`** | 32-bit x86 (`x86`) | 32-bit Android emulators & Intel tablets |
 
-            - Built with **Rust `1.101.0`** (Edition 2024) + **Slint `1.19.1`** (`jni 0.22.5` · `ureq 3.6.0` · `subcore`)
+            - Built with **Rust `1.101.0`** (Edition 2024) + **Slint `1.19.1`** (`subcore 0.1.1` · `jni 0.22.5` · `ureq 3.6.0`)
             - Bundled ultra-lightweight **FFmpeg `9.1`** + **6 Persian fonts** (`Vazirmatn` default)
             - Signed with **Android v3.2 Hybrid Post-Quantum (`RSA-4096` + `FIPS 204 ML-DSA`)** for seamless in-app updates

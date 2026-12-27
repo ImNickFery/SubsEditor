@@ -124,24 +124,28 @@ fn parse_yt_md_line(line: &str) -> Option<(Timestamp, &str)> {
 
 fn parse_mm_ss_or_hh_mm_ss(s: &str) -> Option<Timestamp> {
     let parts: Vec<&str> = s.split(':').collect();
-    match parts.as_slice() {
+    let total_secs: u64 = match parts.as_slice() {
         [m_s, sec_s] => {
-            let m: i64 = m_s.parse().ok()?;
-            let sec: i64 = sec_s.parse().ok()?;
+            let m: u64 = m_s.parse().ok()?;
+            let sec: u64 = sec_s.parse().ok()?;
             if sec >= 60 {
                 return None;
             }
-            Some(Timestamp::from_millis((m * 60 + sec) * 1000))
+            m.checked_mul(60)?.checked_add(sec)?
         }
         [h_s, m_s, sec_s] => {
-            let h: i64 = h_s.parse().ok()?;
-            let m: i64 = m_s.parse().ok()?;
-            let sec: i64 = sec_s.parse().ok()?;
+            let h: u64 = h_s.parse().ok()?;
+            let m: u64 = m_s.parse().ok()?;
+            let sec: u64 = sec_s.parse().ok()?;
             if m >= 60 || sec >= 60 {
                 return None;
             }
-            Some(Timestamp::from_millis((h * 3600 + m * 60 + sec) * 1000))
+            h.checked_mul(3600)?
+                .checked_add(m.checked_mul(60)?)?
+                .checked_add(sec)?
         }
-        _ => None,
-    }
+        _ => return None,
+    };
+    let ms = i64::try_from(total_secs.checked_mul(1000)?).ok()?;
+    Some(Timestamp::from_millis(ms))
 }

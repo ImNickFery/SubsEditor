@@ -116,11 +116,13 @@ pub fn parse_pgs(bytes: &[u8]) -> Result<Vec<SupCue>> {
                 if payload.len() >= 4 {
                     let seq_flag = payload[3];
                     let is_first = (seq_flag & 0x80) != 0;
-                    if is_first && payload.len() >= 11 {
-                        ods_w = u16::from_be_bytes([payload[7], payload[8]]);
-                        ods_h = u16::from_be_bytes([payload[9], payload[10]]);
-                        ods_data.clear();
-                        ods_data.extend_from_slice(&payload[11..]);
+                    if is_first {
+                        if payload.len() >= 11 {
+                            ods_w = u16::from_be_bytes([payload[7], payload[8]]);
+                            ods_h = u16::from_be_bytes([payload[9], payload[10]]);
+                            ods_data.clear();
+                            ods_data.extend_from_slice(&payload[11..]);
+                        }
                     } else {
                         ods_data.extend_from_slice(&payload[4..]);
                     }

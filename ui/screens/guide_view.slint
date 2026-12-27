@@ -230,58 +230,55 @@ export component GuideContentView inherits Rectangle {
 
                                     Rectangle { height: 1px; background: Tokens.border-hairline; }
 
-                                    // Lesson Header
+                                    // Lesson Header (dynamic height driven by wrapped title so 2-3 line titles never clip)
                                     Rectangle {
-                                        min-height: 46px;
+                                        height: Math.max(48px, les-title.preferred-height + 24px);
                                         background: les-ta.pressed ? Tokens.bg-active : (is-les-open ? #1e1f22 : transparent);
                                         animate background { duration: 110ms; }
 
-                                        HorizontalLayout {
-                                            padding-left: 14px;
-                                            padding-right: 14px;
-                                            padding-top: 9px;
-                                            padding-bottom: 9px;
-                                            spacing: 8px;
+                                        if root.is-persian: ChevronIcon {
+                                            x: 14px;
+                                            y: (parent.height - self.height) / 2;
+                                            width: 14px; height: 14px;
+                                            up: is-les-open;
+                                            icon-color: is-les-open ? Tokens.text-primary : Tokens.text-muted;
+                                        }
 
-                                            if root.is-persian: ChevronIcon {
-                                                width: 14px; height: 14px;
-                                                y: (parent.height - self.height) / 2;
-                                                up: is-les-open;
-                                                icon-color: is-les-open ? Tokens.text-primary : Tokens.text-muted;
-                                            }
+                                        if !root.is-persian: Rectangle {
+                                            x: 14px;
+                                            y: (parent.height - self.height) / 2;
+                                            width: 6px; height: 6px;
+                                            border-radius: 3px;
+                                            background: is-les-open ? Tokens.qc-ok : Tokens.text-muted;
+                                        }
 
-                                            if !root.is-persian: Rectangle {
-                                                width: 6px; height: 6px;
-                                                y: (parent.height - self.height) / 2;
-                                                border-radius: 3px;
-                                                background: is-les-open ? Tokens.qc-ok : Tokens.text-muted;
-                                            }
+                                        les-title := Text {
+                                            x: root.is-persian ? 36px : 28px;
+                                            y: (parent.height - self.preferred-height) / 2;
+                                            width: Math.max(40px, parent.width - 64px);
+                                            text: les.title;
+                                            font-family: root.ui-font-family;
+                                            font-size: 12.5px;
+                                            font-weight: is-les-open ? 600 : 500;
+                                            color: is-les-open ? Tokens.text-primary : Tokens.text-secondary;
+                                            wrap: word-wrap;
+                                            horizontal-alignment: root.is-persian ? right : left;
+                                        }
 
-                                            Text {
-                                                text: les.title;
-                                                font-family: root.ui-font-family;
-                                                font-size: 12.5px;
-                                                font-weight: is-les-open ? 600 : 500;
-                                                color: is-les-open ? Tokens.text-primary : Tokens.text-secondary;
-                                                wrap: word-wrap;
-                                                horizontal-stretch: 1;
-                                                vertical-alignment: center;
-                                                horizontal-alignment: root.is-persian ? right : left;
-                                            }
+                                        if root.is-persian: Rectangle {
+                                            x: parent.width - 20px;
+                                            y: (parent.height - self.height) / 2;
+                                            width: 6px; height: 6px;
+                                            border-radius: 3px;
+                                            background: is-les-open ? Tokens.qc-ok : Tokens.text-muted;
+                                        }
 
-                                            if root.is-persian: Rectangle {
-                                                width: 6px; height: 6px;
-                                                y: (parent.height - self.height) / 2;
-                                                border-radius: 3px;
-                                                background: is-les-open ? Tokens.qc-ok : Tokens.text-muted;
-                                            }
-
-                                            if !root.is-persian: ChevronIcon {
-                                                width: 14px; height: 14px;
-                                                y: (parent.height - self.height) / 2;
-                                                up: is-les-open;
-                                                icon-color: is-les-open ? Tokens.text-primary : Tokens.text-muted;
-                                            }
+                                        if !root.is-persian: ChevronIcon {
+                                            x: parent.width - 28px;
+                                            y: (parent.height - self.height) / 2;
+                                            width: 14px; height: 14px;
+                                            up: is-les-open;
+                                            icon-color: is-les-open ? Tokens.text-primary : Tokens.text-muted;
                                         }
 
                                         les-ta := TouchArea {
@@ -311,13 +308,15 @@ export component GuideContentView inherits Rectangle {
                                                 horizontal-alignment: root.is-persian ? right : left;
                                             }
 
-                                            for st[si] in les.steps: HorizontalLayout {
-                                                spacing: 8px;
+                                            for st[si] in les.steps: Rectangle {
+                                                height: Math.max(22px, step-txt.preferred-height + 2px);
+                                                background: transparent;
 
                                                 if !root.is-persian: Rectangle {
+                                                    x: 0px;
+                                                    y: 1px;
                                                     width: 20px;
                                                     height: 20px;
-                                                    y: 1px;
                                                     border-radius: 4px;
                                                     background: Tokens.bg-raised;
                                                     border-width: 1px;
@@ -332,20 +331,23 @@ export component GuideContentView inherits Rectangle {
                                                     }
                                                 }
 
-                                                Text {
+                                                step-txt := Text {
+                                                    x: root.is-persian ? 0px : 28px;
+                                                    y: 0px;
+                                                    width: Math.max(40px, parent.width - 28px);
                                                     text: st;
                                                     font-family: root.ui-font-family;
                                                     font-size: 12px;
                                                     color: Tokens.text-primary;
                                                     wrap: word-wrap;
-                                                    horizontal-stretch: 1;
                                                     horizontal-alignment: root.is-persian ? right : left;
                                                 }
 
                                                 if root.is-persian: Rectangle {
+                                                    x: parent.width - 20px;
+                                                    y: 1px;
                                                     width: 20px;
                                                     height: 20px;
-                                                    y: 1px;
                                                     border-radius: 4px;
                                                     background: Tokens.bg-raised;
                                                     border-width: 1px;

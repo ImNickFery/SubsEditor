@@ -162,10 +162,25 @@ impl SubtitleFormat for VttFormat {
         warnings: &mut Vec<ParseWarning>,
     ) -> Result<Subtitle> {
         let mut sub = Subtitle::new();
-        let blocks: Vec<&str> = text.split("\n\n").collect();
+        // Split into blocks separated by one or more blank (including whitespace-only) lines.
+        let mut blocks: Vec<String> = Vec::new();
+        let mut cur: Vec<&str> = Vec::new();
+        for line in text.split('\n') {
+            if line.trim().is_empty() {
+                if !cur.is_empty() {
+                    blocks.push(cur.join("\n"));
+                    cur.clear();
+                }
+            } else {
+                cur.push(line);
+            }
+        }
+        if !cur.is_empty() {
+            blocks.push(cur.join("\n"));
+        }
 
         for (b_idx, raw_block) in blocks.iter().enumerate() {
-            let block = raw_block.trim_matches('\n');
+            let block = raw_block.as_str();
             if block.trim().is_empty() {
                 continue;
             }

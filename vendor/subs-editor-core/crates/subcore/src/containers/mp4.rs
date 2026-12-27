@@ -82,7 +82,9 @@ pub fn extract_track(bytes: &[u8], track_number: u64) -> Result<Subtitle> {
             .find(|(first, _, _)| chunk_num >= *first)
             .map(|(_, spc, _)| *spc as usize)
             .unwrap_or(1);
-        let mut offset = trk.chunk_offsets[ci] as usize;
+        let Ok(mut offset) = usize::try_from(trk.chunk_offsets[ci]) else {
+            break;
+        };
 
         for _ in 0..samples_per_chunk {
             if sample_idx >= trk.sample_sizes.len() {
@@ -90,13 +92,24 @@ pub fn extract_track(bytes: &[u8], track_number: u64) -> Result<Subtitle> {
             }
             let sz = trk.sample_sizes[sample_idx] as usize;
             let dur_ticks = durations.get(sample_idx).copied().unwrap_or(0);
-            let start_us = ((time_ticks as u128 * 1_000_000) / trk.timescale as u128) as i64;
-            let end_us = (((time_ticks + dur_ticks) as u128 * 1_000_000) / trk.timescale as u128) as i64;
-            time_ticks += dur_ticks;
+            let start_us = ((time_ticks as u128 * 1_000_000) / trk.timescale as u128)
+                .min(i64::MAX as u128) as i64;
+            let next_ticks = time_ticks.saturating_add(dur_ticks);
+            let end_us = ((next_ticks as u128 * 1_000_000) / trk.timescale as u128)
+                .min(i64::MAX as u128) as i64;
+            time_ticks = next_ticks;
 
-            if offset + sz <= bytes.len() {
-                let sample = &bytes[offset..offset + sz];
-                if let Some(text) = decode_tx3g_sample(sample)
+            let Some(sample_end) = offset.checked_add(sz) else {
+                break;
+            };
+            if sample_end <= bytes.len() {
+                let sample = &bytes[offset..sample_end];
+                let decoded = match trk.info.codec_id.as_str() {
+                    "wvtt" => decode_wvtt_sample(sample),
+                    "stpp" => decode_stpp_sample(sample),
+                    _ => decode_tx3g_sample(sample),
+                };
+                if let Some(text) = decoded
                     && !text.trim().is_empty()
                 {
                     sub.cues.push(Cue::new(
@@ -107,7 +120,7 @@ pub fn extract_track(bytes: &[u8], track_number: u64) -> Result<Subtitle> {
                     ));
                 }
             }
-            offset += sz;
+            offset = sample_end;
             sample_idx += 1;
         }
     }
@@ -120,9 +133,51 @@ fn decode_tx3g_sample(sample: &[u8]) -> Option<String> {
         return None;
     }
     let text_len = u16::from_be_bytes([sample[0], sample[1]]) as usize;
-    let end = (2 + text_len).min(sample.len());
+    let end = 2usize.saturating_add(text_len).min(sample.len());
     let text = String::from_utf8_lossy(&sample[2..end]).to_string();
     Some(text)
+}
+
+fn decode_wvtt_sample(sample: &[u8]) -> Option<String> {
+    let mut parts = Vec::new();
+    for (kind, body) in iter_boxes(sample) {
+        if &kind == b"vttc" {
+            for (ck, cb) in iter_boxes(body) {
+                if &ck == b"payl" {
+                    let t = String::from_utf8_lossy(cb).trim().to_string();
+                    if !t.is_empty() {
+                        parts.push(t);
+                    }
+                }
+            }
+        }
+    }
+    if parts.is_empty() {
+        None
+    } else {
+        Some(parts.join("\n"))
+    }
+}
+
+fn decode_stpp_sample(sample: &[u8]) -> Option<String> {
+    let xml = String::from_utf8_lossy(sample);
+    let mut warnings = Vec::new();
+    if let Ok(sub) = crate::formats::SubtitleFormat::parse(
+        &crate::formats::ttml::TtmlFormat,
+        &xml,
+        None,
+        &mut warnings,
+    ) && !sub.cues.is_empty()
+    {
+        return Some(
+            sub.cues
+                .into_iter()
+                .map(|c| c.text)
+                .collect::<Vec<_>>()
+                .join("\n"),
+        );
+    }
+    None
 }
 
 fn parse_tracks(bytes: &[u8]) -> Result<Vec<Mp4Track>> {
@@ -138,7 +193,7 @@ fn parse_tracks(bytes: &[u8]) -> Result<Vec<Mp4Track>> {
         if &kind == b"moov" {
             for (tk, tb) in iter_boxes(body) {
                 if &tk == b"trak"
-                    && let Some(trk) = parse_trak(tb)
+                    && let Some(trk) = parse_trak(tb, bytes.len())
                 {
                     tracks.push(trk);
                 }
@@ -148,7 +203,7 @@ fn parse_tracks(bytes: &[u8]) -> Result<Vec<Mp4Track>> {
     Ok(tracks)
 }
 
-fn parse_trak(body: &[u8]) -> Option<Mp4Track> {
+fn parse_trak(body: &[u8], file_len: usize) -> Option<Mp4Track> {
     let mut track_id = 0u64;
     let mut handler = [0u8; 4];
     let mut timescale = 1_000u64;
@@ -189,6 +244,7 @@ fn parse_trak(body: &[u8]) -> Option<Mp4Track> {
                                 if &nk == b"stbl" {
                                     parse_stbl(
                                         nb,
+                                        file_len,
                                         &mut codec_id,
                                         &mut stts,
                                         &mut stsc,
@@ -229,6 +285,7 @@ fn parse_trak(body: &[u8]) -> Option<Mp4Track> {
 
 fn parse_stbl(
     stbl: &[u8],
+    file_len: usize,
     codec_id: &mut String,
     stts: &mut Vec<(u32, u32)>,
     stsc: &mut Vec<(u32, u32, u32)>,
@@ -269,7 +326,10 @@ fn parse_stbl(
                 let default_sz = read_u32_be(&b[4..8]);
                 let count = read_u32_be(&b[8..12]) as usize;
                 if default_sz > 0 {
-                    sample_sizes.resize(count, default_sz);
+                    // Guard against OOM from crafted `stsz` declaring billions of samples in a tiny file.
+                    let max_possible = file_len / (default_sz as usize).max(1);
+                    let bounded = count.min(max_possible).min(1_000_000);
+                    sample_sizes.resize(bounded, default_sz);
                 } else {
                     for i in 0..count {
                         let off = 12 + i * 4;
@@ -316,17 +376,23 @@ fn iter_boxes(bytes: &[u8]) -> Vec<([u8; 4], &[u8])> {
             if pos + 16 > bytes.len() {
                 break;
             }
-            (16usize, read_u64_be(&bytes[pos + 8..pos + 16]) as usize)
+            let Ok(len) = usize::try_from(read_u64_be(&bytes[pos + 8..pos + 16])) else {
+                break;
+            };
+            (16usize, len)
         } else if size32 == 0 {
             (8usize, bytes.len() - pos)
         } else {
             (8usize, size32 as usize)
         };
-        if box_len < hdr_len || pos + box_len > bytes.len() {
+        let Some(end) = pos.checked_add(box_len) else {
+            break;
+        };
+        if box_len < hdr_len || end > bytes.len() {
             break;
         }
-        out.push((kind, &bytes[pos + hdr_len..pos + box_len]));
-        pos += box_len;
+        out.push((kind, &bytes[pos + hdr_len..end]));
+        pos = end;
     }
     out
 }

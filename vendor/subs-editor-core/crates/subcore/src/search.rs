@@ -158,23 +158,30 @@ fn find_in_text(text: &str, query: &str, opts: &SearchOptions) -> Vec<(usize, us
 }
 
 fn build_tag_mask(text: &str) -> Vec<bool> {
-    let mut mask = vec![false; text.len()];
-    let mut in_angle = false;
-    let mut in_brace = false;
-    for (idx, b) in text.bytes().enumerate() {
-        if b == b'<' {
-            in_angle = true;
-        } else if b == b'{' {
-            in_brace = true;
+    let bytes = text.as_bytes();
+    let mut mask = vec![false; bytes.len()];
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let close = match bytes[i] {
+            b'<' => b'>',
+            b'{' => b'}',
+            _ => {
+                i += 1;
+                continue;
+            }
+        };
+        if let Some(rel) = bytes[i + 1..].iter().position(|&b| b == close) {
+            let end = i + 1 + rel;
+            // Only treat as a tag if there is no nested opener before the closer.
+            if !bytes[i + 1..end].contains(&bytes[i]) {
+                for slot in &mut mask[i..=end] {
+                    *slot = true;
+                }
+                i = end + 1;
+                continue;
+            }
         }
-        if in_angle || in_brace {
-            mask[idx] = true;
-        }
-        if b == b'>' {
-            in_angle = false;
-        } else if b == b'}' {
-            in_brace = false;
-        }
+        i += 1;
     }
     mask
 }

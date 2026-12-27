@@ -329,13 +329,19 @@ impl<'a> Parser<'a> {
                         {
                             self.i += 2;
                             let low = self.hex4()?;
-                            let full = 0x10000
-                                + (((cp as u32 - 0xD800) << 10) | (low as u32 - 0xDC00));
-                            if let Some(ch) = char::from_u32(full) {
-                                out.push(ch);
+                            if (0xDC00..=0xDFFF).contains(&low) {
+                                let full = 0x10000
+                                    + (((cp as u32 - 0xD800) << 10) | (low as u32 - 0xDC00));
+                                if let Some(ch) = char::from_u32(full) {
+                                    out.push(ch);
+                                }
+                            } else {
+                                out.push(char::REPLACEMENT_CHARACTER);
                             }
                         } else if let Some(ch) = char::from_u32(cp as u32) {
                             out.push(ch);
+                        } else {
+                            out.push(char::REPLACEMENT_CHARACTER);
                         }
                     }
                     other => out.push(other as char),

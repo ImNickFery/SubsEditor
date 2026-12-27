@@ -330,15 +330,15 @@ pub fn encode_with(text: &str, encoding: Encoding) -> Result<Vec<u8>> {
             }
             Ok(out)
         }
-        Encoding::Windows1256 => Ok(encode_table(text, &WIN1256_HIGH)),
-        Encoding::Windows1252 => Ok(encode_table(text, &WIN1252_HIGH)),
-        Encoding::Windows1250 => Ok(encode_table(text, &WIN1250_HIGH)),
-        Encoding::Windows1251 => Ok(encode_table(text, &WIN1251_HIGH)),
-        Encoding::Windows1253 => Ok(encode_table(text, &WIN1253_HIGH)),
-        Encoding::Windows1254 => Ok(encode_table(text, &WIN1254_HIGH)),
-        Encoding::Windows1255 => Ok(encode_table(text, &WIN1255_HIGH)),
-        Encoding::Koi8R => Ok(encode_table(text, &KOI8R_HIGH)),
-        Encoding::Iso8859_2 => Ok(encode_table(text, &ISO8859_2_HIGH)),
+        Encoding::Windows1256 => Ok(encode_table(text, &WIN1256_HIGH, true)),
+        Encoding::Windows1252 => Ok(encode_table(text, &WIN1252_HIGH, false)),
+        Encoding::Windows1250 => Ok(encode_table(text, &WIN1250_HIGH, false)),
+        Encoding::Windows1251 => Ok(encode_table(text, &WIN1251_HIGH, false)),
+        Encoding::Windows1253 => Ok(encode_table(text, &WIN1253_HIGH, false)),
+        Encoding::Windows1254 => Ok(encode_table(text, &WIN1254_HIGH, false)),
+        Encoding::Windows1255 => Ok(encode_table(text, &WIN1255_HIGH, false)),
+        Encoding::Koi8R => Ok(encode_table(text, &KOI8R_HIGH, false)),
+        Encoding::Iso8859_2 => Ok(encode_table(text, &ISO8859_2_HIGH, false)),
         Encoding::Iso8859_1 => Ok(text
             .chars()
             .map(|c| if (c as u32) <= 0xFF { c as u8 } else { b'?' })
@@ -407,14 +407,14 @@ fn decode_table(bytes: &[u8], table: &[char; 128]) -> String {
     out
 }
 
-fn encode_table(text: &str, table: &[char; 128]) -> Vec<u8> {
+fn encode_table(text: &str, table: &[char; 128], map_persian_yeh: bool) -> Vec<u8> {
     let mut out = Vec::with_capacity(text.len());
     for ch in text.chars() {
         if (ch as u32) < 0x80 {
             out.push(ch as u8);
         } else if let Some(idx) = table.iter().position(|&t| t == ch) {
             out.push((idx + 0x80) as u8);
-        } else if ch == 'ی' {
+        } else if map_persian_yeh && ch == 'ی' {
             // Standard legacy Windows-1256 convention (matches Subtitle Edit): map Persian Yeh to 0xED (`ي`).
             out.push(0xED);
         } else {

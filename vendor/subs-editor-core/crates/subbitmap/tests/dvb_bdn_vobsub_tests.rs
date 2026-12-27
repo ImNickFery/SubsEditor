@@ -208,3 +208,57 @@ fn pgs_exports_to_bdn_xml_and_valid_png() {
     assert_eq!(rep.subtitle.cues[0].extra.get("bdn_y").map(String::as_str), Some("801"));
     assert_eq!(rep.subtitle.cues[0].extra.get("bdn_forced").map(String::as_str), Some("True"));
 }
+
+#[test]
+fn audit_v011_vobsub_multipacket_spu_and_non_ascii_idx_color() {
+    // 1. Non-ASCII 6-byte string must return None, never panic on char boundary
+    assert!(subbitmap::vobsub::parse_idx_hex_color("あい").is_none());
+
+    // 2. Multi-packet DVD SPU (packet 1 -> packet 2 with STP_DSP pointing to itself) must terminate!
+    let mut spu = vec![0u8; 4]; // header placeholder
+    spu.extend_from_slice(&[0x40, 0x40]); // minimal 2-byte RLE
+    let ctrl1_off = spu.len(); // 6
+    let ctrl2_off = ctrl1_off + 20; // 26
+    // Packet 1: date=0, next=ctrl2_off, SET_COLOR, SET_ALPHA, SET_DAREA (2x2), SET_DSPXA, STA_DSP, END
+    spu.extend_from_slice(&[
+        0x00, 0x00,
+        (ctrl2_off >> 8) as u8, ctrl2_off as u8,
+        0x03, 0x32, 0x10,
+        0x04, 0xFF, 0xF0,
+        0x05, 0x00, 0x00, 0x01, 0x00, 0x00, 0x01,
+        0x06, 0x00, 0x04, 0x00, 0x05,
+        0x01, 0xFF,
+    ]);
+    let actual_ctrl2 = spu.len();
+    // Fix next pointer in packet 1
+    spu[ctrl1_off + 2] = (actual_ctrl2 >> 8) as u8;
+    spu[ctrl1_off + 3] = actual_ctrl2 as u8;
+    // Packet 2: date=100, next=actual_ctrl2 (self = end of chain), STP_DSP (0x02), END (0xFF)
+    spu.extend_from_slice(&[
+        0x00, 100,
+        (actual_ctrl2 >> 8) as u8, actual_ctrl2 as u8,
+        0x02, 0xFF,
+    ]);
+    let total = spu.len() as u16;
+    spu[0..2].copy_from_slice(&total.to_be_bytes());
+    spu[2..4].copy_from_slice(&(ctrl1_off as u16).to_be_bytes());
+
+    let pal = vec![RgbaColor::WHITE; 16];
+    let cue = decode_vobsub_spu(&spu, &pal, Timestamp::ZERO).unwrap();
+    assert_eq!(cue.bitmap.width, 2);
+    assert_eq!(cue.bitmap.height, 2);
+    assert!(cue.end > Timestamp::from_millis(1000));
+}
+
+#[test]
+fn audit_v011_dvbsub_dds_max_u16_does_not_overflow() {
+    let mut raw = Vec::new();
+    // DDS with 0xFFFF width & height (would panic before saturating_add)
+    let mut dds = vec![0x00u8];
+    dds.extend_from_slice(&0xFFFFu16.to_be_bytes());
+    dds.extend_from_slice(&0xFFFFu16.to_be_bytes());
+    push_dvb_seg(&mut raw, 0x14, 1, &dds);
+    push_dvb_seg(&mut raw, 0x80, 1, &[]);
+    let (dds_out, _) = decode_dvbsub_segments(&raw);
+    assert_eq!(dds_out.unwrap().width, u16::MAX);
+}

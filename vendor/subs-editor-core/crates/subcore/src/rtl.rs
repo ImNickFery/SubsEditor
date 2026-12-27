@@ -353,7 +353,33 @@ fn split_outer_markup(line: &str) -> (&str, &str, &str) {
 /// - Optional conversion of Arabic-Indic (`٠-٩`) / ASCII digits (`0-9`) to Persian digits (`۰-۹`)
 pub fn normalize_persian(text: &str, convert_digits_to_persian: bool) -> String {
     let mut s = String::with_capacity(text.len());
+    let mut in_angle = false;
+    let mut in_brace = false;
     for ch in text.chars() {
+        if ch == '<' {
+            in_angle = true;
+            s.push(ch);
+            continue;
+        }
+        if ch == '>' && in_angle {
+            in_angle = false;
+            s.push(ch);
+            continue;
+        }
+        if ch == '{' {
+            in_brace = true;
+            s.push(ch);
+            continue;
+        }
+        if ch == '}' && in_brace {
+            in_brace = false;
+            s.push(ch);
+            continue;
+        }
+        if in_angle || in_brace {
+            s.push(ch);
+            continue;
+        }
         match ch {
             'ي' | 'ى' => s.push('ی'),
             'ك' => s.push('ک'),
