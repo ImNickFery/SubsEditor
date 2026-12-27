@@ -1931,11 +1931,17 @@ fn format_browser_search_status(res: &FileSearchResult, is_persian: bool) -> Str
         };
     }
     let cap_suffix = if res.truncated { "+" } else { "" };
-    if res.similar_count > 0 {
+    if res.similar_count > 0 && res.exact_count > 0 {
         if is_persian {
-            format!("{total}{cap_suffix} نتیجه · {} مشابه", res.similar_count)
+            format!("{} دقیق · {} مشابه{cap_suffix}", res.exact_count, res.similar_count)
         } else {
-            format!("{total}{cap_suffix} found · {} similar", res.similar_count)
+            format!("{} exact · {} similar{cap_suffix}", res.exact_count, res.similar_count)
+        }
+    } else if res.similar_count > 0 {
+        if is_persian {
+            format!("{} نتیجه مشابه{cap_suffix}", res.similar_count)
+        } else {
+            format!("{} similar{cap_suffix}", res.similar_count)
         }
     } else if is_persian {
         format!("{total}{cap_suffix} نتیجه")
