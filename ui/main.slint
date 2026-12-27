@@ -146,6 +146,10 @@ export component AppWindow inherits Window {
     in property <string> browser-title: "Select file";
     in property <bool> browser-folder-mode: false;
     in-out property <string> browser-dir: "";
+    in-out property <string> browser-search-query: "";
+    in property <int> browser-search-scope: 1;
+    in property <bool> browser-search-busy: false;
+    in property <string> browser-search-status: "";
     in property <string> browser-error: "";
     in property <[ShortcutData]> browser-shortcuts;
     in property <[DirEntryData]> browser-entries;
@@ -159,6 +163,11 @@ export component AppWindow inherits Window {
     in property <string> export-folder: "";
     in property <string> export-status: "";
     in property <bool> export-ok: false;
+    in property <string> export-txt-preview: "";
+    in property <string> export-txt-stats: "";
+    in property <bool> export-txt-is-rtl: false;
+    in property <bool> export-txt-truncated: false;
+    in property <bool> export-txt-copied: false;
 
     // Search & Replace / Regex state
     in-out property <string> search-find-text: "";
@@ -327,6 +336,8 @@ export component AppWindow inherits Window {
     callback close-browser();
     callback browser-navigate(string);
     callback browser-go-up();
+    callback browser-search-changed(string);
+    callback browser-set-search-scope(int);
     callback browser-select-entry(string, bool);
     callback browser-confirm-folder(string);
     callback open-export();
@@ -335,6 +346,7 @@ export component AppWindow inherits Window {
     callback export-set-encoding(int);
     callback export-set-rtl-mode(int);
     callback export-toggle-strip-styles();
+    callback export-copy-txt();
     callback export-pick-folder();
     callback perform-export(string);
     callback open-sync();
@@ -718,11 +730,17 @@ export component AppWindow inherits Window {
                 export-folder: root.export-folder;
                 export-status: root.export-status;
                 export-ok: root.export-ok;
+                txt-preview: root.export-txt-preview;
+                txt-stats: root.export-txt-stats;
+                txt-is-rtl: root.export-txt-is-rtl;
+                txt-truncated: root.export-txt-truncated;
+                txt-copied: root.export-txt-copied;
                 close => { root.close-export(); }
                 set-format(i) => { root.export-set-format(i); }
                 set-encoding(i) => { root.export-set-encoding(i); }
                 set-rtl-mode(i) => { root.export-set-rtl-mode(i); }
                 toggle-strip-styles => { root.export-toggle-strip-styles(); }
+                copy-txt => { root.export-copy-txt(); }
                 pick-folder => { root.export-pick-folder(); }
                 perform-export(name) => { root.perform-export(name); }
             }
@@ -839,12 +857,18 @@ export component AppWindow inherits Window {
                 title-text: root.browser-title;
                 folder-mode: root.browser-folder-mode;
                 current-dir <=> root.browser-dir;
+                search-query <=> root.browser-search-query;
+                search-scope: root.browser-search-scope;
+                search-busy: root.browser-search-busy;
+                search-status: root.browser-search-status;
                 error-text: root.browser-error;
                 shortcuts: root.browser-shortcuts;
                 entries: root.browser-entries;
                 close => { root.close-browser(); }
                 navigate-dir(p) => { root.browser-navigate(p); }
                 go-up => { root.browser-go-up(); }
+                search-changed(q) => { root.browser-search-changed(q); }
+                set-search-scope(sc) => { root.browser-set-search-scope(sc); }
                 select-entry(p, is-dir) => { root.browser-select-entry(p, is-dir); }
                 confirm-folder(p) => { root.browser-confirm-folder(p); }
                 grant-storage => { root.grant-storage(); }

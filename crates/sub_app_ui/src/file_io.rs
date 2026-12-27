@@ -1,11 +1,14 @@
 //! Pure Rust cross-platform file browser, quick folder shortcuts, subtitle import
 //! (auto-detecting format + encoding via `subcore`), and flexible export-anywhere writer.
 
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use subcore::encoding::Encoding;
 use subcore::formats::{FormatRegistry, ParseOptions, ParseReport, SaveOptions};
 use subcore::model::Subtitle;
+use subcore::richtext::strip_tags;
 use subcore::rtl::{BidiMode, apply_bidi_mode};
 
 /// Filter mode for the built-in file browser.
@@ -34,7 +37,7 @@ impl BrowsePurpose {
     }
 }
 
-/// One row shown inside the built-in directory browser.
+/// One row shown inside the built-in directory browser or smart file search.
 #[derive(Debug, Clone)]
 pub struct DirEntryItem {
     /// Display name (filename or folder name).
@@ -45,6 +48,10 @@ pub struct DirEntryItem {
     pub is_dir: bool,
     /// Compact size label (e.g. `142 MB` or `48 KB`).
     pub size_label: String,
+    /// Optional compact parent folder path shown during recursive device search.
+    pub parent_label: String,
+    /// Optional similarity label (`"Similar"` / `"مشابه"`) for fuzzy matches.
+    pub match_badge: String,
 }
 
 /// Quick folder shortcuts suitable for translators on Android and Desktop.
@@ -142,6 +149,8 @@ pub fn list_directory(dir: &Path, purpose: BrowsePurpose) -> Result<Vec<DirEntry
                 full_path: path.to_string_lossy().to_string(),
                 is_dir: true,
                 size_label: "Folder".to_string(),
+                parent_label: String::new(),
+                match_badge: String::new(),
             });
         } else if !purpose.is_folder_mode() {
             let ext = path
@@ -162,6 +171,8 @@ pub fn list_directory(dir: &Path, purpose: BrowsePurpose) -> Result<Vec<DirEntry
                     full_path: path.to_string_lossy().to_string(),
                     is_dir: false,
                     size_label: fmt_size(meta.len()),
+                    parent_label: String::new(),
+                    match_badge: String::new(),
                 });
             }
         }
@@ -171,6 +182,429 @@ pub fn list_directory(dir: &Path, purpose: BrowsePurpose) -> Result<Vec<DirEntry
     files.sort_by_key(|a| a.name.to_lowercase());
     dirs.extend(files);
     Ok(dirs)
+}
+
+/// Normalizes a filename or search query for separator-insensitive & Persian/Arabic matching.
+fn normalize_search_text(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut prev_space = true;
+    for raw in input.chars() {
+        let ch = match raw {
+            'ي' | 'ى' | 'ئ' => 'ی',
+            'ك' => 'ک',
+            'أ' | 'إ' | 'آ' => 'ا',
+            'ة' => 'ه',
+            '\u{200c}' | '.' | '_' | '-' | '/' | '\\' | '[' | ']' | '(' | ')' | '+' | ':' | ',' => ' ',
+            c => c,
+        };
+        if ch.is_whitespace() {
+            if !prev_space {
+                out.push(' ');
+                prev_space = true;
+            }
+        } else {
+            for lc in ch.to_lowercase() {
+                out.push(lc);
+            }
+            prev_space = false;
+        }
+    }
+    if out.ends_with(' ') {
+        out.pop();
+    }
+    out
+}
+
+/// Bounded Levenshtein edit distance between two lowercase character slices.
+fn edit_distance(a: &[char], b: &[char]) -> usize {
+    if a.is_empty() {
+        return b.len();
+    }
+    if b.is_empty() {
+        return a.len();
+    }
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    let mut curr = vec![0usize; b.len() + 1];
+    for (i, ca) in a.iter().enumerate() {
+        curr[0] = i + 1;
+        for (j, cb) in b.iter().enumerate() {
+            let cost = usize::from(ca != cb);
+            curr[j + 1] = (prev[j + 1] + 1).min(curr[j] + 1).min(prev[j] + cost);
+        }
+        std::mem::swap(&mut prev, &mut curr);
+    }
+    prev[b.len()]
+}
+
+/// Checks if `needle` appears in `hay` as an ordered subsequence (e.g. `"nttt"` in `"notailtotell"`).
+fn is_subsequence(needle: &str, hay: &str) -> bool {
+    if needle.chars().count() < 2 {
+        return false;
+    }
+    let mut it = hay.chars();
+    for nc in needle.chars() {
+        if !it.any(|hc| hc == nc) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Scores how well `file_name` matches `query`. Returns `(score, is_similar_fuzzy)`.
+pub fn score_file_match(file_name: &str, query: &str) -> Option<(u32, bool)> {
+    let q_norm = normalize_search_text(query);
+    if q_norm.is_empty() {
+        return Some((1000, false));
+    }
+    let stem = Path::new(file_name)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or(file_name);
+    let stem_norm = normalize_search_text(stem);
+    let full_norm = normalize_search_text(file_name);
+
+    // Tier 1: Exact, prefix, or contiguous substring match
+    if stem_norm == q_norm || full_norm == q_norm {
+        return Some((1000, false));
+    }
+    if stem_norm.starts_with(&q_norm) {
+        let len_pen = stem_norm.len().saturating_sub(q_norm.len()).min(80) as u32;
+        return Some((940 - len_pen, false));
+    }
+    if let Some(pos) = full_norm.find(&q_norm) {
+        let pos_pen = (pos.min(60) as u32) * 2;
+        let len_pen = full_norm.len().saturating_sub(q_norm.len()).min(60) as u32;
+        return Some((860u32.saturating_sub(pos_pen + len_pen), false));
+    }
+
+    // Tier 2: Multi-token AND match (any word order, e.g. "e03 boss")
+    let q_tokens: Vec<&str> = q_norm.split(' ').filter(|t| !t.is_empty()).collect();
+    if !q_tokens.is_empty() && q_tokens.iter().all(|tok| full_norm.contains(tok)) {
+        let len_pen = full_norm.len().saturating_sub(q_norm.len()).min(60) as u32;
+        return Some((740u32.saturating_sub(len_pen), false));
+    }
+
+    // Tier 3: Compact subsequence match (ignores separators/spaces, e.g. "mydmn" -> "My.Demon")
+    let q_compact: String = q_norm.chars().filter(|c| !c.is_whitespace()).collect();
+    let f_compact: String = full_norm.chars().filter(|c| !c.is_whitespace()).collect();
+    if q_compact.chars().count() >= 3 && f_compact.contains(&q_compact) {
+        return Some((640, true));
+    }
+    if q_compact.chars().count() >= 3 && is_subsequence(&q_compact, &f_compact) {
+        return Some((510, true));
+    }
+
+    // Tier 4: Typo-tolerant fuzzy similarity against filename word tokens
+    let f_tokens: Vec<Vec<char>> = full_norm
+        .split(' ')
+        .filter(|t| !t.is_empty())
+        .map(|t| t.chars().collect())
+        .collect();
+    if f_tokens.is_empty() || q_tokens.is_empty() {
+        return None;
+    }
+    let mut matched = 0usize;
+    let mut score_acc = 0.0f32;
+    for qt in &q_tokens {
+        let qc: Vec<char> = qt.chars().collect();
+        if qc.len() < 2 {
+            continue;
+        }
+        let max_dist = match qc.len() {
+            0..=2 => 0,
+            3..=5 => 1,
+            6..=9 => 2,
+            _ => 3,
+        };
+        let mut best_sim = 0.0f32;
+        if full_norm.contains(qt) {
+            best_sim = 1.0;
+        } else {
+            for ft in &f_tokens {
+                if ft.len() + max_dist < qc.len() || qc.len() + max_dist < ft.len() {
+                    continue;
+                }
+                let dist = edit_distance(&qc, ft);
+                if dist <= max_dist {
+                    let denom = qc.len().max(ft.len()).max(1) as f32;
+                    let sim = (1.0 - dist as f32 / denom).max(0.0);
+                    if sim > best_sim {
+                        best_sim = sim;
+                    }
+                }
+            }
+        }
+        if best_sim >= 0.55 {
+            matched += 1;
+            score_acc += best_sim;
+        }
+    }
+    let sig_tokens = q_tokens.iter().filter(|t| t.chars().count() >= 2).count().max(1);
+    if matched == 0 {
+        return None;
+    }
+    let ratio = matched as f32 / sig_tokens as f32;
+    if matched == sig_tokens {
+        let avg = score_acc / matched as f32;
+        Some((320 + (avg * 170.0) as u32, true))
+    } else if sig_tokens >= 2 && score_acc >= 0.72 {
+        Some((150 + (ratio * 140.0) as u32, true))
+    } else {
+        None
+    }
+}
+
+fn matches_purpose(path: &Path, is_dir: bool, purpose: BrowsePurpose) -> bool {
+    if is_dir {
+        return purpose.is_folder_mode();
+    }
+    if purpose.is_folder_mode() {
+        return false;
+    }
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    match purpose {
+        BrowsePurpose::Video | BrowsePurpose::VideoToolInputVideo => is_video_ext(&ext),
+        BrowsePurpose::ReferenceSub
+        | BrowsePurpose::TranslatedSub
+        | BrowsePurpose::VideoToolInputSub => is_sub_ext(&ext),
+        BrowsePurpose::ExportFolder | BrowsePurpose::VideoToolOutputFolder => false,
+    }
+}
+
+fn should_skip_search_dir(path: &Path, name: &str) -> bool {
+    if name.starts_with('.') {
+        return true;
+    }
+    let low = name.to_ascii_lowercase();
+    if matches!(
+        low.as_str(),
+        "node_modules" | "target" | "cache" | "code cache" | "temp" | "tmp" | "appdata" | "$recycle.bin"
+    ) {
+        return true;
+    }
+    let full = path.to_string_lossy();
+    let full_low = full.to_ascii_lowercase();
+    full_low.contains("/android/data")
+        || full_low.contains("/android/obb")
+        || full_low.contains("\\android\\data")
+        || full_low.contains("\\android\\obb")
+}
+
+fn compact_parent_label(path: &Path) -> String {
+    let Some(parent) = path.parent() else {
+        return String::new();
+    };
+    let s = parent.to_string_lossy().to_string();
+    for prefix in ["/storage/emulated/0/", "/sdcard/"] {
+        if let Some(rest) = s.strip_prefix(prefix) {
+            return rest.to_string();
+        }
+    }
+    if let Some(home) = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")) {
+        let hs = home.to_string_lossy();
+        if let Some(rest) = s.strip_prefix(hs.as_ref()) {
+            return rest.trim_start_matches(['/', '\\']).to_string();
+        }
+    }
+    s
+}
+
+/// Summary of a completed local file search.
+#[derive(Debug, Clone)]
+pub struct FileSearchResult {
+    /// Ranked matching rows (exact matches first, then similar/fuzzy matches).
+    pub entries: Vec<DirEntryItem>,
+    /// Number of exact / token-complete matches.
+    pub exact_count: usize,
+    /// Number of fuzzy / similar matches.
+    pub similar_count: usize,
+    /// `true` when capped early for responsiveness on very large storage trees.
+    pub truncated: bool,
+}
+
+/// Instant fuzzy/similar search inside a single directory (keeps matching folders & files).
+pub fn search_files_in_dir(
+    dir: &Path,
+    purpose: BrowsePurpose,
+    query: &str,
+    is_persian: bool,
+) -> Result<FileSearchResult, String> {
+    let items = list_directory(dir, purpose)?;
+    let sim_lbl = if is_persian { "مشابه" } else { "Similar" };
+    let mut scored: Vec<(u32, bool, DirEntryItem)> = Vec::new();
+    for mut item in items {
+        if let Some((score, is_sim)) = score_file_match(&item.name, query) {
+            if is_sim {
+                item.match_badge = sim_lbl.to_string();
+            }
+            scored.push((score, is_sim, item));
+        }
+    }
+    scored.sort_by(|a, b| {
+        b.0.cmp(&a.0)
+            .then_with(|| b.2.is_dir.cmp(&a.2.is_dir))
+            .then_with(|| a.2.name.to_lowercase().cmp(&b.2.name.to_lowercase()))
+    });
+    let exact_count = scored.iter().filter(|(_, sim, _)| !*sim).count();
+    let similar_count = scored.len().saturating_sub(exact_count);
+    let entries = scored.into_iter().take(120).map(|(_, _, item)| item).collect();
+    Ok(FileSearchResult {
+        entries,
+        exact_count,
+        similar_count,
+        truncated: false,
+    })
+}
+
+/// Recursive smart search across device storage roots (cancellable via `cancel_gen`).
+pub fn search_files_on_device(
+    priority_dir: &Path,
+    purpose: BrowsePurpose,
+    query: &str,
+    is_persian: bool,
+    gen_id: u64,
+    cancel_gen: &AtomicU64,
+) -> FileSearchResult {
+    const MAX_RESULTS: usize = 100;
+    const MAX_VISITED: usize = 28_000;
+    const MAX_DEPTH: usize = 8;
+
+    let mut roots: Vec<PathBuf> = Vec::new();
+    if priority_dir.exists() {
+        roots.push(priority_dir.to_path_buf());
+    }
+    for (_, p) in quick_folders() {
+        if p.exists() && !roots.contains(&p) {
+            roots.push(p);
+        }
+    }
+    #[cfg(target_os = "android")]
+    {
+        for extra in ["/sdcard/Telegram", "/sdcard/Android/media"] {
+            let p = PathBuf::from(extra);
+            if p.exists() && !roots.contains(&p) {
+                roots.push(p);
+            }
+        }
+    }
+
+    let sim_lbl = if is_persian { "مشابه" } else { "Similar" };
+    let mut seen_paths: HashSet<PathBuf> = HashSet::new();
+    let mut scored: Vec<(u32, bool, DirEntryItem)> = Vec::new();
+    let mut stack: Vec<(PathBuf, usize)> = Vec::new();
+    let mut visited = 0usize;
+    let mut truncated = false;
+
+    for root in roots {
+        if cancel_gen.load(Ordering::SeqCst) != gen_id {
+            return FileSearchResult {
+                entries: Vec::new(),
+                exact_count: 0,
+                similar_count: 0,
+                truncated: false,
+            };
+        }
+        stack.push((root, 0));
+        while let Some((dir, depth)) = stack.pop() {
+            if cancel_gen.load(Ordering::SeqCst) != gen_id {
+                return FileSearchResult {
+                    entries: Vec::new(),
+                    exact_count: 0,
+                    similar_count: 0,
+                    truncated: false,
+                };
+            }
+            if visited >= MAX_VISITED {
+                truncated = true;
+                break;
+            }
+            let Ok(rd) = fs::read_dir(&dir) else {
+                continue;
+            };
+            for entry in rd.flatten() {
+                visited += 1;
+                if visited >= MAX_VISITED {
+                    truncated = true;
+                    break;
+                }
+                let path = entry.path();
+                if !seen_paths.insert(path.clone()) {
+                    continue;
+                }
+                let name = entry.file_name().to_string_lossy().to_string();
+                let Ok(meta) = entry.metadata() else {
+                    continue;
+                };
+                if meta.is_dir() {
+                    if should_skip_search_dir(&path, &name) {
+                        continue;
+                    }
+                    if matches_purpose(&path, true, purpose)
+                        && let Some((score, is_sim)) = score_file_match(&name, query)
+                    {
+                        scored.push((
+                            score,
+                            is_sim,
+                            DirEntryItem {
+                                name: name.clone(),
+                                full_path: path.to_string_lossy().to_string(),
+                                is_dir: true,
+                                size_label: "Folder".to_string(),
+                                parent_label: compact_parent_label(&path),
+                                match_badge: if is_sim { sim_lbl.to_string() } else { String::new() },
+                            },
+                        ));
+                    }
+                    if depth < MAX_DEPTH {
+                        stack.push((path, depth + 1));
+                    }
+                } else if matches_purpose(&path, false, purpose)
+                    && let Some((score, is_sim)) = score_file_match(&name, query)
+                {
+                    scored.push((
+                        score,
+                        is_sim,
+                        DirEntryItem {
+                            name,
+                            full_path: path.to_string_lossy().to_string(),
+                            is_dir: false,
+                            size_label: fmt_size(meta.len()),
+                            parent_label: compact_parent_label(&path),
+                            match_badge: if is_sim { sim_lbl.to_string() } else { String::new() },
+                        },
+                    ));
+                }
+            }
+            if truncated {
+                break;
+            }
+        }
+        if truncated {
+            break;
+        }
+    }
+
+    scored.sort_by(|a, b| {
+        b.0.cmp(&a.0)
+            .then_with(|| b.2.is_dir.cmp(&a.2.is_dir))
+            .then_with(|| a.2.name.to_lowercase().cmp(&b.2.name.to_lowercase()))
+    });
+    let total_exact = scored.iter().filter(|(_, sim, _)| !*sim).count();
+    let total_sim = scored.len().saturating_sub(total_exact);
+    let capped = scored.into_iter().take(MAX_RESULTS).collect::<Vec<_>>();
+    let exact_count = capped.iter().filter(|(_, sim, _)| !*sim).count().min(total_exact);
+    let similar_count = capped.len().saturating_sub(exact_count).min(total_sim);
+    let entries = capped.into_iter().map(|(_, _, item)| item).collect();
+    FileSearchResult {
+        entries,
+        exact_count,
+        similar_count,
+        truncated,
+    }
 }
 
 /// Imports any subtitle file with automatic format + encoding detection via `subcore`.
@@ -217,8 +651,44 @@ pub fn align_reference_texts(target: &Subtitle, reference: &Subtitle) -> Vec<Str
         .collect()
 }
 
-/// Exports `subtitle` to `folder / file_name` with the chosen format, encoding, BiDi mode,
-/// cross-format style conversion (`SRT ↔ ASS ↔ VTT`), and optional `strip_styles` plain TV-safe mode.
+fn fmt_txt_timecode(ms: i64) -> String {
+    let clamped = ms.max(0);
+    let h = clamped / 3_600_000;
+    let m = (clamped % 3_600_000) / 60_000;
+    let s = (clamped % 60_000) / 1_000;
+    let millis = clamped % 1_000;
+    format!("{h:02}:{m:02}:{s:02}.{millis:03}")
+}
+
+/// Formats a subtitle cleanly as plain UTF-8 text (with optional timecodes and BiDi markers).
+pub fn format_subtitle_as_txt(
+    subtitle: &Subtitle,
+    include_timecodes: bool,
+    rtl_mode_idx: i32,
+) -> String {
+    let bidi = match rtl_mode_idx {
+        1 => BidiMode::PrefixRlm,
+        2 => BidiMode::RlePdf,
+        _ => BidiMode::Strip,
+    };
+    let mut blocks: Vec<String> = Vec::with_capacity(subtitle.cues.len());
+    for cue in &subtitle.cues {
+        let stripped = strip_tags(&cue.text).replace("\\N", "\n").replace("\\n", "\n");
+        let clean = apply_bidi_mode(stripped.trim(), bidi);
+        if include_timecodes {
+            let start = fmt_txt_timecode(cue.start.as_millis_rounded());
+            let end = fmt_txt_timecode(cue.end.as_millis_rounded());
+            blocks.push(format!("[{start} -> {end}]\n{clean}"));
+        } else if !clean.is_empty() {
+            blocks.push(clean);
+        }
+    }
+    blocks.join("\n\n")
+}
+
+/// Exports `subtitle` to `folder / file_name` with the chosen format (`SRT`/`ASS`/`VTT`/`TXT`),
+/// encoding, BiDi mode, cross-format style conversion (`SRT ↔ ASS ↔ VTT`), and optional
+/// `strip_styles` plain TV-safe mode (or `include_timecodes` when `format_idx == 3`).
 #[allow(clippy::too_many_arguments)]
 pub fn export_subtitle_file(
     subtitle: &Subtitle,
@@ -233,6 +703,7 @@ pub fn export_subtitle_file(
     let (fmt_id, ext) = match format_idx {
         1 => ("ass", "ass"),
         2 => ("vtt", "vtt"),
+        3 => ("txt", "txt"),
         _ => ("srt", "srt"),
     };
     let encoding = match encoding_idx {
@@ -251,7 +722,7 @@ pub fn export_subtitle_file(
         clean_name = format!("translated.{ext}");
     } else {
         let lower = clean_name.to_ascii_lowercase();
-        for old_ext in [".srt", ".ass", ".ssa", ".vtt", ".sbv", ".sub"] {
+        for old_ext in [".srt", ".ass", ".ssa", ".vtt", ".sbv", ".sub", ".txt"] {
             if lower.ends_with(old_ext) {
                 let keep = clean_name.len().saturating_sub(old_ext.len());
                 clean_name.truncate(keep);
@@ -261,14 +732,23 @@ pub fn export_subtitle_file(
         clean_name = format!("{clean_name}.{ext}");
     }
 
+    fs::create_dir_all(folder).map_err(|e| format!("Cannot create folder: {e}"))?;
+    let dest = folder.join(clean_name);
+
+    if fmt_id == "txt" {
+        let text = format_subtitle_as_txt(subtitle, strip_styles, rtl_mode_idx);
+        let bytes_out = subcore::encoding::encode_with(&text, encoding)
+            .map_err(|e| format!("TXT encoding failed: {e}"))?;
+        fs::write(&dest, &bytes_out).map_err(|e| format!("TXT export failed: {e}"))?;
+        return Ok((dest, bytes_out.len() as u64));
+    }
+
     let mut out_doc =
         sub_app_core::prepare_subtitle_for_export(subtitle, fmt_id, strip_styles, default_font);
     for cue in &mut out_doc.cues {
         cue.text = apply_bidi_mode(&cue.text, bidi);
     }
 
-    fs::create_dir_all(folder).map_err(|e| format!("Cannot create folder: {e}"))?;
-    let dest = folder.join(clean_name);
     let reg = FormatRegistry::with_builtins();
     let opts = SaveOptions {
         encoding,
@@ -279,4 +759,42 @@ pub fn export_subtitle_file(
         .map_err(|e| format!("Export failed: {e}"))?;
     let bytes = fs::metadata(&dest).map(|m| m.len()).unwrap_or(0);
     Ok((dest, bytes))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use subcore::model::Cue;
+    use subcore::time::Timestamp;
+
+    #[test]
+    fn fuzzy_file_search_ranks_exact_and_similar() {
+        let (exact_s, exact_sim) =
+            score_file_match("No.Tail.to.Tell.S01E01.1080p.mkv", "no tail").expect("exact");
+        let (tok_s, tok_sim) =
+            score_file_match("What.a.Boss.Wants.S01E03.WEBDL.srt", "e03 boss").expect("tokens");
+        let (fuzzy_s, fuzzy_sim) =
+            score_file_match("My.Demon.S01E01.540p.NF.mkv", "my demn").expect("fuzzy");
+        assert!(!exact_sim);
+        assert!(!tok_sim);
+        assert!(fuzzy_sim);
+        assert!(exact_s > tok_s);
+        assert!(tok_s > fuzzy_s);
+        assert!(score_file_match("completely_different.srt", "zxyqwv").is_none());
+    }
+
+    #[test]
+    fn txt_export_strips_tags_and_supports_timecodes() {
+        let mut sub = Subtitle::default();
+        sub.cues.push(Cue::new(
+            1,
+            Timestamp::from_millis(1200),
+            Timestamp::from_millis(3500),
+            "<i>سلام دنیا</i>",
+        ));
+        let plain = format_subtitle_as_txt(&sub, false, 0);
+        assert_eq!(plain, "سلام دنیا");
+        let timed = format_subtitle_as_txt(&sub, true, 0);
+        assert_eq!(timed, "[00:00:01.200 -> 00:00:03.500]\nسلام دنیا");
+    }
 }

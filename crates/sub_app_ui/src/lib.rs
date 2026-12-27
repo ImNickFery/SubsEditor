@@ -13,8 +13,9 @@ mod updater_client;
 mod video_tools;
 
 use file_io::{
-    BrowsePurpose, align_reference_texts, default_start_dir, export_subtitle_file,
-    import_subtitle_bytes, import_subtitle_file, list_directory, quick_folders,
+    BrowsePurpose, DirEntryItem, FileSearchResult, align_reference_texts, default_start_dir,
+    export_subtitle_file, format_subtitle_as_txt, import_subtitle_bytes, import_subtitle_file,
+    list_directory, quick_folders, search_files_in_dir, search_files_on_device,
 };
 use media_engine::{
     FrameFetcher, VideoProbe, extract_audio_waveform_window, extract_embedded_subtitle,
@@ -51,10 +52,10 @@ use subcore::model::Subtitle;
 use subcore::qc::{QcProfile, QcSeverity};
 use subcore::time::{FrameRate, Timestamp};
 use updater_client::{
-    UpdateCheckOutcome, app_temp_dir, autosave_dir, check_for_update_blocking, current_version,
-    download_asset_blocking, ensure_android_storage_access, install_downloaded_package,
-    load_recent_projects, load_settings, now_epoch_secs, save_recent_projects, save_settings,
-    waveform_cache_dir,
+    UpdateCheckOutcome, app_temp_dir, autosave_dir, check_for_update_blocking,
+    copy_text_to_clipboard, current_version, download_asset_blocking,
+    ensure_android_storage_access, install_downloaded_package, load_recent_projects, load_settings,
+    now_epoch_secs, save_recent_projects, save_settings, waveform_cache_dir,
 };
 use video_tools::{
     OutputContainer, SoftsubSource, SoftsubTrackSpec, VideoJobCancelHandle, VideoJobOutcome,
@@ -142,11 +143,14 @@ struct UiState {
     disk_ref_path: Option<PathBuf>,
     browse_purpose: BrowsePurpose,
     browser_dir: PathBuf,
+    browser_search_query: String,
+    browser_search_scope: i32,
     export_folder: PathBuf,
     export_format_idx: i32,
     export_encoding_idx: i32,
     export_rtl_mode_idx: i32,
     export_strip_styles: bool,
+    export_txt_copied_until: Option<std::time::Instant>,
     shift_scope: i32,
     search_query: SearchQuery,
     selected_main_track: i32,
@@ -247,11 +251,14 @@ impl UiState {
             disk_ref_path: None,
             browse_purpose: BrowsePurpose::Video,
             browser_dir: start_dir.clone(),
+            browser_search_query: String::new(),
+            browser_search_scope: 1,
             export_folder: start_dir.clone(),
             export_format_idx: 0,
             export_encoding_idx: 0,
             export_rtl_mode_idx: 0,
             export_strip_styles: false,
+            export_txt_copied_until: None,
             shift_scope: 0,
             search_query: SearchQuery::default(),
             selected_main_track: -1,
@@ -1899,6 +1906,78 @@ fn jump_to_cue_index(
     show_toast(ui, msg, 1);
 }
 
+fn map_dir_entries(items: Vec<DirEntryItem>) -> ModelRc<DirEntryData> {
+    let rows: Vec<DirEntryData> = items
+        .into_iter()
+        .map(|e| DirEntryData {
+            name: e.name.into(),
+            full_path: e.full_path.into(),
+            is_dir: e.is_dir,
+            size_label: e.size_label.into(),
+            parent_label: e.parent_label.into(),
+            match_badge: e.match_badge.into(),
+        })
+        .collect();
+    ModelRc::new(VecModel::from(rows))
+}
+
+fn format_browser_search_status(res: &FileSearchResult, is_persian: bool) -> String {
+    let total = res.entries.len();
+    if total == 0 {
+        return if is_persian {
+            "نتیجه‌ای پیدا نشد".to_string()
+        } else {
+            "No matches found".to_string()
+        };
+    }
+    let cap_suffix = if res.truncated { "+" } else { "" };
+    if res.similar_count > 0 {
+        if is_persian {
+            format!("{total}{cap_suffix} نتیجه · {} مشابه", res.similar_count)
+        } else {
+            format!("{total}{cap_suffix} found · {} similar", res.similar_count)
+        }
+    } else if is_persian {
+        format!("{total}{cap_suffix} نتیجه")
+    } else {
+        format!("{total}{cap_suffix} found")
+    }
+}
+
+fn refresh_export_txt_preview(ui: &AppWindow, state: &UiState) {
+    if state.export_format_idx != 3 {
+        return;
+    }
+    let full = format_subtitle_as_txt(
+        &state.ctrl.subtitle,
+        state.export_strip_styles,
+        state.export_rtl_mode_idx,
+    );
+    let total_chars = full.chars().count();
+    let cue_count = state.ctrl.subtitle.cues.len();
+    const MAX_PREVIEW_CHARS: usize = 24_000;
+    let (preview, truncated) = if total_chars > MAX_PREVIEW_CHARS {
+        let cut_byte = full
+            .char_indices()
+            .nth(MAX_PREVIEW_CHARS)
+            .map(|(i, _)| i)
+            .unwrap_or(full.len());
+        (full[..cut_byte].to_string(), true)
+    } else {
+        (full, false)
+    };
+    let stats = if state.settings.ui_persian {
+        format!("{cue_count} خط · {total_chars} کاراکتر")
+    } else {
+        format!("{cue_count} cues · {total_chars} chars")
+    };
+    let is_rtl = state.settings.resolve_cue_rtl(&preview);
+    ui.set_export_txt_preview(SharedString::from(preview));
+    ui.set_export_txt_stats(SharedString::from(stats));
+    ui.set_export_txt_is_rtl(is_rtl);
+    ui.set_export_txt_truncated(truncated);
+}
+
 fn refresh_browser_ui(ui: &AppWindow, state: &UiState) {
     let title = match state.browse_purpose {
         BrowsePurpose::Video => {
@@ -1926,6 +2005,8 @@ fn refresh_browser_ui(ui: &AppWindow, state: &UiState) {
     ui.set_browser_title(SharedString::from(title));
     ui.set_browser_folder_mode(state.browse_purpose.is_folder_mode());
     ui.set_browser_dir(SharedString::from(state.browser_dir.to_string_lossy().as_ref()));
+    ui.set_browser_search_query(SharedString::from(state.browser_search_query.as_str()));
+    ui.set_browser_search_scope(state.browser_search_scope);
 
     let sc: Vec<ShortcutData> = quick_folders()
         .into_iter()
@@ -1938,16 +2019,7 @@ fn refresh_browser_ui(ui: &AppWindow, state: &UiState) {
 
     match list_directory(&state.browser_dir, state.browse_purpose) {
         Ok(items) => {
-            let rows: Vec<DirEntryData> = items
-                .into_iter()
-                .map(|e| DirEntryData {
-                    name: e.name.into(),
-                    full_path: e.full_path.into(),
-                    is_dir: e.is_dir,
-                    size_label: e.size_label.into(),
-                })
-                .collect();
-            ui.set_browser_entries(ModelRc::new(VecModel::from(rows)));
+            ui.set_browser_entries(map_dir_entries(items));
             ui.set_browser_error(SharedString::from(""));
         }
         Err(err) => {
@@ -2544,6 +2616,8 @@ fn spawn_online_waveform_window(
         }
     });
 }
+type SharedBrowserSearch = Arc<Mutex<Option<(u64, FileSearchResult)>>>;
+
 type SharedOnlineConnect =
     Arc<Mutex<Option<(u64, Result<(ResolvedOnlineMedia, Option<VideoProbe>, bool), String>)>>>;
 
@@ -2600,8 +2674,10 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
     let shared_online_waveform: SharedOnlineWaveform = Arc::new(Mutex::new(None));
     let shared_recent_hydration: SharedRecentHydration = Arc::new(Mutex::new(None));
     let shared_online_connect: SharedOnlineConnect = Arc::new(Mutex::new(None));
+    let shared_browser_search: SharedBrowserSearch = Arc::new(Mutex::new(None));
     let waveform_gen: Arc<AtomicU64> = Arc::new(AtomicU64::new(0));
     let online_gen: Arc<AtomicU64> = Arc::new(AtomicU64::new(0));
+    let browser_search_gen: Arc<AtomicU64> = Arc::new(AtomicU64::new(0));
     let vt_running_flag: Arc<AtomicBool> = Arc::new(AtomicBool::new(false));
     let vt_cancel_handle: Arc<Mutex<Option<VideoJobCancelHandle>>> = Arc::new(Mutex::new(None));
 
@@ -2642,8 +2718,10 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         let sow = Arc::clone(&shared_online_waveform);
         let sh = Arc::clone(&shared_recent_hydration);
         let so = Arc::clone(&shared_online_connect);
+        let sbs = Arc::clone(&shared_browser_search);
         let wg = Arc::clone(&waveform_gen);
         let og = Arc::clone(&online_gen);
+        let bsg = Arc::clone(&browser_search_gen);
         let st = Rc::clone(&state);
         let pb = Rc::clone(&playback);
         let uw = ui.as_weak();
@@ -2889,6 +2967,33 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                             "ONLINE".to_string()
                         };
                         u.set_video_online_status_label(SharedString::from(badge));
+                    }
+                }
+
+                // Poll completed recursive device file search results
+                let bsearch_ready = sbs.lock().ok().and_then(|mut g| g.take());
+                if let Some((gen_id, res)) = bsearch_ready
+                    && gen_id == bsg.load(Ordering::SeqCst)
+                    && let Some(u) = uw.upgrade()
+                {
+                    let is_fa = st.borrow().settings.ui_persian;
+                    u.set_browser_search_busy(false);
+                    u.set_browser_search_status(SharedString::from(format_browser_search_status(
+                        &res, is_fa,
+                    )));
+                    u.set_browser_entries(map_dir_entries(res.entries));
+                }
+
+                // Clear temporary TXT "Copied" checkmark state after ~2 seconds
+                {
+                    let mut s = st.borrow_mut();
+                    if let Some(until) = s.export_txt_copied_until
+                        && std::time::Instant::now() >= until
+                    {
+                        s.export_txt_copied_until = None;
+                        if let Some(u) = uw.upgrade() {
+                            u.set_export_txt_copied(false);
+                        }
                     }
                 }
 
@@ -3660,10 +3765,15 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         });
     }
     {
+        let st = Rc::clone(&state);
         let uw = ui_weak.clone();
         ui.on_open_export(move || {
+            let mut s = st.borrow_mut();
+            s.export_txt_copied_until = None;
             if let Some(u) = uw.upgrade() {
                 u.set_export_status(SharedString::from(""));
+                u.set_export_txt_copied(false);
+                refresh_export_txt_preview(&u, &s);
                 u.set_export_open(true);
             }
         });
@@ -4329,11 +4439,16 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         ($cb:ident, $purpose:expr) => {{
             let st = Rc::clone(&state);
             let uw = ui_weak.clone();
+            let bsg = Arc::clone(&browser_search_gen);
             ui.$cb(move || {
                 let _ = ensure_android_storage_access();
+                bsg.fetch_add(1, Ordering::SeqCst);
                 let mut s = st.borrow_mut();
                 s.browse_purpose = $purpose;
+                s.browser_search_query.clear();
                 if let Some(u) = uw.upgrade() {
+                    u.set_browser_search_busy(false);
+                    u.set_browser_search_status(SharedString::from(""));
                     refresh_browser_ui(&u, &s);
                     u.set_browser_open(true);
                 }
@@ -4856,34 +4971,139 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
 
     {
         let uw = ui_weak.clone();
+        let bsg = Arc::clone(&browser_search_gen);
         ui.on_close_browser(move || {
+            bsg.fetch_add(1, Ordering::SeqCst);
             if let Some(u) = uw.upgrade() {
+                u.set_browser_search_busy(false);
                 u.set_browser_open(false);
             }
         });
     }
+    let run_browser_search = {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        let sbs = Arc::clone(&shared_browser_search);
+        let bsg = Arc::clone(&browser_search_gen);
+        Rc::new(move || {
+            let (query, scope, dir, purpose, is_fa) = {
+                let s = st.borrow();
+                (
+                    s.browser_search_query.trim().to_string(),
+                    s.browser_search_scope,
+                    s.browser_dir.clone(),
+                    s.browse_purpose,
+                    s.settings.ui_persian,
+                )
+            };
+            let my_gen = bsg.fetch_add(1, Ordering::SeqCst) + 1;
+            if let Ok(mut guard) = sbs.lock() {
+                *guard = None;
+            }
+            let Some(u) = uw.upgrade() else {
+                return;
+            };
+            if query.is_empty() {
+                u.set_browser_search_busy(false);
+                u.set_browser_search_status(SharedString::from(""));
+                let s = st.borrow();
+                refresh_browser_ui(&u, &s);
+                return;
+            }
+            if scope == 0 {
+                u.set_browser_search_busy(false);
+                match search_files_in_dir(&dir, purpose, &query, is_fa) {
+                    Ok(res) => {
+                        u.set_browser_search_status(SharedString::from(
+                            format_browser_search_status(&res, is_fa),
+                        ));
+                        u.set_browser_entries(map_dir_entries(res.entries));
+                        u.set_browser_error(SharedString::from(""));
+                    }
+                    Err(e) => {
+                        u.set_browser_search_status(SharedString::from(""));
+                        u.set_browser_error(SharedString::from(e));
+                    }
+                }
+            } else {
+                u.set_browser_search_busy(true);
+                u.set_browser_search_status(SharedString::from(if is_fa {
+                    "در حال جستجو در حافظه گوشی..."
+                } else {
+                    "Searching device storage..."
+                }));
+                let sbs_bg = Arc::clone(&sbs);
+                let bsg_bg = Arc::clone(&bsg);
+                std::thread::spawn(move || {
+                    let res = search_files_on_device(&dir, purpose, &query, is_fa, my_gen, &bsg_bg);
+                    if bsg_bg.load(Ordering::SeqCst) == my_gen
+                        && let Ok(mut guard) = sbs_bg.lock()
+                    {
+                        *guard = Some((my_gen, res));
+                    }
+                });
+            }
+        })
+    };
     {
         let st = Rc::clone(&state);
         let uw = ui_weak.clone();
+        let bsg = Arc::clone(&browser_search_gen);
+        let rbs = Rc::clone(&run_browser_search);
         ui.on_browser_navigate(move |dir_str| {
             let mut s = st.borrow_mut();
             s.browser_dir = PathBuf::from(dir_str.as_str());
-            if let Some(u) = uw.upgrade() {
-                refresh_browser_ui(&u, &s);
+            if s.browser_search_query.trim().is_empty() || s.browser_search_scope == 1 {
+                bsg.fetch_add(1, Ordering::SeqCst);
+                s.browser_search_query.clear();
+                if let Some(u) = uw.upgrade() {
+                    u.set_browser_search_busy(false);
+                    u.set_browser_search_status(SharedString::from(""));
+                    refresh_browser_ui(&u, &s);
+                }
+            } else {
+                drop(s);
+                rbs();
             }
         });
     }
     {
         let st = Rc::clone(&state);
         let uw = ui_weak.clone();
+        let bsg = Arc::clone(&browser_search_gen);
         ui.on_browser_go_up(move || {
+            bsg.fetch_add(1, Ordering::SeqCst);
             let mut s = st.borrow_mut();
+            s.browser_search_query.clear();
             if let Some(parent) = s.browser_dir.parent().map(PathBuf::from) {
                 s.browser_dir = parent;
             }
             if let Some(u) = uw.upgrade() {
+                u.set_browser_search_busy(false);
+                u.set_browser_search_status(SharedString::from(""));
                 refresh_browser_ui(&u, &s);
             }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let rbs = Rc::clone(&run_browser_search);
+        ui.on_browser_search_changed(move |q| {
+            st.borrow_mut().browser_search_query = q.to_string();
+            rbs();
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        let rbs = Rc::clone(&run_browser_search);
+        ui.on_browser_set_search_scope(move |scope| {
+            let clamped = scope.clamp(0, 1);
+            st.borrow_mut().browser_search_scope = clamped;
+            if let Some(u) = uw.upgrade() {
+                u.set_browser_search_scope(clamped);
+            }
+            rbs();
         });
     }
     {
@@ -4912,12 +5132,17 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         let sw = Arc::clone(&shared_waveform);
         let wg = Arc::clone(&waveform_gen);
         let og = Arc::clone(&online_gen);
+        let bsg = Arc::clone(&browser_search_gen);
         ui.on_browser_select_entry(move |full_path, is_dir| {
             let path = PathBuf::from(full_path.as_str());
+            bsg.fetch_add(1, Ordering::SeqCst);
             if is_dir {
                 let mut s = st.borrow_mut();
                 s.browser_dir = path;
+                s.browser_search_query.clear();
                 if let Some(u) = uw.upgrade() {
+                    u.set_browser_search_busy(false);
+                    u.set_browser_search_status(SharedString::from(""));
                     refresh_browser_ui(&u, &s);
                 }
                 return;
@@ -5307,23 +5532,94 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         });
     }
 
-    wire!(on_export_set_format, |s: &mut UiState, idx: i32| {
-        s.export_format_idx = idx;
-    });
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_export_set_format(move |idx| {
+            let mut s = st.borrow_mut();
+            s.export_format_idx = idx;
+            s.export_txt_copied_until = None;
+            if let Some(u) = uw.upgrade() {
+                u.set_export_txt_copied(false);
+                sync_to_window(&u, &s);
+                refresh_export_txt_preview(&u, &s);
+            }
+        });
+    }
     wire!(on_export_set_encoding, |s: &mut UiState, idx: i32| {
         s.export_encoding_idx = idx;
     });
-    wire!(on_export_set_rtl_mode, |s: &mut UiState, idx: i32| {
-        s.export_rtl_mode_idx = idx;
-    });
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_export_set_rtl_mode(move |idx| {
+            let mut s = st.borrow_mut();
+            s.export_rtl_mode_idx = idx;
+            s.export_txt_copied_until = None;
+            if let Some(u) = uw.upgrade() {
+                u.set_export_txt_copied(false);
+                sync_to_window(&u, &s);
+                refresh_export_txt_preview(&u, &s);
+            }
+        });
+    }
     {
         let st = Rc::clone(&state);
         let uw = ui_weak.clone();
         ui.on_export_toggle_strip_styles(move || {
             let mut s = st.borrow_mut();
             s.export_strip_styles = !s.export_strip_styles;
+            s.export_txt_copied_until = None;
             if let Some(u) = uw.upgrade() {
+                u.set_export_txt_copied(false);
                 sync_to_window(&u, &s);
+                refresh_export_txt_preview(&u, &s);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_export_copy_txt(move || {
+            let mut s = st.borrow_mut();
+            let is_fa = s.settings.ui_persian;
+            let full = format_subtitle_as_txt(
+                &s.ctrl.subtitle,
+                s.export_strip_styles,
+                s.export_rtl_mode_idx,
+            );
+            if full.is_empty() {
+                if let Some(u) = uw.upgrade() {
+                    show_toast(
+                        &u,
+                        if is_fa { "متنی برای کپی وجود ندارد" } else { "Nothing to copy" },
+                        TOAST_WARN,
+                    );
+                }
+                return;
+            }
+            match copy_text_to_clipboard(&full) {
+                Ok(()) => {
+                    s.export_txt_copied_until =
+                        Some(std::time::Instant::now() + std::time::Duration::from_secs(2));
+                    if let Some(u) = uw.upgrade() {
+                        u.set_export_txt_copied(true);
+                        show_toast(
+                            &u,
+                            if is_fa {
+                                "کل متن TXT در کلیپ‌بورد کپی شد"
+                            } else {
+                                "Copied full TXT to clipboard"
+                            },
+                            TOAST_OK,
+                        );
+                    }
+                }
+                Err(e) => {
+                    if let Some(u) = uw.upgrade() {
+                        show_toast(&u, e, TOAST_ERR);
+                    }
+                }
             }
         });
     }

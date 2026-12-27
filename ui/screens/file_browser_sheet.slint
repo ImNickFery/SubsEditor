@@ -1,13 +1,17 @@
 import { Tokens, DirEntryData, ShortcutData } from "../tokens.slint";
-import { CloseIcon, FolderIcon } from "../components/icons.slint";
+import { CloseIcon, FolderIcon, SearchIcon } from "../components/icons.slint";
 
-// Built-in pure Rust cross-platform file & folder browser (Android / Windows / macOS / Linux).
+// Built-in pure Rust cross-platform file & folder browser with smart fuzzy/similar search.
 export component FileBrowserSheet inherits Rectangle {
     in property <bool> is-persian: false;
     in property <string> ui-font-family: "";
     in property <string> title-text: "Select file";
     in property <bool> folder-mode: false;
     in-out property <string> current-dir: "";
+    in-out property <string> search-query: "";
+    in property <int> search-scope: 1; // 0 = Current folder, 1 = Entire device
+    in property <bool> search-busy: false;
+    in property <string> search-status: "";
     in property <string> error-text: "";
     in property <[ShortcutData]> shortcuts;
     in property <[DirEntryData]> entries;
@@ -15,6 +19,8 @@ export component FileBrowserSheet inherits Rectangle {
     callback close();
     callback navigate-dir(string);
     callback go-up();
+    callback search-changed(string);
+    callback set-search-scope(int);
     callback select-entry(string, bool);
     callback confirm-folder(string);
     callback grant-storage();
@@ -123,6 +129,147 @@ export component FileBrowserSheet inherits Rectangle {
                 }
             }
 
+            // Smart fuzzy/similar file search bar (This folder | All device)
+            Rectangle {
+                background: Tokens.bg-base;
+                VerticalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    padding-top: 7px;
+                    padding-bottom: 7px;
+                    spacing: 6px;
+
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            min-width: 0px;
+                            height: 36px;
+                            border-radius: Tokens.radius-sm;
+                            background: Tokens.bg-card;
+                            border-width: 1px;
+                            border-color: fb-search-input.has-focus ? Tokens.qc-ok : Tokens.border-strong;
+                            clip: true;
+
+                            HorizontalLayout {
+                                padding-left: 8px;
+                                padding-right: 4px;
+                                spacing: 6px;
+                                SearchIcon {
+                                    width: 14px; height: 14px;
+                                    y: (parent.height - self.height) / 2;
+                                    icon-color: root.search-query != "" ? Tokens.qc-ok : Tokens.text-muted;
+                                }
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                    min-width: 0px;
+                                    clip: true;
+                                    if root.search-query == "": Text {
+                                        x: 0px;
+                                        width: parent.width;
+                                        height: parent.height;
+                                        text: root.search-scope == 1
+                                            ? (root.is-persian ? "جستجوی فایل در کل گوشی..." : "Search files across device...")
+                                            : (root.is-persian ? "جستجو در همین پوشه..." : "Filter current folder...");
+                                        font-family: root.ui-font-family;
+                                        font-size: 11.5px;
+                                        color: Tokens.text-muted;
+                                        vertical-alignment: center;
+                                        horizontal-alignment: root.is-persian ? right : left;
+                                        overflow: elide;
+                                    }
+                                    fb-search-input := TextInput {
+                                        x: 0px;
+                                        width: parent.width;
+                                        height: parent.height;
+                                        text <=> root.search-query;
+                                        font-family: root.ui-font-family;
+                                        font-size: 12px;
+                                        color: Tokens.text-primary;
+                                        single-line: true;
+                                        vertical-alignment: center;
+                                        edited => { root.search-changed(self.text); }
+                                        accepted => { root.search-changed(self.text); }
+                                    }
+                                }
+                                if root.search-query != "": Rectangle {
+                                    width: 26px; height: 26px; y: 4px;
+                                    border-radius: 4px;
+                                    CloseIcon {
+                                        width: 12px; height: 12px;
+                                        x: (parent.width - self.width) / 2;
+                                        y: (parent.height - self.height) / 2;
+                                        icon-color: Tokens.text-muted;
+                                    }
+                                    TouchArea {
+                                        clicked => {
+                                            root.search-query = "";
+                                            root.search-changed("");
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Compact 2-way Scope Switch: Folder | Device
+                        Rectangle {
+                            height: 36px;
+                            border-radius: Tokens.radius-sm;
+                            background: Tokens.bg-card;
+                            border-width: 1px;
+                            border-color: Tokens.border-hairline;
+                            HorizontalLayout {
+                                padding: 2px;
+                                spacing: 2px;
+                                Rectangle {
+                                    border-radius: Tokens.radius-xs;
+                                    background: root.search-scope == 0 ? Tokens.bg-active : transparent;
+                                    HorizontalLayout {
+                                        padding-left: 7px; padding-right: 7px;
+                                        Text {
+                                            text: root.is-persian ? "پوشه" : "Folder";
+                                            font-family: root.ui-font-family;
+                                            font-size: 10.5px;
+                                            font-weight: root.search-scope == 0 ? 600 : 400;
+                                            color: root.search-scope == 0 ? Tokens.text-primary : Tokens.text-muted;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                    TouchArea { clicked => { root.set-search-scope(0); } }
+                                }
+                                Rectangle {
+                                    border-radius: Tokens.radius-xs;
+                                    background: root.search-scope == 1 ? Tokens.chip-ok-bg : transparent;
+                                    border-width: root.search-scope == 1 ? 1px : 0px;
+                                    border-color: Tokens.chip-ok-border;
+                                    HorizontalLayout {
+                                        padding-left: 7px; padding-right: 7px;
+                                        Text {
+                                            text: root.is-persian ? "کل گوشی" : "Device";
+                                            font-family: root.ui-font-family;
+                                            font-size: 10.5px;
+                                            font-weight: root.search-scope == 1 ? 600 : 400;
+                                            color: root.search-scope == 1 ? Tokens.chip-ok-text : Tokens.text-muted;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                    TouchArea { clicked => { root.set-search-scope(1); } }
+                                }
+                            }
+                        }
+                    }
+
+                    if root.search-status != "": Text {
+                        text: root.search-status;
+                        font-family: root.ui-font-family;
+                        font-size: 10.5px;
+                        color: root.search-busy ? Tokens.amber-accent : Tokens.text-muted;
+                        horizontal-alignment: root.is-persian ? right : left;
+                        overflow: elide;
+                    }
+                }
+            }
+
             Rectangle { height: 1px; background: Tokens.border-hairline; }
 
             if root.error-text != "": Rectangle {
@@ -148,8 +295,25 @@ export component FileBrowserSheet inherits Rectangle {
                 content-width: self.width;
                 VerticalLayout {
                     alignment: start;
+                    if root.search-query != "" && !root.search-busy && root.entries.length == 0: Rectangle {
+                        height: 92px;
+                        Text {
+                            width: parent.width - 32px;
+                            x: 16px;
+                            text: root.is-persian
+                                ? "فایل هم‌نام یا مشابهی پیدا نشد.\nعبارت کوتاه‌تر یا کلیدواژه دیگری امتحان کنید."
+                                : "No exact or similar files found.\nTry a shorter keyword or switch to Device scope.";
+                            font-family: root.ui-font-family;
+                            font-size: 12px;
+                            color: Tokens.text-muted;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            wrap: word-wrap;
+                        }
+                    }
+
                     for e in root.entries: Rectangle {
-                        height: 50px;
+                        height: e.parent-label != "" ? 58px : 50px;
                         background: touch.has-hover ? Tokens.bg-raised : transparent;
                         HorizontalLayout {
                             padding-left: 14px;
@@ -159,13 +323,47 @@ export component FileBrowserSheet inherits Rectangle {
                                 y: (parent.height - self.height) / 2;
                                 icon-color: Tokens.text-secondary;
                             }
-                            Text {
-                                text: e.name;
-                                font-size: 13px;
-                                color: e.is-dir ? Tokens.text-primary : Tokens.text-secondary;
+                            VerticalLayout {
                                 horizontal-stretch: 1;
-                                vertical-alignment: center;
-                                overflow: elide;
+                                alignment: center;
+                                spacing: 2px;
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    Text {
+                                        text: e.name;
+                                        font-size: 13px;
+                                        color: e.is-dir ? Tokens.text-primary : Tokens.text-secondary;
+                                        horizontal-stretch: 1;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                    }
+                                    if e.match-badge != "": Rectangle {
+                                        height: 17px;
+                                        y: (parent.height - self.height) / 2;
+                                        border-radius: 4px;
+                                        background: Tokens.pill-bg;
+                                        border-width: 1px;
+                                        border-color: Tokens.ref-border;
+                                        HorizontalLayout {
+                                            padding-left: 5px;
+                                            padding-right: 5px;
+                                            Text {
+                                                text: e.match-badge;
+                                                font-family: root.ui-font-family;
+                                                font-size: 9px;
+                                                font-weight: 600;
+                                                color: Tokens.ref-label;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                    }
+                                }
+                                if e.parent-label != "": Text {
+                                    text: e.parent-label;
+                                    font-size: 10px;
+                                    color: Tokens.text-muted;
+                                    overflow: elide;
+                                }
                             }
                             Text {
                                 text: e.size-label;

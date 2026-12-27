@@ -1009,3 +1009,122 @@ pub fn ensure_android_storage_access() -> Result<bool, String> {
 pub fn ensure_android_storage_access() -> Result<bool, String> {
     Ok(true)
 }
+
+/// Copies UTF-8 plain text into the OS clipboard (pure Rust Android `ClipboardManager` JNI or Desktop `arboard`).
+#[cfg(target_os = "android")]
+pub fn copy_text_to_clipboard(text: &str) -> Result<(), String> {
+    use jni::objects::JValue;
+    use jni::{jni_sig, jni_str};
+
+    if ANDROID_BRIDGE.get().is_none() {
+        return Err("Android runtime handle unavailable".to_string());
+    }
+    let owned_text = text.to_string();
+
+    let (tx, rx) = std::sync::mpsc::sync_channel::<Result<(), String>>(1);
+    std::thread::spawn(move || {
+        let Some((vm, activity_ref)) = ANDROID_BRIDGE.get() else {
+            let _ = tx.send(Err("Android runtime handle unavailable".to_string()));
+            return;
+        };
+        let activity = activity_ref.as_obj();
+        let attached: Result<Result<(), String>, jni::errors::Error> =
+            vm.attach_current_thread(|env| {
+                // Ensure this helper thread has an Android Looper before touching ClipboardManager.
+                if let Ok(looper_cls) = env.find_class(jni_str!("android/os/Looper")) {
+                    let my_looper = env
+                        .call_static_method(
+                            &looper_cls,
+                            jni_str!("myLooper"),
+                            jni_sig!("()Landroid/os/Looper;"),
+                            &[],
+                        )
+                        .and_then(|v| v.l())
+                        .ok();
+                    if my_looper.is_none_or(|o| o.is_null()) {
+                        let _ = env.call_static_method(
+                            &looper_cls,
+                            jni_str!("prepare"),
+                            jni_sig!("()V"),
+                            &[],
+                        );
+                    }
+                    env.exception_clear();
+                }
+
+                let Ok(svc_name) = env.new_string("clipboard") else {
+                    return Ok(Err("new_string clipboard failed".to_string()));
+                };
+                let cm = match env
+                    .call_method(
+                        activity,
+                        jni_str!("getSystemService"),
+                        jni_sig!("(Ljava/lang/String;)Ljava/lang/Object;"),
+                        &[JValue::Object(svc_name.as_ref())],
+                    )
+                    .and_then(|v| v.l())
+                {
+                    Ok(v) if !v.is_null() => v,
+                    Ok(_) => return Ok(Err("ClipboardManager returned null".to_string())),
+                    Err(e) => {
+                        env.exception_clear();
+                        return Ok(Err(format!("getSystemService failed: {e}")));
+                    }
+                };
+                let Ok(clip_cls) = env.find_class(jni_str!("android/content/ClipData")) else {
+                    env.exception_clear();
+                    return Ok(Err("find_class ClipData failed".to_string()));
+                };
+                let Ok(label) = env.new_string("Subs Editor") else {
+                    return Ok(Err("new_string label failed".to_string()));
+                };
+                let Ok(content) = env.new_string(&owned_text) else {
+                    return Ok(Err("new_string content failed".to_string()));
+                };
+                let clip = match env
+                    .call_static_method(
+                        &clip_cls,
+                        jni_str!("newPlainText"),
+                        jni_sig!("(Ljava/lang/CharSequence;Ljava/lang/CharSequence;)Landroid/content/ClipData;"),
+                        &[JValue::Object(label.as_ref()), JValue::Object(content.as_ref())],
+                    )
+                    .and_then(|v| v.l())
+                {
+                    Ok(v) if !v.is_null() => v,
+                    Ok(_) => return Ok(Err("ClipData.newPlainText returned null".to_string())),
+                    Err(e) => {
+                        env.exception_clear();
+                        return Ok(Err(format!("ClipData.newPlainText failed: {e}")));
+                    }
+                };
+                match env.call_method(
+                    &cm,
+                    jni_str!("setPrimaryClip"),
+                    jni_sig!("(Landroid/content/ClipData;)V"),
+                    &[JValue::Object(&clip)],
+                ) {
+                    Ok(_) => Ok(Ok(())),
+                    Err(e) => {
+                        env.exception_clear();
+                        Ok(Err(format!("setPrimaryClip failed: {e}")))
+                    }
+                }
+            });
+        let result = match attached {
+            Ok(inner) => inner,
+            Err(e) => Err(format!("JNI attach failed: {e}")),
+        };
+        let _ = tx.send(result);
+    });
+
+    rx.recv_timeout(Duration::from_secs(3))
+        .map_err(|_| "Clipboard timed out".to_string())?
+}
+
+/// Copies UTF-8 plain text into the OS clipboard on Desktop platforms via `arboard`.
+#[cfg(not(target_os = "android"))]
+pub fn copy_text_to_clipboard(text: &str) -> Result<(), String> {
+    let mut cb = arboard::Clipboard::new().map_err(|e| format!("Clipboard unavailable: {e}"))?;
+    cb.set_text(text.to_string())
+        .map_err(|e| format!("Copy failed: {e}"))
+}

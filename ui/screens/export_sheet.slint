@@ -1,12 +1,13 @@
 import { Tokens } from "../tokens.slint";
-import { CloseIcon, ExportIcon, FolderIcon } from "../components/icons.slint";
+import { CloseIcon, ExportIcon, FolderIcon, CopyIcon, CheckIcon } from "../components/icons.slint";
 
-// Export anywhere sheet: Format (SRT/ASS/VTT), Encoding (UTF-8 / UTF-8 BOM / Win-1256),
-// Persian/RTL control markers (Clean / RLM / RLE+PDF), custom filename, and any target folder.
+// Export anywhere sheet: Format (SRT/ASS/VTT/TXT), Encoding (UTF-8 / UTF-8 BOM / Win-1256),
+// Persian/RTL control markers (Clean / RLM / RLE+PDF), custom filename, any target folder,
+// plus a GitHub-style copyable preview box when TXT is selected.
 export component ExportSheet inherits Rectangle {
     in property <bool> is-persian: false;
     in property <string> ui-font-family: "";
-    in property <int> format-idx: 0;   // 0=SRT, 1=ASS, 2=VTT
+    in property <int> format-idx: 0;   // 0=SRT, 1=ASS, 2=VTT, 3=TXT
     in property <int> encoding-idx: 0; // 0=UTF-8, 1=UTF-8 BOM, 2=Windows-1256
     in property <int> rtl-mode-idx: 0; // 0=Clean, 1=RLM, 2=RLE+PDF
     in property <bool> strip-styles: false;
@@ -14,12 +15,18 @@ export component ExportSheet inherits Rectangle {
     in property <string> export-folder: "";
     in property <string> export-status: "";
     in property <bool> export-ok: false;
+    in property <string> txt-preview: "";
+    in property <string> txt-stats: "";
+    in property <bool> txt-is-rtl: false;
+    in property <bool> txt-truncated: false;
+    in property <bool> txt-copied: false;
 
     callback close();
     callback set-format(int);
     callback set-encoding(int);
     callback set-rtl-mode(int);
     callback toggle-strip-styles();
+    callback copy-txt();
     callback pick-folder();
     callback perform-export(string);
 
@@ -28,7 +35,7 @@ export component ExportSheet inherits Rectangle {
 
     Rectangle {
         width: Math.min(parent.width - 24px, 520px);
-        height: Math.min(parent.height - 32px, 560px);
+        height: Math.min(parent.height - 28px, root.format-idx == 3 ? 680px : 560px);
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         border-radius: Tokens.radius-xl;
@@ -78,13 +85,13 @@ export component ExportSheet inherits Rectangle {
                     Text { text: root.is-persian ? "فرمت خروجی" : "Format"; font-family: root.ui-font-family; font-size: 12px; color: Tokens.text-muted; horizontal-alignment: root.is-persian ? right : left; }
                     HorizontalLayout {
                         spacing: 6px;
-                        for lbl[i] in ["SRT", "ASS", "VTT"]: Rectangle {
+                        for lbl[i] in ["SRT", "ASS", "VTT", "TXT"]: Rectangle {
                             height: 40px; horizontal-stretch: 1;
                             border-radius: Tokens.radius-md;
                             background: root.format-idx == i ? Tokens.bg-active : Tokens.bg-base;
                             border-width: 1px;
                             border-color: root.format-idx == i ? Tokens.focus-ring : Tokens.border-hairline;
-                            Text { text: lbl; font-size: 13px; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; }
+                            Text { text: lbl; font-size: 13px; font-weight: root.format-idx == i ? 600 : 400; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; }
                             TouchArea { clicked => { root.set-format(i); } }
                         }
                     }
@@ -119,8 +126,8 @@ export component ExportSheet inherits Rectangle {
                         }
                     }
 
-                    // Strip All Styles (Plain TV-Safe Export) Toggle
-                    Rectangle {
+                    // Strip All Styles (SRT/ASS/VTT) OR Include Timecodes (TXT) Toggle
+                    if root.format-idx != 3: Rectangle {
                         height: 46px;
                         border-radius: Tokens.radius-md;
                         background: root.strip-styles ? Tokens.qc-err-bg : Tokens.bg-base;
@@ -139,6 +146,7 @@ export component ExportSheet inherits Rectangle {
                                     font-weight: 500;
                                     color: root.strip-styles ? Tokens.qc-warn : Tokens.text-primary;
                                     horizontal-alignment: root.is-persian ? right : left;
+                                    overflow: elide;
                                 }
                                 Text {
                                     text: root.strip-styles
@@ -148,6 +156,7 @@ export component ExportSheet inherits Rectangle {
                                     font-size: 9.5px;
                                     color: Tokens.text-muted;
                                     horizontal-alignment: root.is-persian ? right : left;
+                                    overflow: elide;
                                 }
                             }
                             Rectangle {
@@ -165,6 +174,154 @@ export component ExportSheet inherits Rectangle {
                             }
                         }
                         TouchArea { clicked => { root.toggle-strip-styles(); } }
+                    }
+
+                    // TXT options + GitHub-style Copyable Code Block Preview
+                    if root.format-idx == 3: VerticalLayout {
+                        spacing: 8px;
+
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Rectangle {
+                                height: 34px; horizontal-stretch: 1;
+                                border-radius: Tokens.radius-sm;
+                                background: !root.strip-styles ? Tokens.bg-active : Tokens.bg-base;
+                                border-width: 1px;
+                                border-color: !root.strip-styles ? Tokens.focus-ring : Tokens.border-hairline;
+                                Text {
+                                    text: root.is-persian ? "فقط متن (ساده)" : "Text only";
+                                    font-family: root.ui-font-family;
+                                    font-size: 11.5px;
+                                    font-weight: !root.strip-styles ? 600 : 400;
+                                    color: !root.strip-styles ? Tokens.text-primary : Tokens.text-secondary;
+                                    horizontal-alignment: center; vertical-alignment: center;
+                                }
+                                TouchArea { clicked => { if (root.strip-styles) { root.toggle-strip-styles(); } } }
+                            }
+                            Rectangle {
+                                height: 34px; horizontal-stretch: 1;
+                                border-radius: Tokens.radius-sm;
+                                background: root.strip-styles ? Tokens.bg-active : Tokens.bg-base;
+                                border-width: 1px;
+                                border-color: root.strip-styles ? Tokens.focus-ring : Tokens.border-hairline;
+                                Text {
+                                    text: root.is-persian ? "متن + زمان‌بندی" : "With timecodes";
+                                    font-family: root.ui-font-family;
+                                    font-size: 11.5px;
+                                    font-weight: root.strip-styles ? 600 : 400;
+                                    color: root.strip-styles ? Tokens.text-primary : Tokens.text-secondary;
+                                    horizontal-alignment: center; vertical-alignment: center;
+                                }
+                                TouchArea { clicked => { if (!root.strip-styles) { root.toggle-strip-styles(); } } }
+                            }
+                        }
+
+                        // GitHub-style code preview box with 1-tap Copy icon button
+                        Rectangle {
+                            border-radius: Tokens.radius-md;
+                            background: Tokens.bg-base;
+                            border-width: 1px;
+                            border-color: root.txt-copied ? Tokens.chip-ok-border : Tokens.border-strong;
+                            clip: true;
+
+                            VerticalLayout {
+                                // Code block header bar
+                                Rectangle {
+                                    height: 36px;
+                                    background: Tokens.bg-deep;
+                                    HorizontalLayout {
+                                        padding-left: 10px;
+                                        padding-right: 6px;
+                                        spacing: 8px;
+                                        Text {
+                                            text: root.txt-stats != "" ? root.txt-stats : "TXT";
+                                            font-family: root.ui-font-family;
+                                            font-size: 10.5px;
+                                            color: Tokens.text-muted;
+                                            horizontal-stretch: 1;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                        }
+                                        // GitHub-style Copy Button (CopyIcon -> CheckIcon)
+                                        Rectangle {
+                                            height: 26px;
+                                            y: 5px;
+                                            border-radius: Tokens.radius-xs;
+                                            background: root.txt-copied
+                                                ? Tokens.chip-ok-bg
+                                                : (copy-ta.pressed ? Tokens.bg-active : Tokens.bg-raised);
+                                            border-width: 1px;
+                                            border-color: root.txt-copied ? Tokens.chip-ok-border : Tokens.border-strong;
+                                            animate background, border-color { duration: 140ms; }
+                                            HorizontalLayout {
+                                                padding-left: 8px;
+                                                padding-right: 8px;
+                                                spacing: 5px;
+                                                if !root.txt-copied: CopyIcon {
+                                                    width: 13px; height: 13px;
+                                                    y: (parent.height - self.height) / 2;
+                                                    icon-color: Tokens.text-primary;
+                                                }
+                                                if root.txt-copied: CheckIcon {
+                                                    width: 13px; height: 13px;
+                                                    y: (parent.height - self.height) / 2;
+                                                    icon-color: Tokens.chip-ok-text;
+                                                }
+                                                Text {
+                                                    text: root.txt-copied
+                                                        ? (root.is-persian ? "کپی شد" : "Copied")
+                                                        : (root.is-persian ? "کپی همه" : "Copy");
+                                                    font-family: root.ui-font-family;
+                                                    font-size: 10.5px;
+                                                    font-weight: 600;
+                                                    color: root.txt-copied ? Tokens.chip-ok-text : Tokens.text-primary;
+                                                    vertical-alignment: center;
+                                                }
+                                            }
+                                            copy-ta := TouchArea { clicked => { root.copy-txt(); } }
+                                        }
+                                    }
+                                }
+
+                                Rectangle { height: 1px; background: Tokens.border-hairline; }
+
+                                // Scrollable live TXT preview (matches exact file contents)
+                                Flickable {
+                                    height: 168px;
+                                    content-width: self.width;
+                                    VerticalLayout {
+                                        padding: 10px;
+                                        Text {
+                                            text: root.txt-preview != ""
+                                                ? root.txt-preview
+                                                : (root.is-persian ? "زیرنویسی برای نمایش وجود ندارد." : "No subtitle lines to preview.");
+                                            font-family: root.ui-font-family;
+                                            font-size: 11.5px;
+                                            color: root.txt-preview != "" ? Tokens.text-primary : Tokens.text-muted;
+                                            horizontal-alignment: root.txt-is-rtl ? right : left;
+                                            wrap: word-wrap;
+                                        }
+                                    }
+                                }
+
+                                if root.txt-truncated: Rectangle {
+                                    background: Tokens.bg-deep;
+                                    HorizontalLayout {
+                                        padding-left: 10px; padding-right: 10px; padding-top: 5px; padding-bottom: 5px;
+                                        Text {
+                                            text: root.is-persian
+                                                ? "پیش‌نمایش خلاصه شده — با کپی یا ذخیره، کل متن کامل منتقل می‌شود."
+                                                : "Preview shortened — Copy & Export always include the entire file.";
+                                            font-family: root.ui-font-family;
+                                            font-size: 9.5px;
+                                            color: Tokens.text-muted;
+                                            horizontal-alignment: root.is-persian ? right : left;
+                                            wrap: word-wrap;
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
 
                     // Output Filename
