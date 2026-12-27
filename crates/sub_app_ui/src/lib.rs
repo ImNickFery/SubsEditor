@@ -2942,10 +2942,8 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                             if !covered && moved_far && !s.online_wf_loading {
                                 let now = std::time::Instant::now();
                                 let first_load = s.online_wf_last_req_ms < 0;
-                                if first_load {
-                                    s.online_wf_pending_since = Some(now);
-                                    s.online_wf_pending_target_ms = s.playhead_ms;
-                                } else if s.online_wf_pending_since.is_none()
+                                if first_load
+                                    || s.online_wf_pending_since.is_none()
                                     || (s.playhead_ms - s.online_wf_pending_target_ms).abs() >= 3_000
                                 {
                                     s.online_wf_pending_since = Some(now);
@@ -3167,7 +3165,6 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         let st = Rc::clone(&state);
         let pb = Rc::clone(&playback);
         let sw = Arc::clone(&shared_waveform);
-        let sow = Arc::clone(&shared_online_waveform);
         let sh = Arc::clone(&shared_recent_hydration);
         let so = Arc::clone(&shared_online_connect);
         let wg = Arc::clone(&waveform_gen);
