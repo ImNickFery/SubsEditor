@@ -19,7 +19,7 @@ export component FileBrowserSheet inherits Rectangle {
     callback confirm-folder(string);
     callback grant-storage();
 
-    background: #000000c0;
+    background: Tokens.scrim-bg;
     TouchArea { clicked => { root.close(); } }
 
     Rectangle {
@@ -98,12 +98,20 @@ export component FileBrowserSheet inherits Rectangle {
                     padding-left: 10px;
                     padding-right: 6px;
                     spacing: 6px;
-                    TextInput {
-                        text <=> root.current-dir;
-                        font-size: 11px;
-                        color: Tokens.text-secondary;
-                        vertical-alignment: center;
+                    Rectangle {
                         horizontal-stretch: 1;
+                        min-width: 0px;
+                        clip: true;
+                        TextInput {
+                            x: 0px;
+                            width: parent.width;
+                            height: parent.height;
+                            text <=> root.current-dir;
+                            font-size: 11px;
+                            color: Tokens.text-secondary;
+                            single-line: true;
+                            vertical-alignment: center;
+                        }
                     }
                     Rectangle {
                         width: 48px; height: 28px; y: 6px;

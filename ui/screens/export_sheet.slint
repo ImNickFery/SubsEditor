@@ -23,7 +23,7 @@ export component ExportSheet inherits Rectangle {
     callback pick-folder();
     callback perform-export(string);
 
-    background: #000000b0;
+    background: Tokens.scrim-bg;
     TouchArea { clicked => { root.close(); } }
 
     Rectangle {
@@ -123,7 +123,7 @@ export component ExportSheet inherits Rectangle {
                     Rectangle {
                         height: 46px;
                         border-radius: Tokens.radius-md;
-                        background: root.strip-styles ? #241f14 : Tokens.bg-base;
+                        background: root.strip-styles ? Tokens.qc-err-bg : Tokens.bg-base;
                         border-width: 1px;
                         border-color: root.strip-styles ? Tokens.qc-warn : Tokens.border-hairline;
                         HorizontalLayout {
@@ -175,13 +175,16 @@ export component ExportSheet inherits Rectangle {
                         background: Tokens.bg-base;
                         border-width: 1px;
                         border-color: Tokens.border-strong;
+                        clip: true;
                         TextInput {
-                            x: 12px; y: 10px;
+                            x: 12px; y: 0px;
                             width: parent.width - 24px;
-                            height: parent.height - 20px;
+                            height: parent.height;
                             text <=> root.export-file-name;
                             font-size: 13px;
                             color: Tokens.text-primary;
+                            single-line: true;
+                            vertical-alignment: center;
                         }
                     }
 

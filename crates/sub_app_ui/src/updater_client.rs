@@ -8,7 +8,7 @@ use std::sync::OnceLock;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use sub_app_core::{
     AppSettings, RecentProject, ReleaseInfo, decode_recent_projects, encode_recent_projects,
-    is_newer_version, parse_release_json,
+    is_newer_version, parse_best_release_json,
 };
 
 /// Build-time application version injected by CI from the release tag (fallback: `Cargo.toml`).
@@ -315,7 +315,8 @@ fn make_agent() -> ureq::Agent {
 }
 
 /// Checks the configured release URL synchronously (call on a background thread),
-/// automatically supporting GitHub pre-releases (`/releases?per_page=1`) and retrying once
+/// automatically supporting GitHub pre-releases (`/releases?per_page=20` with numeric
+/// semver selection so `V0.1.0-p10` always outranks `V0.1.0-p9`) and retrying once
 /// on transient network/TLS timeouts.
 pub fn check_for_update_blocking(url: &str, token: &str) -> UpdateCheckOutcome {
     let agent = make_agent();
@@ -323,12 +324,12 @@ pub fn check_for_update_blocking(url: &str, token: &str) -> UpdateCheckOutcome {
     let trimmed_url = url.trim();
 
     // GitHub's `/releases/latest` skips pre-releases and returns 404 when only pre-releases exist.
-    // On pre-release builds (e.g. `V0.1.0-p1`), check `/releases?per_page=1` first so testers
-    // receive subsequent pre-releases and the stable release seamlessly; on stable builds, check
-    // `/releases/latest` first and fall back to `/releases?per_page=1` only on 404.
+    // On pre-release builds (e.g. `V0.1.0-p10`), check `/releases?per_page=20` first and pick the
+    // numerically highest semver tag; on stable builds, check `/releases/latest` first and fall
+    // back to `/releases?per_page=20` only on 404.
     let mut candidate_urls: Vec<String> = Vec::with_capacity(2);
     if let Some(base) = trimmed_url.strip_suffix("/releases/latest") {
-        let all_releases_url = format!("{base}/releases?per_page=1");
+        let all_releases_url = format!("{base}/releases?per_page=20");
         if current_version().contains('-') {
             candidate_urls.push(all_releases_url);
             candidate_urls.push(trimmed_url.to_string());
@@ -386,7 +387,7 @@ pub fn check_for_update_blocking(url: &str, token: &str) -> UpdateCheckOutcome {
         Err(e) => return UpdateCheckOutcome::Failed(format!("Read error: {e}")),
     };
 
-    let Some(info) = parse_release_json(&body, platform_asset_hint()) else {
+    let Some(info) = parse_best_release_json(&body, platform_asset_hint()) else {
         return UpdateCheckOutcome::Failed("No published releases found".to_string());
     };
 

@@ -144,7 +144,7 @@ export component ProjectHubScreen inherits Rectangle {
                                             ? (root.update-progress + "%")
                                             : (root.is-persian ? "نصب" : "Install");
                                         font-family: root.ui-font-family;
-                                        font-size: 11px;
+                                        font-size: 11px * Tokens.fs;
                                         font-weight: 600;
                                         color: Tokens.text-on-primary;
                                         vertical-alignment: center;
@@ -179,7 +179,7 @@ export component ProjectHubScreen inherits Rectangle {
 
                 // Twin Primary Action Cards (exact 50/50 architectural geometry, crisp 8px studio corners)
                 Rectangle {
-                    height: 150px;
+                    height: 150px * Tokens.fs;
 
                     // Left Card: New Subtitle in FA (RTL), Open Subtitle in EN (LTR)
                     Rectangle {
@@ -224,7 +224,7 @@ export component ProjectHubScreen inherits Rectangle {
                             Text {
                                 text: root.is-persian ? "زیرنویس تازه" : "Open Subtitle";
                                 font-family: root.ui-font-family;
-                                font-size: 14px;
+                                font-size: 14px * Tokens.fs;
                                 font-weight: 600;
                                 color: Tokens.text-primary;
                                 horizontal-alignment: root.is-persian ? right : left;
@@ -235,7 +235,7 @@ export component ProjectHubScreen inherits Rectangle {
                                     ? "ساخت پروژه جدید از صفر با انتخاب فرمت"
                                     : "SRT, ASS, VTT, SSA, MKV, MP4";
                                 font-family: root.ui-font-family;
-                                font-size: 11px;
+                                font-size: 11px * Tokens.fs;
                                 color: Tokens.text-secondary;
                                 wrap: word-wrap;
                                 horizontal-alignment: root.is-persian ? right : left;
@@ -302,7 +302,7 @@ export component ProjectHubScreen inherits Rectangle {
                             Text {
                                 text: root.is-persian ? "زیرنویس رو باز کن" : "New Subtitle";
                                 font-family: root.ui-font-family;
-                                font-size: 14px;
+                                font-size: 14px * Tokens.fs;
                                 font-weight: 600;
                                 color: Tokens.text-primary;
                                 horizontal-alignment: root.is-persian ? right : left;
@@ -313,7 +313,7 @@ export component ProjectHubScreen inherits Rectangle {
                                     ? "SRT، VTT، ASS، SSA، MKV، MP4"
                                     : "Start a fresh subtitle project from scratch";
                                 font-family: root.ui-font-family;
-                                font-size: 11px;
+                                font-size: 11px * Tokens.fs;
                                 color: Tokens.text-secondary;
                                 wrap: word-wrap;
                                 horizontal-alignment: root.is-persian ? right : left;
@@ -448,7 +448,7 @@ export component ProjectHubScreen inherits Rectangle {
                                 height: 32px;
                                 y: 2px;
                                 border-radius: Tokens.radius-sm;
-                                background: cont-fa.pressed ? #d4d4d8 : Tokens.text-primary;
+                                background: cont-fa.pressed ? Tokens.focus-ring : Tokens.text-primary;
                                 animate background { duration: 120ms; }
                                 HorizontalLayout {
                                     padding-left: 12px; padding-right: 12px;
@@ -489,7 +489,7 @@ export component ProjectHubScreen inherits Rectangle {
                                 height: 32px;
                                 y: 2px;
                                 border-radius: Tokens.radius-sm;
-                                background: cont-en.pressed ? #d4d4d8 : Tokens.text-primary;
+                                background: cont-en.pressed ? Tokens.focus-ring : Tokens.text-primary;
                                 animate background { duration: 120ms; }
                                 HorizontalLayout {
                                     padding-left: 12px; padding-right: 12px;
@@ -688,7 +688,7 @@ export component ProjectHubScreen inherits Rectangle {
                                             if !root.is-persian && p.is-online: GlobeIcon {
                                                 width: 11px; height: 11px;
                                                 y: (parent.height - self.height) / 2;
-                                                icon-color: #60a5fa;
+                                                icon-color: Tokens.link-blue;
                                             }
                                             Text {
                                                 text: p.video-name;
@@ -705,7 +705,7 @@ export component ProjectHubScreen inherits Rectangle {
                                             if root.is-persian && p.is-online: GlobeIcon {
                                                 width: 11px; height: 11px;
                                                 y: (parent.height - self.height) / 2;
-                                                icon-color: #60a5fa;
+                                                icon-color: Tokens.link-blue;
                                             }
                                         }
 
@@ -807,7 +807,7 @@ export component ProjectHubScreen inherits Rectangle {
                                 Text {
                                     text: root.is-persian ? "تنظیمات" : "Settings";
                                     font-family: root.ui-font-family;
-                                    font-size: 11px;
+                                    font-size: 11px * Tokens.fs;
                                     color: Tokens.text-secondary;
                                     vertical-alignment: center;
                                 }
@@ -832,7 +832,7 @@ export component ProjectHubScreen inherits Rectangle {
                                 Text {
                                     text: root.is-persian ? "پروژه‌ها" : "Projects";
                                     font-family: root.ui-font-family;
-                                    font-size: 11px;
+                                    font-size: 11px * Tokens.fs;
                                     font-weight: !root.help-open ? 500 : 400;
                                     color: !root.help-open ? Tokens.text-primary : Tokens.text-secondary;
                                     vertical-alignment: center;
@@ -858,7 +858,7 @@ export component ProjectHubScreen inherits Rectangle {
                                 Text {
                                     text: root.is-persian ? "راهنما" : "Guide";
                                     font-family: root.ui-font-family;
-                                    font-size: 11px;
+                                    font-size: 11px * Tokens.fs;
                                     font-weight: root.help-open ? 500 : 400;
                                     color: root.help-open ? Tokens.text-primary : Tokens.text-secondary;
                                     vertical-alignment: center;

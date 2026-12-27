@@ -78,7 +78,7 @@ export component VideoToolsSheet inherits Rectangle {
         && root.input-video-path != ""
         && (root.mode != 1 || root.attached-subs.length > 0);
 
-    background: #000000b8;
+    background: Tokens.scrim-bg;
     TouchArea {
         clicked => {
             if (!root.is-running) {
@@ -358,7 +358,7 @@ export component VideoToolsSheet inherits Rectangle {
                     // Helpful banner in Remux mode when subtitles are already queued
                     if root.mode == 0 && root.attached-subs.length > 0: Rectangle {
                         border-radius: Tokens.radius-md;
-                        background: #242936;
+                        background: Tokens.pill-bg;
                         border-width: 1px;
                         border-color: Tokens.qc-ok;
                         HorizontalLayout {
@@ -594,19 +594,23 @@ export component VideoToolsSheet inherits Rectangle {
                                         // Editable track title in player
                                         Rectangle {
                                             horizontal-stretch: 1;
+                                            min-width: 0px;
                                             height: 28px;
                                             border-radius: Tokens.radius-xs;
                                             background: Tokens.bg-base;
                                             border-width: 1px;
                                             border-color: Tokens.border-strong;
+                                            clip: true;
                                             TextInput {
-                                                x: 7px; y: 4px;
+                                                x: 7px; y: 0px;
                                                 width: parent.width - 14px;
-                                                height: parent.height - 8px;
+                                                height: parent.height;
                                                 text: sub.title;
                                                 font-family: root.ui-font-family;
                                                 font-size: 11px;
                                                 color: Tokens.text-primary;
+                                                single-line: true;
+                                                vertical-alignment: center;
                                                 read-only: root.is-running;
                                                 edited => { root.set-sub-title(sub.index, self.text); }
                                             }
@@ -685,9 +689,9 @@ export component VideoToolsSheet inherits Rectangle {
                         if root.pipeline-summary != "": Rectangle {
                             height: 26px;
                             border-radius: Tokens.radius-xs;
-                            background: #1d2420;
+                            background: Tokens.chip-ok-bg;
                             border-width: 1px;
-                            border-color: #4cc38a55;
+                            border-color: Tokens.chip-ok-border;
                             HorizontalLayout {
                                 padding-left: 10px; padding-right: 10px;
                                 Text {
@@ -769,13 +773,16 @@ export component VideoToolsSheet inherits Rectangle {
                             background: Tokens.bg-base;
                             border-width: 1px;
                             border-color: Tokens.border-strong;
+                            clip: true;
                             TextInput {
-                                x: 12px; y: 9px;
+                                x: 12px; y: 0px;
                                 width: parent.width - 24px;
-                                height: parent.height - 18px;
+                                height: parent.height;
                                 text <=> root.output-filename;
                                 font-size: 12px;
                                 color: Tokens.text-primary;
+                                single-line: true;
+                                vertical-alignment: center;
                                 read-only: root.is-running;
                             }
                         }
@@ -888,7 +895,7 @@ export component VideoToolsSheet inherits Rectangle {
                         horizontal-stretch: 1;
                         border-radius: Tokens.radius-md;
                         background: root.ready-to-start
-                            ? (start-ta.pressed ? #d4d4d8 : Tokens.text-primary)
+                            ? (start-ta.pressed ? Tokens.focus-ring : Tokens.text-primary)
                             : Tokens.bg-raised;
                         animate background { duration: 130ms; easing: ease-out; }
                         Text {

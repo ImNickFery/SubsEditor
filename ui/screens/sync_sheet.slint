@@ -19,7 +19,7 @@ export component SyncSheet inherits Rectangle {
     callback merge-next();
     callback delete-active();
 
-    background: #000000b8;
+    background: Tokens.scrim-bg;
 
     TouchArea { clicked => { root.close(); } }
 
@@ -224,12 +224,20 @@ export component SyncSheet inherits Rectangle {
                             border-color: Tokens.border-strong;
                             HorizontalLayout {
                                 padding-left: 10px; padding-right: 10px; spacing: 6px;
-                                TextInput {
+                                Rectangle {
                                     horizontal-stretch: 1;
-                                    text <=> root.custom-ms;
-                                    font-size: 13px;
-                                    color: Tokens.text-primary;
-                                    vertical-alignment: center;
+                                    min-width: 0px;
+                                    clip: true;
+                                    TextInput {
+                                        x: 0px;
+                                        width: parent.width;
+                                        height: parent.height;
+                                        text <=> root.custom-ms;
+                                        font-size: 13px;
+                                        color: Tokens.text-primary;
+                                        single-line: true;
+                                        vertical-alignment: center;
+                                    }
                                 }
                                 Text { text: "ms"; font-size: 11px; color: Tokens.text-muted; vertical-alignment: center; }
                             }

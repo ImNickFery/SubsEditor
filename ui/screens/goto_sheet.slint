@@ -26,7 +26,7 @@ export component GoToSheet inherits Rectangle {
         goto-input.focus();
     }
 
-    background: #000000aa;
+    background: Tokens.scrim-bg;
 
     // Tap dimmed backdrop to dismiss
     TouchArea { clicked => { root.close(); } }
@@ -192,7 +192,7 @@ export component GoToSheet inherits Rectangle {
                         width: 78px;
                         height: 44px;
                         border-radius: Tokens.radius-md;
-                        background: go-fa-ta.pressed ? #d4d4d8 : Tokens.text-primary;
+                        background: go-fa-ta.pressed ? Tokens.focus-ring : Tokens.text-primary;
                         animate background { duration: 100ms; }
                         Text {
                             text: "برو";
@@ -208,11 +208,13 @@ export component GoToSheet inherits Rectangle {
 
                     Rectangle {
                         horizontal-stretch: 1;
+                        min-width: 0px;
                         height: 44px;
                         border-radius: Tokens.radius-md;
                         background: Tokens.bg-base;
                         border-width: 1px;
                         border-color: root.error-text != "" ? Tokens.qc-err : (goto-input.has-focus ? Tokens.qc-ok : Tokens.border-strong);
+                        clip: true;
 
                         if root.query == "": Text {
                             x: 12px;
@@ -226,6 +228,7 @@ export component GoToSheet inherits Rectangle {
                             color: Tokens.text-muted;
                             vertical-alignment: center;
                             horizontal-alignment: left;
+                            overflow: elide;
                         }
 
                         goto-input := TextInput {
@@ -249,7 +252,7 @@ export component GoToSheet inherits Rectangle {
                         width: 78px;
                         height: 44px;
                         border-radius: Tokens.radius-md;
-                        background: go-en-ta.pressed ? #d4d4d8 : Tokens.text-primary;
+                        background: go-en-ta.pressed ? Tokens.focus-ring : Tokens.text-primary;
                         animate background { duration: 100ms; }
                         Text {
                             text: "Go";
@@ -303,10 +306,10 @@ export component GoToSheet inherits Rectangle {
                         height: 36px;
                         border-radius: Tokens.radius-sm;
                         background: root.untranslated-count > 0
-                            ? (q-untr.pressed ? #264134 : #1b2d25)
+                            ? (q-untr.pressed ? Tokens.bg-active : Tokens.chip-ok-bg)
                             : Tokens.bg-base;
                         border-width: 1px;
-                        border-color: root.untranslated-count > 0 ? #34d39955 : Tokens.border-hairline;
+                        border-color: root.untranslated-count > 0 ? Tokens.chip-ok-border : Tokens.border-hairline;
                         opacity: root.untranslated-count > 0 ? 1.0 : 0.48;
                         Text {
                             text: root.is-persian
@@ -315,7 +318,7 @@ export component GoToSheet inherits Rectangle {
                             font-family: root.ui-font-family;
                             font-size: 11px;
                             font-weight: 500;
-                            color: root.untranslated-count > 0 ? #6ee7b7 : Tokens.text-muted;
+                            color: root.untranslated-count > 0 ? Tokens.chip-ok-text : Tokens.text-muted;
                             horizontal-alignment: center;
                             vertical-alignment: center;
                             overflow: elide;

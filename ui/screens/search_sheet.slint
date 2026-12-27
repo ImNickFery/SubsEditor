@@ -25,7 +25,7 @@ export component SearchSheet inherits Rectangle {
     callback replace-all();
     callback jump-to-hit(int);
 
-    background: #000000b8;
+    background: Tokens.scrim-bg;
 
     TouchArea { clicked => { root.close(); } }
 
@@ -65,9 +65,9 @@ export component SearchSheet inherits Rectangle {
                         height: 24px;
                         y: 13px;
                         border-radius: 12px;
-                        background: #22352c;
+                        background: Tokens.chip-ok-bg;
                         border-width: 1px;
-                        border-color: #34d39955;
+                        border-color: Tokens.chip-ok-border;
                         HorizontalLayout {
                             padding-left: 8px;
                             padding-right: 8px;
@@ -75,7 +75,7 @@ export component SearchSheet inherits Rectangle {
                                 text: root.total-matches + (root.is-persian ? " مورد" : " hits");
                                 font-family: root.ui-font-family;
                                 font-size: 11px;
-                                color: #6ee7b7;
+                                color: Tokens.chip-ok-text;
                                 vertical-alignment: center;
                             }
                         }
@@ -106,6 +106,7 @@ export component SearchSheet inherits Rectangle {
                     background: Tokens.bg-base;
                     border-width: 1px;
                     border-color: root.search-is-error ? Tokens.qc-err : Tokens.border-strong;
+                    clip: true;
                     HorizontalLayout {
                         padding-left: 10px;
                         padding-right: 10px;
@@ -116,15 +117,23 @@ export component SearchSheet inherits Rectangle {
                             font-size: 11px;
                             color: Tokens.text-muted;
                             vertical-alignment: center;
-                            width: 48px;
+                            min-width: 44px;
                         }
-                        TextInput {
+                        Rectangle {
                             horizontal-stretch: 1;
-                            text <=> root.find-text;
-                            font-size: 13px;
-                            color: Tokens.text-primary;
-                            vertical-alignment: center;
-                            edited => { root.query-changed(self.text, root.replace-text); }
+                            min-width: 0px;
+                            clip: true;
+                            TextInput {
+                                x: 0px;
+                                width: parent.width;
+                                height: parent.height;
+                                text <=> root.find-text;
+                                font-size: 13px;
+                                color: Tokens.text-primary;
+                                single-line: true;
+                                vertical-alignment: center;
+                                edited => { root.query-changed(self.text, root.replace-text); }
+                            }
                         }
                     }
                 }
@@ -136,6 +145,7 @@ export component SearchSheet inherits Rectangle {
                     background: Tokens.bg-base;
                     border-width: 1px;
                     border-color: Tokens.border-hairline;
+                    clip: true;
                     HorizontalLayout {
                         padding-left: 10px;
                         padding-right: 10px;
@@ -146,15 +156,23 @@ export component SearchSheet inherits Rectangle {
                             font-size: 11px;
                             color: Tokens.text-muted;
                             vertical-alignment: center;
-                            width: 48px;
+                            min-width: 44px;
                         }
-                        TextInput {
+                        Rectangle {
                             horizontal-stretch: 1;
-                            text <=> root.replace-text;
-                            font-size: 13px;
-                            color: Tokens.text-primary;
-                            vertical-alignment: center;
-                            edited => { root.query-changed(root.find-text, self.text); }
+                            min-width: 0px;
+                            clip: true;
+                            TextInput {
+                                x: 0px;
+                                width: parent.width;
+                                height: parent.height;
+                                text <=> root.replace-text;
+                                font-size: 13px;
+                                color: Tokens.text-primary;
+                                single-line: true;
+                                vertical-alignment: center;
+                                edited => { root.query-changed(root.find-text, self.text); }
+                            }
                         }
                     }
                 }
@@ -164,38 +182,38 @@ export component SearchSheet inherits Rectangle {
                     spacing: 6px;
                     Rectangle {
                         height: 32px; horizontal-stretch: 1; border-radius: Tokens.radius-xs;
-                        background: root.use-regex ? #22352c : Tokens.bg-raised;
+                        background: root.use-regex ? Tokens.chip-ok-bg : Tokens.bg-raised;
                         border-width: 1px;
                         border-color: root.use-regex ? Tokens.qc-ok : Tokens.border-hairline;
                         animate background, border-color { duration: 140ms; easing: ease-out; }
-                        Text { text: ".* Regex"; font-size: 11px; color: root.use-regex ? #6ee7b7 : Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
+                        Text { text: ".* Regex"; font-size: 11px; color: root.use-regex ? Tokens.chip-ok-text : Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
                         TouchArea { clicked => { root.toggle-regex(); } }
                     }
                     Rectangle {
                         height: 32px; horizontal-stretch: 1; border-radius: Tokens.radius-xs;
-                        background: root.case-sensitive ? #22352c : Tokens.bg-raised;
+                        background: root.case-sensitive ? Tokens.chip-ok-bg : Tokens.bg-raised;
                         border-width: 1px;
                         border-color: root.case-sensitive ? Tokens.qc-ok : Tokens.border-hairline;
                         animate background, border-color { duration: 140ms; easing: ease-out; }
-                        Text { text: "Aa Case"; font-size: 11px; color: root.case-sensitive ? #6ee7b7 : Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
+                        Text { text: "Aa Case"; font-size: 11px; color: root.case-sensitive ? Tokens.chip-ok-text : Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
                         TouchArea { clicked => { root.toggle-case(); } }
                     }
                     Rectangle {
                         height: 32px; horizontal-stretch: 1; border-radius: Tokens.radius-xs;
-                        background: root.whole-word ? #22352c : Tokens.bg-raised;
+                        background: root.whole-word ? Tokens.chip-ok-bg : Tokens.bg-raised;
                         border-width: 1px;
                         border-color: root.whole-word ? Tokens.qc-ok : Tokens.border-hairline;
                         animate background, border-color { duration: 140ms; easing: ease-out; }
-                        Text { text: root.is-persian ? "کلمه کامل" : "Word"; font-family: root.ui-font-family; font-size: 11px; color: root.whole-word ? #6ee7b7 : Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
+                        Text { text: root.is-persian ? "کلمه کامل" : "Word"; font-family: root.ui-font-family; font-size: 11px; color: root.whole-word ? Tokens.chip-ok-text : Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
                         TouchArea { clicked => { root.toggle-whole-word(); } }
                     }
                     Rectangle {
                         height: 32px; horizontal-stretch: 1; border-radius: Tokens.radius-xs;
-                        background: root.ignore-tags ? #22352c : Tokens.bg-raised;
+                        background: root.ignore-tags ? Tokens.chip-ok-bg : Tokens.bg-raised;
                         border-width: 1px;
                         border-color: root.ignore-tags ? Tokens.qc-ok : Tokens.border-hairline;
                         animate background, border-color { duration: 140ms; easing: ease-out; }
-                        Text { text: "</> Safe"; font-size: 11px; color: root.ignore-tags ? #6ee7b7 : Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
+                        Text { text: "</> Safe"; font-size: 11px; color: root.ignore-tags ? Tokens.chip-ok-text : Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
                         TouchArea { clicked => { root.toggle-ignore-tags(); } }
                     }
                 }

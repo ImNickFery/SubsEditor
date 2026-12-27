@@ -1,34 +1,53 @@
-// Pure Monochrome Graphite Dark Tokens — WCAG 2.2 AA+ Verified
-// Hue is strictly reserved for semantic QC status indicators.
+// Studio Design Tokens — Monochrome Graphite Dark (default) + Gentle Soft Light Theme
+// Video stage & waveform canvas remain studio-dark in both themes for accurate color & contrast.
+// `ui-scale` scales typography and key interactive element heights cleanly (default 1.0 = exact original UI).
 export global Tokens {
+    in-out property <bool> is-light: false;
+    in-out property <float> ui-scale: 1.0;
+
     // Neutral surfaces
-    out property <color> bg-deep: #0f0f10;
-    out property <color> bg-base: #141415;
-    out property <color> bg-card: #19191b;
-    out property <color> bg-raised: #232325;
-    out property <color> bg-active: #2c2c2f;
+    out property <color> bg-deep: root.is-light ? #e8eaee : #0f0f10;
+    out property <color> bg-base: root.is-light ? #f3f4f6 : #141415;
+    out property <color> bg-card: root.is-light ? #ffffff : #19191b;
+    out property <color> bg-raised: root.is-light ? #eceef2 : #232325;
+    out property <color> bg-active: root.is-light ? #dfe3ea : #2c2c2f;
 
     // Hairlines
-    out property <color> border-hairline: #ededed14; // ~8%
-    out property <color> border-strong: #ededed29;   // ~16%
-    out property <color> focus-ring: #d4d4d8;
+    out property <color> border-hairline: root.is-light ? #18181b1a : #ededed14; // ~8–10%
+    out property <color> border-strong: root.is-light ? #18181b2e : #ededed29;   // ~16–18%
+    out property <color> focus-ring: root.is-light ? #3f3f46 : #d4d4d8;
 
     // Text roles
-    out property <color> text-primary: #ededed;
-    out property <color> text-secondary: #a1a1a6;
-    out property <color> text-muted: #8a8a91;
-    out property <color> text-muted-raised: #919198;
-    out property <color> text-on-primary: #111112;
+    out property <color> text-primary: root.is-light ? #18181b : #ededed;
+    out property <color> text-secondary: root.is-light ? #3f3f46 : #a1a1a6;
+    out property <color> text-muted: root.is-light ? #52525b : #8a8a91;
+    out property <color> text-muted-raised: root.is-light ? #52525b : #919198;
+    out property <color> text-on-primary: root.is-light ? #fafafa : #111112;
 
     // Semantic QC hues
-    out property <color> qc-ok: #4cc38a;
-    out property <color> qc-warn: #d9a441;
-    out property <color> qc-err: #e5484d;
-    out property <color> qc-err-text: #f06b6e;
-    out property <color> qc-err-bg: #e5484d24;
+    out property <color> qc-ok: root.is-light ? #059669 : #4cc38a;
+    out property <color> qc-warn: root.is-light ? #b45309 : #d9a441;
+    out property <color> qc-err: root.is-light ? #dc2626 : #e5484d;
+    out property <color> qc-err-text: root.is-light ? #b91c1c : #f06b6e;
+    out property <color> qc-err-bg: root.is-light ? #dc262618 : #e5484d24;
+
+    // Calibrated contextual studio tints (eliminates dark boxes in Soft Light mode)
+    out property <color> ref-bg: root.is-light ? #eff6ff : #171c24;
+    out property <color> ref-border: root.is-light ? #3b82f655 : #3b82f644;
+    out property <color> ref-label: root.is-light ? #1d4ed8 : #93c5fd;
+    out property <color> pill-bg: root.is-light ? #e6ecf5 : #1b222c;
+    out property <color> prompt-bg: root.is-light ? #eaeef4 : #14181f;
+    out property <color> chip-ok-bg: root.is-light ? #d1fae5 : #22352c;
+    out property <color> chip-ok-border: root.is-light ? #05966966 : #34d39966;
+    out property <color> chip-ok-text: root.is-light ? #047857 : #6ee7b7;
+    out property <color> amber-accent: root.is-light ? #b45309 : #fbbf24;
+    out property <color> link-blue: root.is-light ? #2563eb : #60a5fa;
+    out property <color> scrim-bg: root.is-light ? #18181b66 : #000000b0;
+    out property <color> scroll-pill-bg: root.is-light ? #fffffff0 : #14181df2;
 
     // Metrics
-    out property <length> touch-min: 48px;
+    out property <float> fs: Math.clamp(root.ui-scale, 1.0, 1.25);
+    out property <length> touch-min: 48px * root.fs;
     out property <length> radius-xs: 4px;
     out property <length> radius-sm: 6px;
     out property <length> radius-md: 8px;

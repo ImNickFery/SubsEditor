@@ -299,7 +299,7 @@ export component StylesSheet inherits Rectangle {
         root.bulk-pattern == 2 ? root.notes-count :
         root.bulk-pattern == 3 ? root.italic-count : root.all-cues-count;
 
-    background: #000000b8;
+    background: Tokens.scrim-bg;
     TouchArea { clicked => { root.close(); } }
 
     Rectangle {
@@ -671,6 +671,8 @@ export component StylesSheet inherits Rectangle {
                                 height: 36px;
                                 Rectangle {
                                     horizontal-stretch: 1;
+                                    min-width: 0px;
+                                    clip: true;
                                     border-radius: Tokens.radius-sm;
                                     background: Tokens.bg-card;
                                     border-width: 1px;
@@ -1225,7 +1227,7 @@ export component StylesSheet inherits Rectangle {
                                     ui-font-family: root.ui-font-family;
                                     title: root.is-persian ? "انتقال استایل از زیرنویس مرجع" : "Sync styles from reference";
                                     subtitle: root.is-persian ? "کپی رنگ، ایتالیک و موقعیت فایل اصلی" : "Copies colors, italics & alignment from source";
-                                    dot-color: #93c5fd;
+                                    dot-color: Tokens.ref-label;
                                     show-count: false;
                                     show-divider: false;
                                     triggered => { root.run-quick-recipe("sync_ref"); }

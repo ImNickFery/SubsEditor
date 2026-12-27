@@ -36,15 +36,15 @@ component AlignCell inherits Rectangle {
     horizontal-stretch: 1;
     height: 28px;
     border-radius: Tokens.radius-xs;
-    background: root.current-an == root.an ? #22352c : Tokens.bg-card;
+    background: root.current-an == root.an ? Tokens.chip-ok-bg : Tokens.bg-card;
     border-width: 1px;
-    border-color: root.current-an == root.an ? #34d39977 : Tokens.border-hairline;
+    border-color: root.current-an == root.an ? Tokens.chip-ok-border : Tokens.border-hairline;
 
     Text {
         text: root.label;
         font-size: 10.5px;
         font-weight: root.current-an == root.an ? 600 : 400;
-        color: root.current-an == root.an ? #6ee7b7 : Tokens.text-secondary;
+        color: root.current-an == root.an ? Tokens.chip-ok-text : Tokens.text-secondary;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
@@ -123,9 +123,9 @@ export component CueStyleBar inherits VerticalLayout {
             horizontal-stretch: 0;
             height: 28px;
             border-radius: Tokens.radius-xs;
-            background: root.active-align != 2 ? #22352c : (root.open-tray == 2 ? Tokens.bg-active : Tokens.bg-base);
+            background: root.active-align != 2 ? Tokens.chip-ok-bg : (root.open-tray == 2 ? Tokens.bg-active : Tokens.bg-base);
             border-width: 1px;
-            border-color: root.active-align != 2 ? #34d39966 : (root.open-tray == 2 ? Tokens.border-strong : Tokens.border-hairline);
+            border-color: root.active-align != 2 ? Tokens.chip-ok-border : (root.open-tray == 2 ? Tokens.border-strong : Tokens.border-hairline);
             HorizontalLayout {
                 padding-left: 7px;
                 padding-right: 7px;
@@ -133,7 +133,7 @@ export component CueStyleBar inherits VerticalLayout {
                     text: root.active-align-label;
                     font-size: 10px;
                     font-weight: root.active-align != 2 ? 600 : 400;
-                    color: root.active-align != 2 ? #6ee7b7 : Tokens.text-secondary;
+                    color: root.active-align != 2 ? Tokens.chip-ok-text : Tokens.text-secondary;
                     vertical-alignment: center;
                 }
             }
@@ -168,9 +168,9 @@ export component CueStyleBar inherits VerticalLayout {
             horizontal-stretch: 0;
             height: 28px;
             border-radius: Tokens.radius-xs;
-            background: #1a2130;
+            background: Tokens.ref-bg;
             border-width: 1px;
-            border-color: #60a5fa55;
+            border-color: Tokens.ref-border;
             HorizontalLayout {
                 padding-left: 6px;
                 padding-right: 6px;
@@ -178,7 +178,7 @@ export component CueStyleBar inherits VerticalLayout {
                     text: root.ass-style-name;
                     font-size: 9.5px;
                     font-weight: 600;
-                    color: #93c5fd;
+                    color: Tokens.ref-label;
                     vertical-alignment: center;
                 }
             }
@@ -189,7 +189,7 @@ export component CueStyleBar inherits VerticalLayout {
             horizontal-stretch: 0;
             height: 28px;
             border-radius: Tokens.radius-xs;
-            background: #2c2315;
+            background: #d9a44126;
             border-width: 1px;
             border-color: #d9a44177;
             HorizontalLayout {
@@ -235,9 +235,9 @@ export component CueStyleBar inherits VerticalLayout {
             horizontal-stretch: 0;
             height: 28px;
             border-radius: Tokens.radius-xs;
-            background: root.raw-mode ? #22352c : (root.is-multi-span ? #2c2315 : Tokens.bg-base);
+            background: root.raw-mode ? Tokens.chip-ok-bg : (root.is-multi-span ? Tokens.qc-err-bg : Tokens.bg-base);
             border-width: 1px;
-            border-color: root.raw-mode ? #34d39977 : (root.is-multi-span ? #d9a44177 : Tokens.border-hairline);
+            border-color: root.raw-mode ? Tokens.chip-ok-border : (root.is-multi-span ? Tokens.qc-warn : Tokens.border-hairline);
             HorizontalLayout {
                 padding-left: 7px;
                 padding-right: 7px;
@@ -253,7 +253,7 @@ export component CueStyleBar inherits VerticalLayout {
                     text: "</>";
                     font-size: 10px;
                     font-weight: 700;
-                    color: root.raw-mode ? #6ee7b7 : Tokens.text-secondary;
+                    color: root.raw-mode ? Tokens.chip-ok-text : Tokens.text-secondary;
                     vertical-alignment: center;
                 }
             }
@@ -291,6 +291,8 @@ export component CueStyleBar inherits VerticalLayout {
 
                 Rectangle {
                     horizontal-stretch: 1;
+                    min-width: 0px;
+                    clip: true;
                     border-radius: Tokens.radius-xs;
                     background: Tokens.bg-card;
                     border-width: 1px;
@@ -311,9 +313,9 @@ export component CueStyleBar inherits VerticalLayout {
                 Rectangle {
                     height: 28px;
                     border-radius: Tokens.radius-xs;
-                    background: #22352c;
+                    background: Tokens.chip-ok-bg;
                     border-width: 1px;
-                    border-color: #34d39966;
+                    border-color: Tokens.chip-ok-border;
                     HorizontalLayout {
                         padding-left: 9px;
                         padding-right: 9px;
@@ -322,7 +324,7 @@ export component CueStyleBar inherits VerticalLayout {
                             font-family: root.ui-font-family;
                             font-size: 10px;
                             font-weight: 600;
-                            color: #6ee7b7;
+                            color: Tokens.chip-ok-text;
                             vertical-alignment: center;
                         }
                     }

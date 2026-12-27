@@ -61,9 +61,9 @@ export component WaveformTimeline inherits Rectangle {
                         height: 26px;
                         y: 5px;
                         border-radius: Tokens.radius-xs;
-                        background: root.snap-cut ? #22352c : transparent;
+                        background: root.snap-cut ? Tokens.chip-ok-bg : transparent;
                         border-width: 1px;
-                        border-color: root.snap-cut ? #34d39966 : Tokens.border-hairline;
+                        border-color: root.snap-cut ? Tokens.chip-ok-border : Tokens.border-hairline;
                         animate background, border-color { duration: 140ms; easing: ease-out; }
                         HorizontalLayout {
                             padding-left: 8px;
@@ -71,7 +71,7 @@ export component WaveformTimeline inherits Rectangle {
                             Text {
                                 text: "Cut Snap";
                                 font-size: 11px;
-                                color: root.snap-cut ? #6ee7b7 : Tokens.text-muted;
+                                color: root.snap-cut ? Tokens.chip-ok-text : Tokens.text-muted;
                                 vertical-alignment: center;
                                 animate color { duration: 140ms; }
                             }
@@ -82,9 +82,9 @@ export component WaveformTimeline inherits Rectangle {
                         height: 26px;
                         y: 5px;
                         border-radius: Tokens.radius-xs;
-                        background: root.snap-vad ? #22352c : transparent;
+                        background: root.snap-vad ? Tokens.chip-ok-bg : transparent;
                         border-width: 1px;
-                        border-color: root.snap-vad ? #34d39966 : Tokens.border-hairline;
+                        border-color: root.snap-vad ? Tokens.chip-ok-border : Tokens.border-hairline;
                         animate background, border-color { duration: 140ms; easing: ease-out; }
                         HorizontalLayout {
                             padding-left: 8px;
@@ -92,7 +92,7 @@ export component WaveformTimeline inherits Rectangle {
                             Text {
                                 text: "Speech VAD";
                                 font-size: 11px;
-                                color: root.snap-vad ? #6ee7b7 : Tokens.text-muted;
+                                color: root.snap-vad ? Tokens.chip-ok-text : Tokens.text-muted;
                                 vertical-alignment: center;
                                 animate color { duration: 140ms; }
                             }

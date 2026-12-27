@@ -36,7 +36,7 @@ use sub_app_core::{
     AppController, AppSettings, BulkStylePattern, BulkStyleSpec, CueStyleEnvelope, CueVisualStyle,
     LATIN_FONTS, MAX_RECENT_PROJECTS, PERSIAN_FONTS, PlaybackQuality, RecentProject, ReleaseInfo,
     SearchQuery,
-    StyleFlag, TextDirection, apply_bulk_style, clear_all_cue_styles, clear_cue_inline_styles,
+    StyleFlag, TextDirection, ThemeMode, UiScalePreset, apply_bulk_style, clear_all_cue_styles, clear_cue_inline_styles,
     compute_cue_telemetry, compute_rich_video_overlay_at, count_broken_tag_cues,
     count_bulk_matches, count_cues_using_style, cue_prefers_ass, delete_ass_style,
     ensure_default_ass_style, extract_inheritable_ref_style, find_first_untranslated_cue,
@@ -1842,7 +1842,7 @@ fn request_browse_scroll_to_active(ui: &AppWindow, state: &mut UiState) {
         }
         let base_h = if row.ref_text.is_empty() { 64.0 } else { 82.0 };
         let extra_h = if row.line_count > 1 { 22.0 } else { 0.0 };
-        y_px += base_h + extra_h;
+        y_px += (base_h + extra_h) * state.settings.ui_scale.factor();
     }
     if found_row >= 0 {
         state.browse_scroll_seq = state.browse_scroll_seq.wrapping_add(1);
@@ -2193,6 +2193,15 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
     ui.set_follow_timeline(state.settings.follow_timeline);
     ui.set_editor_auto_correct(state.settings.editor_auto_correct);
     ui.set_playback_quality(state.settings.playback_quality.to_int());
+    ui.set_theme_mode(state.settings.theme_mode.to_int());
+    ui.set_ui_scale_preset(state.settings.ui_scale.to_int());
+    ui.set_nav_bar_top(state.settings.nav_bar_top);
+    ui.set_waveform_above_video(state.settings.waveform_above_video);
+    ui.set_swap_bar_sides(state.settings.swap_bar_sides);
+    ui.set_ref_below_editor(state.settings.ref_below_editor);
+    let tokens = ui.global::<Tokens>();
+    tokens.set_is_light(state.settings.theme_mode == ThemeMode::SoftLight);
+    tokens.set_ui_scale(state.settings.ui_scale.factor());
     STILL_FRAME_WIDTH.store(
         state.settings.playback_quality.still_frame_width(),
         Ordering::Relaxed,
@@ -6356,6 +6365,144 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                     }
                 };
                 show_toast(&u, label, TOAST_INFO);
+            }
+        });
+    }
+    // Appearance & Layout Customization callbacks (Theme, UI Scale & Element Rearrangement)
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_set_theme_mode(move |mode_idx| {
+            let mut s = st.borrow_mut();
+            let mode = ThemeMode::from_int(mode_idx);
+            s.settings.theme_mode = mode;
+            save_settings(&s.settings);
+            let is_fa = s.settings.ui_persian;
+            if let Some(u) = uw.upgrade() {
+                sync_to_window(&u, &s);
+                show_toast(
+                    &u,
+                    if mode == ThemeMode::SoftLight {
+                        if is_fa { "تم روشن ملایم فعال شد" } else { "Soft Light theme enabled" }
+                    } else if is_fa {
+                        "تم تیره پیش‌فرض فعال شد"
+                    } else {
+                        "Dark theme enabled"
+                    },
+                    TOAST_OK,
+                );
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_set_ui_scale_preset(move |preset_idx| {
+            let mut s = st.borrow_mut();
+            let preset = UiScalePreset::from_int(preset_idx);
+            s.settings.ui_scale = preset;
+            save_settings(&s.settings);
+            let is_fa = s.settings.ui_persian;
+            if let Some(u) = uw.upgrade() {
+                sync_to_window(&u, &s);
+                let msg = match preset {
+                    UiScalePreset::Normal => {
+                        if is_fa { "اندازه رابط کاربری: معمولی (1.0×)" } else { "UI size: Normal (1.0×)" }
+                    }
+                    UiScalePreset::Large => {
+                        if is_fa { "اندازه رابط کاربری: بزرگ (1.12×)" } else { "UI size: Large (1.12×)" }
+                    }
+                    UiScalePreset::ExtraLarge => {
+                        if is_fa { "اندازه رابط کاربری: خیلی بزرگ (1.24×)" } else { "UI size: Extra Large (1.24×)" }
+                    }
+                };
+                show_toast(&u, msg, TOAST_OK);
+            }
+        });
+    }
+    macro_rules! wire_layout_toggle {
+        ($cb:ident, $field:ident, $fa_on:expr, $fa_off:expr, $en_on:expr, $en_off:expr) => {{
+            let st = Rc::clone(&state);
+            let uw = ui_weak.clone();
+            ui.$cb(move || {
+                let mut s = st.borrow_mut();
+                s.settings.$field = !s.settings.$field;
+                let on = s.settings.$field;
+                let is_fa = s.settings.ui_persian;
+                save_settings(&s.settings);
+                if let Some(u) = uw.upgrade() {
+                    sync_to_window(&u, &s);
+                    show_toast(
+                        &u,
+                        if is_fa {
+                            if on { $fa_on } else { $fa_off }
+                        } else if on {
+                            $en_on
+                        } else {
+                            $en_off
+                        },
+                        TOAST_INFO,
+                    );
+                }
+            });
+        }};
+    }
+    wire_layout_toggle!(
+        on_toggle_nav_bar_top,
+        nav_bar_top,
+        "نوار تب‌ها به بالای صفحه منتقل شد",
+        "نوار تب‌ها به پایین صفحه برگشت",
+        "Tab bar moved to top",
+        "Tab bar returned to bottom"
+    );
+    wire_layout_toggle!(
+        on_toggle_waveform_above_video,
+        waveform_above_video,
+        "ویوفورم بالای ویدیو قرار گرفت",
+        "ویدیو بالای ویوفورم برگشت",
+        "Waveform placed above video",
+        "Video placed above waveform"
+    );
+    wire_layout_toggle!(
+        on_toggle_swap_bar_sides,
+        swap_bar_sides,
+        "دکمه منو به راست و پرچم به چپ رفت",
+        "چیدمان منو و پرچم به پیش‌فرض برگشت",
+        "Menu moved right, QC Flag moved left",
+        "Menu & QC Flag reset to default"
+    );
+    wire_layout_toggle!(
+        on_toggle_ref_below_editor,
+        ref_below_editor,
+        "کارت متن مرجع زیر کادر ترجمه قرار گرفت",
+        "کارت متن مرجع بالای کادر ترجمه برگشت",
+        "Reference placed below editor",
+        "Reference placed above editor"
+    );
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_reset_ui_customization(move || {
+            let mut s = st.borrow_mut();
+            s.settings.theme_mode = ThemeMode::Dark;
+            s.settings.ui_scale = UiScalePreset::Normal;
+            s.settings.nav_bar_top = false;
+            s.settings.waveform_above_video = false;
+            s.settings.swap_bar_sides = false;
+            s.settings.ref_below_editor = false;
+            save_settings(&s.settings);
+            let is_fa = s.settings.ui_persian;
+            if let Some(u) = uw.upgrade() {
+                sync_to_window(&u, &s);
+                show_toast(
+                    &u,
+                    if is_fa {
+                        "ظاهر و چیدمان به پیش‌فرض بازنشانی شد"
+                    } else {
+                        "Appearance & layout reset to defaults"
+                    },
+                    TOAST_OK,
+                );
             }
         });
     }

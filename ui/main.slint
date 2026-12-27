@@ -26,7 +26,7 @@ import { StylesSheet } from "screens/styles_sheet.slint";
 import { GuideSheet } from "screens/guide_view.slint";
 import { AboutSheet } from "screens/about_sheet.slint";
 
-export { CueRowData, ProjectItemData, QcIssueItemData, FontOptionData, DirEntryData, ShortcutData, SubTrackData, SearchHitData, AttachedSubData, RulerTickData, WaveformBlockLabel, OverlaySpanData, OverlayLineData, OverlayCueData, AssStyleItemData, GuideLessonData, GuideChapterData }
+export { Tokens, CueRowData, ProjectItemData, QcIssueItemData, FontOptionData, DirEntryData, ShortcutData, SubTrackData, SearchHitData, AttachedSubData, RulerTickData, WaveformBlockLabel, OverlaySpanData, OverlayLineData, OverlayCueData, AssStyleItemData, GuideLessonData, GuideChapterData }
 
 export component AppWindow inherits Window {
     title: "Subs Editor";
@@ -96,11 +96,17 @@ export component AppWindow inherits Window {
     in property <int> sub-font-en-idx: 0;
 
     // Auto-update state
-    in property <string> current-version: "V0.1.0-p10";
+    in property <string> current-version: "V0.1.0";
     in property <bool> follow-timeline: true;
     in property <bool> editor-auto-correct: false;
     in property <int> playback-quality: 1;
     in property <string> playback-engine-label: "";
+    in property <int> theme-mode: 0;
+    in property <int> ui-scale-preset: 0;
+    in property <bool> nav-bar-top: false;
+    in property <bool> waveform-above-video: false;
+    in property <bool> swap-bar-sides: false;
+    in property <bool> ref-below-editor: false;
     in property <bool> auto-check-updates: true;
     in property <bool> update-available: false;
     in property <string> update-tag: "";
@@ -378,6 +384,13 @@ export component AppWindow inherits Window {
     callback toggle-follow-timeline();
     callback toggle-editor-auto-correct();
     callback set-playback-quality(int);
+    callback set-theme-mode(int);
+    callback set-ui-scale-preset(int);
+    callback toggle-nav-bar-top();
+    callback toggle-waveform-above-video();
+    callback toggle-swap-bar-sides();
+    callback toggle-ref-below-editor();
+    callback reset-ui-customization();
     callback next-qc();
     callback jump-to-cue(int);
     callback toggle-inspector();
@@ -530,6 +543,10 @@ export component AppWindow inherits Window {
                 lock-timing: root.lock-timing;
                 follow-timeline: root.follow-timeline;
                 editor-auto-correct: root.editor-auto-correct;
+                nav-bar-top: root.nav-bar-top;
+                waveform-above-video: root.waveform-above-video;
+                swap-bar-sides: root.swap-bar-sides;
+                ref-below-editor: root.ref-below-editor;
                 inspector-open: root.inspector-open;
                 spotting-armed: root.spotting-armed;
                 mobile-tab: root.mobile-tab;
@@ -846,8 +863,18 @@ export component AppWindow inherits Window {
                 sub-dir-mode: root.sub-dir-mode;
                 follow-timeline: root.follow-timeline;
                 editor-auto-correct: root.editor-auto-correct;
+                nav-bar-top: root.nav-bar-top;
+                waveform-above-video: root.waveform-above-video;
+                swap-bar-sides: root.swap-bar-sides;
+                ref-below-editor: root.ref-below-editor;
                 playback-quality: root.playback-quality;
                 playback-engine-label: root.playback-engine-label;
+                theme-mode: root.theme-mode;
+                ui-scale-preset: root.ui-scale-preset;
+                nav-bar-top: root.nav-bar-top;
+                waveform-above-video: root.waveform-above-video;
+                swap-bar-sides: root.swap-bar-sides;
+                ref-below-editor: root.ref-below-editor;
                 current-version: root.current-version;
                 auto-check-updates: root.auto-check-updates;
                 update-available: root.update-available;
@@ -869,6 +896,13 @@ export component AppWindow inherits Window {
                 toggle-follow-timeline => { root.toggle-follow-timeline(); }
                 toggle-editor-auto-correct => { root.toggle-editor-auto-correct(); }
                 set-playback-quality(q) => { root.set-playback-quality(q); }
+                set-theme-mode(m) => { root.set-theme-mode(m); }
+                set-ui-scale-preset(p) => { root.set-ui-scale-preset(p); }
+                toggle-nav-bar-top => { root.toggle-nav-bar-top(); }
+                toggle-waveform-above-video => { root.toggle-waveform-above-video(); }
+                toggle-swap-bar-sides => { root.toggle-swap-bar-sides(); }
+                toggle-ref-below-editor => { root.toggle-ref-below-editor(); }
+                reset-ui-customization => { root.reset-ui-customization(); }
                 toggle-auto-update => { root.toggle-auto-update(); }
                 check-updates-now => { root.check-updates-now(); }
                 download-install-update => { root.download-install-update(); }
@@ -916,11 +950,11 @@ export component AppWindow inherits Window {
             // Global Floating Toast Bar (crisp studio 8px radius, uniform offset above 44px docked bottom bar)
             Rectangle {
                 x: Math.max(14px, (parent.width - self.width) / 2);
-                y: parent.height - 54px - self.height + (root.toast-visible ? 0px : 8px);
+                y: parent.height - (root.nav-bar-top ? 14px : (44px * Tokens.fs + 10px)) - self.height + (root.toast-visible ? 0px : 8px);
                 width: Math.min(parent.width - 28px, 340px);
                 height: 34px;
                 border-radius: Tokens.radius-md;
-                background: #19191bf5;
+                background: Tokens.scroll-pill-bg;
                 border-width: 1px;
                 border-color: root.toast-kind == 1 ? #4cc38a99 :
                               root.toast-kind == 2 ? #d9a44199 :

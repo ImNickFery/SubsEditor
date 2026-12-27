@@ -36,7 +36,7 @@ export component ImportSheet inherits Rectangle {
     callback grant-storage();
     callback open-imported-project();
 
-    background: #000000b0;
+    background: Tokens.scrim-bg;
     TouchArea { clicked => { root.close(); } }
 
     Rectangle {
@@ -101,6 +101,7 @@ export component ImportSheet inherits Rectangle {
                         background: Tokens.bg-base;
                         border-width: 1px;
                         border-color: (root.video-path != "" || root.online-connected) ? Tokens.qc-ok : Tokens.border-hairline;
+                        clip: true;
                         VerticalLayout {
                             padding: 12px;
                             spacing: 8px;
@@ -117,6 +118,7 @@ export component ImportSheet inherits Rectangle {
                                     color: Tokens.text-primary;
                                     horizontal-stretch: 1;
                                     vertical-alignment: center;
+                                    overflow: elide;
                                     horizontal-alignment: root.is-persian ? right : left;
                                 }
                             }
@@ -154,9 +156,9 @@ export component ImportSheet inherits Rectangle {
                                     Rectangle {
                                         horizontal-stretch: 1;
                                         border-radius: Tokens.radius-xs;
-                                        background: root.video-source-mode == 1 ? #132820 : transparent;
+                                        background: root.video-source-mode == 1 ? Tokens.chip-ok-bg : transparent;
                                         border-width: root.video-source-mode == 1 ? 1px : 0px;
-                                        border-color: #34d39966;
+                                        border-color: Tokens.chip-ok-border;
                                         animate background { duration: 120ms; }
                                         HorizontalLayout {
                                             alignment: center;
@@ -219,14 +221,19 @@ export component ImportSheet inherits Rectangle {
                                     background: Tokens.bg-card;
                                     border-width: 1px;
                                     border-color: url-input.has-focus ? Tokens.qc-ok : Tokens.border-strong;
+                                    clip: true;
                                     HorizontalLayout {
                                         padding-left: 10px;
                                         padding-right: 4px;
                                         spacing: 4px;
                                         Rectangle {
                                             horizontal-stretch: 1;
+                                            min-width: 0px;
+                                            clip: true;
                                             if root.online-url-input == "": Text {
-                                                width: 100%; height: 100%;
+                                                x: 0px;
+                                                width: parent.width;
+                                                height: parent.height;
                                                 text: "https://... (mp4, mkv, webm, m3u8, GDrive, Dropbox)";
                                                 font-size: 11px;
                                                 color: Tokens.text-muted;
@@ -234,7 +241,9 @@ export component ImportSheet inherits Rectangle {
                                                 overflow: elide;
                                             }
                                             url-input := TextInput {
-                                                width: 100%; height: 100%;
+                                                x: 0px;
+                                                width: parent.width;
+                                                height: parent.height;
                                                 text <=> root.online-url-input;
                                                 font-size: 11.5px;
                                                 color: Tokens.text-primary;
@@ -320,8 +329,8 @@ export component ImportSheet inherits Rectangle {
 
                                 Text {
                                     text: root.is-persian
-                                        ? "پخش مستقیم بدون دانلود کامل · پشتیبانی از MP4، MKV، WebM، HLS (.m3u8)، گوگل‌درایو، دراپ‌باکس و Pixeldrain"
-                                        : "Streams on demand without full download · Supports MP4, MKV, WebM, HLS (.m3u8), Google Drive, Dropbox & Pixeldrain";
+                                        ? "پخش مستقیم بدون دانلود کامل · فرمت‌های MP4، MKV، WebM، M3U8 و لینک گوگل‌درایو، دراپ‌باکس و Pixeldrain"
+                                        : "Streams on demand without full download · Supports MP4, MKV, WebM, HLS M3U8, Google Drive, Dropbox & Pixeldrain";
                                     font-family: root.ui-font-family;
                                     font-size: 10px;
                                     color: Tokens.text-muted;
@@ -333,20 +342,20 @@ export component ImportSheet inherits Rectangle {
                                     spacing: 5px;
                                     Rectangle {
                                         height: 34px; border-radius: Tokens.radius-xs; background: Tokens.bg-card;
-                                        border-width: 1px; border-color: Tokens.border-hairline;
-                                        if root.online-referer-input == "": Text { x: 8px; width: parent.width - 16px; height: 100%; text: "Referer (optional)"; font-size: 10.5px; color: Tokens.text-muted; vertical-alignment: center; }
+                                        border-width: 1px; border-color: Tokens.border-hairline; clip: true;
+                                        if root.online-referer-input == "": Text { x: 8px; width: parent.width - 16px; height: 100%; text: "Referer (optional)"; font-size: 10.5px; color: Tokens.text-muted; vertical-alignment: center; overflow: elide; }
                                         TextInput { x: 8px; width: parent.width - 16px; height: 100%; text <=> root.online-referer-input; font-size: 10.5px; color: Tokens.text-primary; single-line: true; vertical-alignment: center; input-method-hints: { capitalization: CapitalizationMode.none, auto-correct: false, auto-complete: false }; }
                                     }
                                     Rectangle {
                                         height: 34px; border-radius: Tokens.radius-xs; background: Tokens.bg-card;
-                                        border-width: 1px; border-color: Tokens.border-hairline;
-                                        if root.online-cookie-input == "": Text { x: 8px; width: parent.width - 16px; height: 100%; text: "Cookie (optional)"; font-size: 10.5px; color: Tokens.text-muted; vertical-alignment: center; }
+                                        border-width: 1px; border-color: Tokens.border-hairline; clip: true;
+                                        if root.online-cookie-input == "": Text { x: 8px; width: parent.width - 16px; height: 100%; text: "Cookie (optional)"; font-size: 10.5px; color: Tokens.text-muted; vertical-alignment: center; overflow: elide; }
                                         TextInput { x: 8px; width: parent.width - 16px; height: 100%; text <=> root.online-cookie-input; font-size: 10.5px; color: Tokens.text-primary; single-line: true; vertical-alignment: center; input-method-hints: { capitalization: CapitalizationMode.none, auto-correct: false, auto-complete: false }; }
                                     }
                                     Rectangle {
                                         height: 34px; border-radius: Tokens.radius-xs; background: Tokens.bg-card;
-                                        border-width: 1px; border-color: Tokens.border-hairline;
-                                        if root.online-ua-input == "": Text { x: 8px; width: parent.width - 16px; height: 100%; text: "Custom User-Agent (optional)"; font-size: 10.5px; color: Tokens.text-muted; vertical-alignment: center; }
+                                        border-width: 1px; border-color: Tokens.border-hairline; clip: true;
+                                        if root.online-ua-input == "": Text { x: 8px; width: parent.width - 16px; height: 100%; text: "Custom User-Agent (optional)"; font-size: 10.5px; color: Tokens.text-muted; vertical-alignment: center; overflow: elide; }
                                         TextInput { x: 8px; width: parent.width - 16px; height: 100%; text <=> root.online-ua-input; font-size: 10.5px; color: Tokens.text-primary; single-line: true; vertical-alignment: center; input-method-hints: { capitalization: CapitalizationMode.none, auto-correct: false, auto-complete: false }; }
                                     }
                                 }
@@ -357,9 +366,9 @@ export component ImportSheet inherits Rectangle {
                     // Live status feedback right below Video slot so it is always visible
                     if root.import-status != "": Rectangle {
                         border-radius: Tokens.radius-sm;
-                        background: root.import-status-error ? #2a1416 : Tokens.bg-raised;
+                        background: root.import-status-error ? Tokens.qc-err-bg : Tokens.bg-raised;
                         border-width: 1px;
-                        border-color: root.import-status-error ? #e5484d66 : Tokens.border-hairline;
+                        border-color: root.import-status-error ? Tokens.qc-err : Tokens.border-hairline;
                         HorizontalLayout {
                             padding-left: 10px;
                             padding-right: 10px;
@@ -370,6 +379,7 @@ export component ImportSheet inherits Rectangle {
                                 font-family: root.ui-font-family;
                                 font-size: 11px;
                                 color: root.import-status-error ? Tokens.qc-err-text : Tokens.qc-ok;
+                                horizontal-stretch: 1;
                                 wrap: word-wrap;
                                 horizontal-alignment: root.is-persian ? right : left;
                             }
@@ -471,6 +481,7 @@ export component ImportSheet inherits Rectangle {
                         background: Tokens.bg-base;
                         border-width: 1px;
                         border-color: root.ref-sub-path != "" ? Tokens.qc-ok : Tokens.border-hairline;
+                        clip: true;
                         VerticalLayout {
                             padding: 12px;
                             spacing: 6px;
@@ -511,6 +522,7 @@ export component ImportSheet inherits Rectangle {
                         background: Tokens.bg-base;
                         border-width: 1px;
                         border-color: root.trans-sub-path != "" ? Tokens.qc-ok : Tokens.border-hairline;
+                        clip: true;
                         VerticalLayout {
                             padding: 12px;
                             spacing: 6px;

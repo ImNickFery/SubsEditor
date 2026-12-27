@@ -94,13 +94,13 @@ component PillarLine inherits HorizontalLayout {
 export component AboutSheet inherits Rectangle {
     in property <bool> is-persian: false;
     in property <string> ui-font-family: "";
-    in property <string> current-version: "V0.1.0-p10";
+    in property <string> current-version: "V0.1.0";
 
     callback close();
     callback open-guide();
     callback check-updates();
 
-    background: #000000c0;
+    background: Tokens.scrim-bg;
     TouchArea { clicked => { root.close(); } }
 
     Rectangle {
@@ -509,7 +509,7 @@ export component AboutSheet inherits Rectangle {
                     Rectangle {
                         horizontal-stretch: 1;
                         border-radius: Tokens.radius-sm;
-                        background: up-ta.pressed ? #d4d4d8 : Tokens.text-primary;
+                        background: up-ta.pressed ? Tokens.focus-ring : Tokens.text-primary;
                         animate background { duration: 120ms; }
                         HorizontalLayout {
                             alignment: center;

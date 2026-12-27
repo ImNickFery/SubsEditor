@@ -233,7 +233,7 @@ export component GuideContentView inherits Rectangle {
                                     // Lesson Header (dynamic height driven by wrapped title so 2-3 line titles never clip)
                                     Rectangle {
                                         height: Math.max(48px, les-title.preferred-height + 24px);
-                                        background: les-ta.pressed ? Tokens.bg-active : (is-les-open ? #1e1f22 : transparent);
+                                        background: les-ta.pressed ? Tokens.bg-active : (is-les-open ? Tokens.bg-raised : transparent);
                                         animate background { duration: 110ms; }
 
                                         if root.is-persian: ChevronIcon {
@@ -415,7 +415,7 @@ export component GuideSheet inherits Rectangle {
 
     callback close();
 
-    background: #000000c0;
+    background: Tokens.scrim-bg;
     TouchArea { clicked => { root.close(); } }
 
     Rectangle {

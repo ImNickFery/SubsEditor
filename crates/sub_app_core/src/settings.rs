@@ -130,6 +130,109 @@ impl PlaybackQuality {
     }
 }
 
+/// Application surface theme (`Dark` default Graphite vs gentle daylight `SoftLight`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ThemeMode {
+    /// Original Monochrome Graphite Dark studio theme (default).
+    #[default]
+    Dark,
+    /// Gentle warm-neutral daylight theme with dark video/waveform studio canvas.
+    SoftLight,
+}
+
+impl ThemeMode {
+    /// Integer code used across the UI boundary (`0=Dark, 1=SoftLight`).
+    pub const fn to_int(self) -> i32 {
+        match self {
+            Self::Dark => 0,
+            Self::SoftLight => 1,
+        }
+    }
+
+    /// Converts a UI integer code back into [`ThemeMode`].
+    pub const fn from_int(v: i32) -> Self {
+        match v {
+            1 => Self::SoftLight,
+            _ => Self::Dark,
+        }
+    }
+
+    /// Human-readable label for persistence.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Dark => "dark",
+            Self::SoftLight => "soft_light",
+        }
+    }
+
+    /// Parses a persisted theme label.
+    pub fn parse(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "light" | "soft_light" | "softlight" => Self::SoftLight,
+            _ => Self::Dark,
+        }
+    }
+}
+
+/// Adjustable UI typography & element scale preset (`Normal = 1.0` preserves exact default UI).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum UiScalePreset {
+    /// Exact default compact studio scale (`1.0x`).
+    #[default]
+    Normal,
+    /// Comfortable enlarged text & touch targets (`1.12x`).
+    Large,
+    /// High-legibility extra-large text & touch targets (`1.24x`).
+    ExtraLarge,
+}
+
+impl UiScalePreset {
+    /// Integer code used across the UI boundary (`0=Normal, 1=Large, 2=ExtraLarge`).
+    pub const fn to_int(self) -> i32 {
+        match self {
+            Self::Normal => 0,
+            Self::Large => 1,
+            Self::ExtraLarge => 2,
+        }
+    }
+
+    /// Converts a UI integer code back into [`UiScalePreset`].
+    pub const fn from_int(v: i32) -> Self {
+        match v {
+            1 => Self::Large,
+            2 => Self::ExtraLarge,
+            _ => Self::Normal,
+        }
+    }
+
+    /// Exact scale multiplier fed to Slint `Tokens.ui-scale`.
+    pub const fn factor(self) -> f32 {
+        match self {
+            Self::Normal => 1.0,
+            Self::Large => 1.12,
+            Self::ExtraLarge => 1.24,
+        }
+    }
+
+    /// Human-readable label for persistence.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Normal => "normal",
+            Self::Large => "large",
+            Self::ExtraLarge => "xl",
+        }
+    }
+
+    /// Parses a persisted scale label.
+    pub fn parse(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "large" | "lg" | "1.12" => Self::Large,
+            "xl" | "xlarge" | "extra_large" | "1.24" | "1.25" => Self::ExtraLarge,
+            _ => Self::Normal,
+        }
+    }
+}
+
 /// Curated font entry bundled in `ui/fonts/` (or system default when `family` is empty).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FontChoice {
@@ -301,6 +404,18 @@ pub struct AppSettings {
     pub editor_auto_correct: bool,
     /// Video preview quality preset during playback & scrubbing (`Eco` / `Balanced` / `High`).
     pub playback_quality: PlaybackQuality,
+    /// Visual theme (`Dark` default / `SoftLight`).
+    pub theme_mode: ThemeMode,
+    /// UI text & element size preset (`Normal = 1.0x` default / `Large = 1.12x` / `ExtraLarge = 1.24x`).
+    pub ui_scale: UiScalePreset,
+    /// Place the mobile Editor tab bar (`Browse | Translate | Timing`) at top instead of bottom.
+    pub nav_bar_top: bool,
+    /// Place the Waveform timeline above the Video preview in mobile Browse & Timing tabs.
+    pub waveform_above_video: bool,
+    /// Swap the Hamburger menu and QC Flag corners on the Editor navigation bar (left/right handedness).
+    pub swap_bar_sides: bool,
+    /// Place the bilingual Reference card below the translation editor instead of above it.
+    pub ref_below_editor: bool,
     /// Check for updates automatically every time the app opens.
     pub auto_check_updates: bool,
     /// GitHub Releases API or `update.json` manifest URL.
@@ -322,6 +437,12 @@ impl Default for AppSettings {
             follow_timeline: true,
             editor_auto_correct: false,
             playback_quality: PlaybackQuality::Balanced,
+            theme_mode: ThemeMode::Dark,
+            ui_scale: UiScalePreset::Normal,
+            nav_bar_top: false,
+            waveform_above_video: false,
+            swap_bar_sides: false,
+            ref_below_editor: false,
             auto_check_updates: true,
             update_url:
                 "https://api.github.com/repos/ImNickFery/SubsEditor/releases/latest"
@@ -390,7 +511,7 @@ impl AppSettings {
     /// Serializes settings into a tiny dependency-free UTF-8 `key=value` format.
     pub fn encode(&self) -> String {
         format!(
-            "ui_persian={}\nui_font_fa={}\nui_font_en={}\nsub_font_fa={}\nsub_font_en={}\nsub_dir_mode={}\nauto_inherit_ref_style={}\nfollow_timeline={}\neditor_auto_correct={}\nplayback_quality={}\nauto_check_updates={}\nupdate_url={}\nupdate_token={}\n",
+            "ui_persian={}\nui_font_fa={}\nui_font_en={}\nsub_font_fa={}\nsub_font_en={}\nsub_dir_mode={}\nauto_inherit_ref_style={}\nfollow_timeline={}\neditor_auto_correct={}\nplayback_quality={}\ntheme_mode={}\nui_scale={}\nnav_bar_top={}\nwaveform_above_video={}\nswap_bar_sides={}\nref_below_editor={}\nauto_check_updates={}\nupdate_url={}\nupdate_token={}\n",
             self.ui_persian,
             self.ui_font_fa,
             self.ui_font_en,
@@ -401,6 +522,12 @@ impl AppSettings {
             self.follow_timeline,
             self.editor_auto_correct,
             self.playback_quality.as_str(),
+            self.theme_mode.as_str(),
+            self.ui_scale.as_str(),
+            self.nav_bar_top,
+            self.waveform_above_video,
+            self.swap_bar_sides,
+            self.ref_below_editor,
             self.auto_check_updates,
             self.update_url,
             self.update_token,
@@ -426,6 +553,12 @@ impl AppSettings {
                 "follow_timeline" => s.follow_timeline = v == "true" || v == "1",
                 "editor_auto_correct" => s.editor_auto_correct = v == "true" || v == "1",
                 "playback_quality" => s.playback_quality = PlaybackQuality::parse(v),
+                "theme_mode" => s.theme_mode = ThemeMode::parse(v),
+                "ui_scale" => s.ui_scale = UiScalePreset::parse(v),
+                "nav_bar_top" => s.nav_bar_top = v == "true" || v == "1",
+                "waveform_above_video" => s.waveform_above_video = v == "true" || v == "1",
+                "swap_bar_sides" => s.swap_bar_sides = v == "true" || v == "1",
+                "ref_below_editor" => s.ref_below_editor = v == "true" || v == "1",
                 "auto_check_updates" => s.auto_check_updates = v == "true" || v == "1",
                 "update_url" if !v.is_empty() => {
                     s.update_url = if v
@@ -486,6 +619,12 @@ mod tests {
             follow_timeline: false,
             editor_auto_correct: true,
             playback_quality: PlaybackQuality::High,
+            theme_mode: ThemeMode::SoftLight,
+            ui_scale: UiScalePreset::Large,
+            nav_bar_top: true,
+            waveform_above_video: true,
+            swap_bar_sides: true,
+            ref_below_editor: true,
             auto_check_updates: false,
             update_url: "https://example.com/update.json".to_string(),
             update_token: String::new(),

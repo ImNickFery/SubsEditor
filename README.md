@@ -6,10 +6,10 @@
     Powered by Rust <code>1.101.0</code> (Edition 2024) · Slint <code>1.19.1</code> · FFmpeg <code>9.1</code> · <code>subcore</code>
   </p>
   <p>
-    <strong>🌐 English</strong> &nbsp;·&nbsp; <a href="README.fa.md">فارسی (Persian)</a> &nbsp;·&nbsp; <a href="https://github.com/ImNickFery/SubsEditor/releases">⬇️ Pre-release (V0.1.0-p10)</a>
+    <strong>🌐 English</strong> &nbsp;·&nbsp; <a href="README.fa.md">فارسی (Persian)</a> &nbsp;·&nbsp; <a href="https://github.com/ImNickFery/SubsEditor/releases/latest">⬇️ Latest Release (V0.1.0)</a>
   </p>
   <p>
-    <a href="https://github.com/ImNickFery/SubsEditor/releases"><img src="https://img.shields.io/badge/Pre--release-V0.1.0--p8-f59e0b?style=flat&labelColor=1e293b" alt="Pre-release V0.1.0-p10" /></a>
+    <a href="https://github.com/ImNickFery/SubsEditor/releases/latest"><img src="https://img.shields.io/badge/Release-V0.1.0-10b981?style=flat&labelColor=1e293b" alt="Release V0.1.0" /></a>
     <img src="https://img.shields.io/badge/Rust-1.101.0-f97316?style=flat&labelColor=1e293b&logo=rust&logoColor=white" alt="Rust 1.101.0" />
     <img src="https://img.shields.io/badge/UI-Slint%201.19.1-3b82f6?style=flat&labelColor=1e293b" alt="Slint 1.19.1" />
     <img src="https://img.shields.io/badge/FFmpeg-9.1-22c55e?style=flat&labelColor=1e293b&logo=ffmpeg&logoColor=white" alt="FFmpeg 9.1" />
@@ -35,13 +35,13 @@ Grab the latest signed APK from [**GitHub Releases**](https://github.com/ImNickF
 
 | APK File | CPU Architecture | Best For |
 |---|---|---|
-| **`SubsEditor-V0.1.0-p10-android-universal.apk`** | All 4 ABIs (`arm64-v8a` + `armeabi-v7a` + `x86_64` + `x86`) | **Not sure which CPU you have?** Works on every Android device |
-| **`SubsEditor-V0.1.0-p10-android-arm64-v8a.apk`** | 64-bit ARM (`arm64-v8a`) | Modern Android phones &amp; tablets *(smallest &amp; fastest)* |
-| **`SubsEditor-V0.1.0-p10-android-armeabi-v7a.apk`** | 32-bit ARM (`armeabi-v7a`) | Older 32-bit Android phones |
-| **`SubsEditor-V0.1.0-p10-android-x86_64.apk`** | 64-bit x86 (`x86_64`) | Android emulators (MuMuPlayer, WSA) &amp; x86_64 Chromebooks |
-| **`SubsEditor-V0.1.0-p10-android-x86.apk`** | 32-bit x86 (`x86`) | 32-bit Android emulators &amp; Intel tablets |
+| **`SubsEditor-V0.1.0-android-universal.apk`** | All 4 ABIs (`arm64-v8a` + `armeabi-v7a` + `x86_64` + `x86`) | **Not sure which CPU you have?** Works on every Android device |
+| **`SubsEditor-V0.1.0-android-arm64-v8a.apk`** | 64-bit ARM (`arm64-v8a`) | Modern Android phones &amp; tablets *(smallest &amp; fastest)* |
+| **`SubsEditor-V0.1.0-android-armeabi-v7a.apk`** | 32-bit ARM (`armeabi-v7a`) | Older 32-bit Android phones |
+| **`SubsEditor-V0.1.0-android-x86_64.apk`** | 64-bit x86 (`x86_64`) | Android emulators (MuMuPlayer, WSA) &amp; x86_64 Chromebooks |
+| **`SubsEditor-V0.1.0-android-x86.apk`** | 32-bit x86 (`x86`) | 32-bit Android emulators &amp; Intel tablets |
 
-> 💡 **Tip:** Future pre-releases and releases (`V0.1.0-p10`, `V0.1.0`, …) are detected automatically and installed **directly inside the app** from the Home update banner or `Settings → Updates` (with cached APK reuse and native Android 10–15 system installer dialog).
+> 💡 **Tip:** Future updates (`V0.1.1`, `V0.2.0`, …) are detected automatically and installed **directly inside the app** from the Home update banner or `Settings → Updates` (with cached APK reuse and native Android 10–15 system installer dialog).
 
 ---
 
@@ -49,7 +49,7 @@ Grab the latest signed APK from [**GitHub Releases**](https://github.com/ImNickF
 
 | Area | Highlights |
 |---|---|
-| 🏠 **Modern Welcome Hub &amp; Studio Guide** | Twin hero cards (**Open Subtitle** &amp; **New Subtitle**), dedicated **Video Tools** card, live **Recent Files** with instant non-blocking background hydration, full built-in **2-level Studio Guide** (8 chapters, 23 step-by-step lessons), drawer **About** sheet, hierarchical **Android Back** navigation with double-back exit toast, and instant EN/FA switching. |
+| 🎨 **Appearance &amp; Layout Customization** | Choose between **Graphite Dark** *(default)* and gentle **Soft Light** theme, adjustable **Text &amp; Element Scale (`1.0×` / `1.12×` / `1.24×`)**, and 4 instant layout swaps (**Tab bar top/bottom**, **Waveform above/below video**, **Left/Right handed Menu &amp; QC Flag**, **Reference above/below editor**) with 1-tap reset. |
 | 🎨 **Rich HTML &amp; ASS Styling Studio** | Tag-shielded translation editor (clean Persian text with lossless preservation of `<font color>`, `<i>`, `<b>`, `<u>`, `{\an1..9}`, `\pos`, and `\fad`/`\blur`/`\clip` ASS FX), live 9-grid video overlay supporting simultaneous top/bottom cues, `Auto-Inherit Ref Style`, **ASS `[V4+ Styles]` Studio** with live 16:9 cinema-monitor previews, Smart Bulk Styling recipes (`Lyrics ♪`, `Signs [...]`, `Repair Broken Tags`, `Sync from Ref`), and cross-format export (`SRT ↔ ASS ↔ VTT` + TV-safe `Strip Styles`). |
 | 📈 **HiDPI Centered-Playhead Waveform** | Dynamic 1:1 square-pixel HiDPI rendering (zero vertical stretching on tall 20:9 phones), **fixed center coral playhead (`00:45.621`) with smooth 1:1 touch waveform panning**, auto-gained emerald Peak + RMS audio envelope, **full-height normal cue blocks with local 2-lane splitting only for actual overlapping cues**, whole-cue body dragging (`MoveCue`) &amp; edge resizing with magnetic snapping, bottom Speech **VAD** strip, and inline **`- 1.0x +`** zoom (`0.5x–8.0x`). |
 | 🎞️ **FFmpeg Video Tools (Remux · Multi-Softsub · Combined)** | Built-in single-pass lossless studio: **Remux** containers (`MKV ↔ MP4 ↔ MOV ↔ TS`, `-c copy`, `+faststart`), **Attach Multiple Softsubs** simultaneously (disk files or live project subtitle, auto language detection &amp; Windows-1256 → UTF-8 conversion, ISO 639-2 language, custom title &amp; `★ Default` flag), or run **Combined** (container swap + multi-softsub in one fast pass). |
