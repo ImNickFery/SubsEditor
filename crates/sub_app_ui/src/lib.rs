@@ -1657,7 +1657,7 @@ fn follow_timeline_to_playhead(ui: &AppWindow, state: &mut UiState, scroll_list:
         .find(|(_, c)| {
             let cs = c.start.as_millis_rounded();
             let ce = c.end.as_millis_rounded();
-            (cs..=ce).contains(&now_ms)
+            now_ms >= cs && (now_ms < ce || (ce == cs && now_ms == cs))
         })
         .map(|(idx, c)| (idx, c.id));
 
@@ -1757,7 +1757,9 @@ fn request_browse_scroll_to_active(ui: &AppWindow, state: &mut UiState) {
             found_row = row_idx as i32;
             break;
         }
-        y_px += if row.ref_text.is_empty() { 64.0 } else { 82.0 };
+        let base_h = if row.ref_text.is_empty() { 64.0 } else { 82.0 };
+        let extra_h = if row.line_count > 1 { 22.0 } else { 0.0 };
+        y_px += base_h + extra_h;
     }
     if found_row >= 0 {
         state.browse_scroll_seq = state.browse_scroll_seq.wrapping_add(1);
@@ -1997,7 +1999,8 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
                 start_tc: SharedString::from(fmt_tc(cue.start.as_millis_rounded())),
                 end_tc: SharedString::from(fmt_tc(cue.end.as_millis_rounded())),
                 cps_text: SharedString::from(format!("{:.1}", tel.cps)),
-                text: SharedString::from(row_style.clean_text),
+                text: SharedString::from(row_style.multiline_text),
+                line_count: row_style.line_count as i32,
                 ref_text: SharedString::from(ref_txt),
                 font_family: SharedString::from(font_family),
                 is_rtl,
@@ -2465,11 +2468,74 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         let sh = Arc::clone(&shared_recent_hydration);
         let wg = Arc::clone(&waveform_gen);
         let st = Rc::clone(&state);
+        let pb = Rc::clone(&playback);
         let uw = ui.as_weak();
+        let last_pause = Rc::new(std::cell::Cell::new(ANDROID_PAUSE_SEQ.load(Ordering::Relaxed)));
+        let last_resume = Rc::new(std::cell::Cell::new(ANDROID_RESUME_SEQ.load(Ordering::Relaxed)));
         wf_timer.start(
             slint::TimerMode::Repeated,
-            std::time::Duration::from_millis(500),
+            std::time::Duration::from_millis(250),
             move || {
+                // Handle Android sleep / lock (`Pause` / `TerminateWindow`) cleanly
+                let cur_pause = ANDROID_PAUSE_SEQ.load(Ordering::SeqCst);
+                if cur_pause != last_pause.get() {
+                    last_pause.set(cur_pause);
+                    let mut s = st.borrow_mut();
+                    if s.is_playing {
+                        stop_playback_session(&mut s, &pb);
+                    }
+                    if s.autosave_pending {
+                        s.save_active_project_snapshot(true);
+                    }
+                    if let Some(u) = uw.upgrade() {
+                        u.set_is_playing(false);
+                    }
+                }
+
+                // Handle Android wake / unlock / surface recreation (`InitWindow` / `Resume` / `Resize`)
+                let cur_resume = ANDROID_RESUME_SEQ.load(Ordering::SeqCst);
+                if cur_resume != last_resume.get() {
+                    last_resume.set(cur_resume);
+                    let uw_now = uw.clone();
+                    let st_now = Rc::clone(&st);
+                    let refresh_after_wake = move || {
+                        if let Some(u) = uw_now.upgrade() {
+                            let mut s = st_now.borrow_mut();
+                            if !s.is_playing
+                                && let Some(ref vp) = s.video_path
+                            {
+                                spawn_video_frame_fetch(
+                                    uw_now.clone(),
+                                    vp.clone(),
+                                    s.playhead_ms,
+                                    s.video_w,
+                                    s.video_h,
+                                );
+                            }
+                            sync_to_window(&u, &s);
+                            if u.get_in_editor() && s.mobile_tab == 0 {
+                                request_browse_scroll_to_active(&u, &mut s);
+                            }
+                            u.invoke_focus_root();
+                            u.window().request_redraw();
+                        }
+                    };
+                    refresh_after_wake();
+                    // Second pass after Android finishes lock-screen & system-bar inset transition
+                    let uw_settle = uw.clone();
+                    let st_settle = Rc::clone(&st);
+                    slint::Timer::single_shot(std::time::Duration::from_millis(220), move || {
+                        if let Some(u) = uw_settle.upgrade() {
+                            let mut s = st_settle.borrow_mut();
+                            sync_waveform_fast(&u, &s);
+                            if u.get_in_editor() && s.mobile_tab == 0 {
+                                request_browse_scroll_to_active(&u, &mut s);
+                            }
+                            u.invoke_focus_root();
+                            u.window().request_redraw();
+                        }
+                    });
+                }
                 if let Some((proj_id, probe_opt, ref_opt)) = sh.lock().ok().and_then(|mut g| g.take()) {
                     let mut s = st.borrow_mut();
                     if s.active_project_id == proj_id {
@@ -2539,7 +2605,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 let mut s = st.borrow_mut();
                 if s.autosave_pending {
                     s.autosave_ticks = s.autosave_ticks.saturating_add(1);
-                    if s.autosave_ticks >= 6 {
+                    if s.autosave_ticks >= 12 {
                         s.autosave_ticks = 0;
                         s.save_active_project_snapshot(true);
                     }
@@ -6628,14 +6694,39 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
     ui.run()
 }
 
+/// Monotonic counters signaled from Android lifecycle events (screen lock/sleep & wake/surface recreate).
+static ANDROID_PAUSE_SEQ: AtomicU64 = AtomicU64::new(0);
+static ANDROID_RESUME_SEQ: AtomicU64 = AtomicU64::new(0);
+
 /// Pure Rust Android entry point (`cdylib` via `backend-android-activity-06` + `cargo-apk2`).
 #[cfg(target_os = "android")]
 #[unsafe(no_mangle)]
 fn android_main(app: slint::android::AndroidApp) {
+    use slint::android::android_activity::{MainEvent, PollEvent};
+
     if updater_client::handle_install_callback_intent(&app) {
         return;
     }
     updater_client::register_android_app(&app);
-    slint::android::init(app).expect("failed to initialize Slint Android backend");
+    let _ = slint::android::init_with_event_listener(app, |event| {
+        if let PollEvent::Main(main_ev) = event {
+            match main_ev {
+                MainEvent::Pause { .. }
+                | MainEvent::Stop { .. }
+                | MainEvent::TerminateWindow { .. } => {
+                    ANDROID_PAUSE_SEQ.fetch_add(1, Ordering::SeqCst);
+                }
+                MainEvent::InitWindow { .. }
+                | MainEvent::Resume { .. }
+                | MainEvent::GainedFocus { .. }
+                | MainEvent::WindowResized { .. }
+                | MainEvent::ConfigChanged { .. }
+                | MainEvent::ContentRectChanged { .. } => {
+                    ANDROID_RESUME_SEQ.fetch_add(1, Ordering::SeqCst);
+                }
+                _ => {}
+            }
+        }
+    });
     run_app().expect("failed to run Subs Editor");
 }

@@ -68,7 +68,8 @@ extract_native_libs = true
 [[package.metadata.android.application.activity]]
 name = "android.app.NativeActivity"
 exported = true
-config_changes = "orientation|keyboard|keyboardHidden|navigation|screenSize|screenLayout|smallestScreenSize|density|layoutDirection|uiMode|fontScale|locale"
+launch_mode = "singleTask"
+config_changes = "orientation|keyboard|keyboardHidden|navigation|screenSize|screenLayout|smallestScreenSize|density|layoutDirection|uiMode|fontScale|locale|colorMode|touchscreen|mcc|mnc"
 window_soft_input_mode = "stateAlwaysHidden|adjustResize"
 
 [[package.metadata.android.application.activity.meta_data]]

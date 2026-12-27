@@ -95,6 +95,10 @@ pub struct CueStyleEnvelope {
 pub struct CueRowStyleSummary {
     /// Tag-free single-line display text.
     pub clean_text: String,
+    /// Tag-free display text preserving real line breaks (up to 2 visual lines) for Browse rows.
+    pub multiline_text: String,
+    /// Number of visible lines in `multiline_text` (`1` or `2`).
+    pub line_count: usize,
     /// Resolved foreground color (merging ASS `[V4+ Styles]` + inline override), if non-default white.
     pub display_color: Option<Color>,
     /// Resolved italic state.
@@ -429,8 +433,23 @@ pub fn summarize_cue_row_style(cue: &Cue, sub: &Subtitle) -> CueRowStyleSummary 
         badges.push("Multi".into());
     }
 
+    let lines: Vec<&str> = env
+        .clean_text
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
+    let (multiline_text, line_count) = match lines.len() {
+        0 => (String::new(), 1),
+        1 => (lines[0].to_string(), 1),
+        2 => (format!("{}\n{}", lines[0], lines[1]), 2),
+        _ => (format!("{}\n{}", lines[0], lines[1..].join(" / ")), 2),
+    };
+
     CueRowStyleSummary {
         clean_text: env.clean_text.replace('\n', " / "),
+        multiline_text,
+        line_count,
         display_color: effective_color.map(readable_dark_ui_color),
         italic,
         bold,
@@ -546,7 +565,9 @@ pub fn compute_rich_video_overlay_at(sub: &Subtitle, playhead_ms: i64) -> RichVi
         }
         let cs = cue.start.as_millis_rounded();
         let ce = cue.end.as_millis_rounded();
-        if playhead_ms < cs || playhead_ms > ce {
+        // Standard half-open interval [start, end): touching back-to-back cues
+        // (e.g. cue1.end == 04:13.277 and cue2.start == 04:13.277) never stack on screen.
+        if playhead_ms < cs || (ce > cs && playhead_ms >= ce) || (ce == cs && playhead_ms != cs) {
             continue;
         }
         let rt = RichText::parse(&cue.text);
@@ -1303,5 +1324,37 @@ mod tests {
         let plain_doc = prepare_subtitle_for_export(&sub, "srt", true, "Vazirmatn");
         assert_eq!(plain_doc.cues[0].text, "♪ در وجودم پیچیده‌ای ♪");
         assert_eq!(plain_doc.cues[2].text, "-تمام شب زندونیش کردن...");
+    }
+
+    #[test]
+    fn touching_back_to_back_cues_never_stack_at_exact_boundary() {
+        let mut sub = Subtitle::new();
+        sub.push_cue(
+            Timestamp::from_millis(250_000),
+            Timestamp::from_millis(253_277),
+            "خط اول",
+        );
+        sub.push_cue(
+            Timestamp::from_millis(253_277),
+            Timestamp::from_millis(256_500),
+            "خط دوم\nسطر دوم",
+        );
+
+        let before = compute_rich_video_overlay_at(&sub, 253_276);
+        assert_eq!(before.active_count, 1);
+        assert_eq!(before.cues[0].lines[0].plain_text(), "خط اول");
+
+        let exact = compute_rich_video_overlay_at(&sub, 253_277);
+        assert_eq!(exact.active_count, 1);
+        assert_eq!(exact.cues[0].lines.len(), 2);
+        assert_eq!(exact.cues[0].lines[0].plain_text(), "خط دوم");
+
+        let after_end = compute_rich_video_overlay_at(&sub, 256_500);
+        assert_eq!(after_end.active_count, 0);
+
+        let row = summarize_cue_row_style(&sub.cues[1], &sub);
+        assert_eq!(row.line_count, 2);
+        assert_eq!(row.multiline_text, "خط دوم\nسطر دوم");
+        assert_eq!(row.clean_text, "خط دوم / سطر دوم");
     }
 }

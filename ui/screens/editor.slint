@@ -807,7 +807,7 @@ export component EditorScreen inherits Rectangle {
                             VerticalLayout {
                                 alignment: start;
                                 for c in root.cues: Rectangle {
-                                    height: 60px;
+                                    height: c.line-count > 1 ? 78px : 60px;
                                     background: c.selected ? Tokens.bg-raised : Tokens.bg-base;
                                     clip: true;
                                     HorizontalLayout {
@@ -1387,7 +1387,7 @@ export component EditorScreen inherits Rectangle {
                         VerticalLayout {
                             alignment: start;
                             for c in root.cues: Rectangle {
-                                height: c.ref-text != "" ? 82px : 64px;
+                                height: (c.ref-text != "" ? 82px : 64px) + (c.line-count > 1 ? 22px : 0px);
                                 background: c.selected ? Tokens.bg-raised : Tokens.bg-base;
                                 clip: true;
                                 animate background { duration: 150ms; easing: ease-out; }
