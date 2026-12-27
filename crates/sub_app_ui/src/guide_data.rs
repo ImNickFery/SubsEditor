@@ -61,15 +61,15 @@ const CHAPTERS_FA: &[ChapterSpec] = &[
         subtitle: "پیمایش سریع خطوط، فیلترها، بررسی خطاهای استاندارد و واگردانی",
         lessons: &[
             LessonSpec {
-                title: "پیمایش لیست، فیلترها و ویوفورم جمع‌شونده",
-                summary: "تب مرور (Browse) نمای کلی کل زیرنویس است و به شما کمک می‌کند سریع بین خطوط جابه‌جا شوید.",
+                title: "پیمایش لیست، نمایش دوخطی، قفل موج و پرش سریع (#)",
+                summary: "تب مرور (Browse) نمای کلی کل زیرنویس است و با حفظ دقیق محل اسکرول و اتصال اختیاری به تایم‌لاین، مرور فایل‌های طولانی را بسیار سریع می‌کند.",
                 steps: &[
-                    "با ضربه روی هر خط، آن خط فعال می‌شود و ویدیو و ویوفورم دقیقاً به زمان شروع همان خط می‌روند.",
-                    "برای رفتن مستقیم به ویرایش متن همان خط، روی آیکون مداد کنار کارت بزنید یا به تب «ترجمه» بروید.",
-                    "از فیلترهای بالای لیست می‌توانید فقط خطوط «ترجمه‌نشده» یا فقط خطوط دارای «خطای QC» را ببینید.",
-                    "اگر فضای بیشتری برای دیدن خطوط می‌خواهید، دکمه فلش بالای پلیر را بزنید تا ویدیو جمع شود و لیست بزرگ‌تر شود.",
+                    "با ضربه روی هر خط، آن خط فعال می‌شود و ویدیو و ویوفورم دقیقاً به زمان شروع همان خط می‌روند؛ زیرنویس‌های دوخطی نیز دقیقاً در دو سطر واقعی خوانا نمایش داده می‌شوند.",
+                    "برای رفتن مستقیم به ویرایش متن همان خط، روی آیکون مداد کنار کارت بزنید یا به تب «ترجمه» بروید. هنگام بازگشت به تب مرور (یا زدن دکمه Back گوشی)، لیست دقیقاً روی همان خط باقی می‌ماند و به اول برنمی‌گردد.",
+                    "دکمه «قفل موج» روی نوار فیلتر (و داخل تنظیمات) تایم‌لاین را به لیست وصل می‌کند: وقتی روشن باشد با پخش یا کشیدن ویوفورم، لیست خودکار به خط زیر خط قرمز می‌رود؛ با خاموش کردن آن می‌توانید آزادانه موج صدا را ببینید بدون اینکه لیست تکان بخورد.",
+                    "برای پرش فوری به یک خط خاص (مثلاً خط ۱۹۰۰) یا تایم‌کد، دکمه # در نوار بالا یا شمارنده خط بالای کادر ترجمه را بزنید؛ همچنین کشیدن نوار باریک سمت راست لیست، شماره خط را زنده کنار انگشت نشان می‌دهد.",
                 ],
-                tip: "برای پرش فوری به یک خط خاص (مثلاً خط ۱۹۰۰) یا تایم‌کد، دکمه # در نوار بالا یا شمارنده خط بالای کادر ترجمه را بزنید؛ همچنین کشیدن نوار باریک سمت راست لیست، شماره خط را زنده کنار انگشت نشان می‌دهد.",
+                tip: "از فیلترهای بالای لیست می‌توانید فقط خطوط «ترجمه‌نشده» یا «خطاها» را ببینید و با فلش بالای پلیر ویدیو را جمع کنید تا فضای بیشتری برای لیست باز شود.",
             },
             LessonSpec {
                 title: "خطاهای کنترل کیفیت (QC) چه چیزهایی را نشان می‌دهند",
@@ -109,15 +109,15 @@ const CHAPTERS_FA: &[ChapterSpec] = &[
                 tip: "در بالای کادر ترجمه می‌توانید نوار سبز/زرد/قرمز سرعت خواندن (CPS) و تعداد کاراکتر هر سطر را زنده ببینید.",
             },
             LessonSpec {
-                title: "نیم‌فاصله (ZWNJ)، تراز ۲ سطر و تقسیم خط",
-                summary: "نوار ابزار سریع زیر کادر ترجمه، کارهای تکراری تایپ فارسی را به یک ضربه تبدیل می‌کند.",
+                title: "نیم‌فاصله (ZWNJ)، Enter مستقیم، تراز ۲ سطر و اصلاح املایی",
+                summary: "نوار ابزار سریع زیر کادر ترجمه همراه با کنترل اصلاح املایی کیبورد، تایپ سریع و دقیق فارسی را بدون مزاحمت ممکن می‌کند.",
                 steps: &[
                     "برای رفتن به سطر دوم در همان زیرنویس، کافی است مستقیماً دکمه Enter (↵) کیبورد را در هر نقطه‌ای از جمله بزنید؛ دکمه تراز ۲ سطر (Balance) هم به‌عنوان کمک خودکار در دسترس است.",
+                    "اگر کیبورد گوشی هنگام تایپ اسامی شخصیت‌ها یا لحن محاوره‌ای کلمات را خودکار عوض می‌کند، در «تنظیمات» گزینه «اصلاح خودکار غلط املایی کیبورد» را خاموش (پیش‌فرض) یا در صورت تمایل روشن کنید.",
                     "دکمه ZWNJ یک نیم‌فاصله استاندارد فارسی درج می‌کند تا کلماتی مثل «می‌روم» یا «زیرنویس‌ها» بدون شکستگی زشت نمایش داده شوند.",
-                    "دکمه تقسیم (Split) یک خط طولانی را از میانه به دو خط مجزا با زمان‌بندی متناسب تبدیل می‌کند.",
-                    "دکمه افزودن خط (+) بلافاصله بعد از خط فعلی یک زیرنویس جدید می‌سازد.",
+                    "دکمه تقسیم (Split) یک خط طولانی را از میانه به دو خط مجزا تبدیل می‌کند و دکمه افزودن (+) بلافاصله بعد از خط فعلی زیرنویس جدید می‌سازد.",
                 ],
-                tip: "برای حفظ خوانایی روی موبایل و تلویزیون، بهتر است هر زیرنویس حداکثر دو سطر و هر سطر زیر ۴۲ کاراکتر باشد.",
+                tip: "در حالت کد خام (</>) اصلاح خودکار کیبورد همیشه غیرفعال می‌ماند تا تگ‌های HTML/ASS به‌هم نریزند؛ برای خوانایی بهتر هر زیرنویس را زیر ۲ سطر و ۴۲ کاراکتر نگه دارید.",
             },
             LessonSpec {
                 title: "مدیریت جهت متن (RTL / LTR) مستقل از زبان برنامه",
@@ -137,25 +137,25 @@ const CHAPTERS_FA: &[ChapterSpec] = &[
         subtitle: "پخش پیوسته ویدیو و صدا، تغییر سرعت و رندر لحظه‌ای استایل‌ها",
         lessons: &[
             LessonSpec {
-                title: "پخش پیوسته ویدیو، عقب‌بر ۲ ثانیه‌ای و Play Cue",
-                summary: "موتور داخلی FFmpeg ویدیو و صدا را هماهنگ پخش می‌کند تا زمان‌بندی و لحن دیالوگ را دقیق بشنوید.",
+                title: "پلیر سخت‌افزاری MediaCodec + FFmpeg و تنظیم کیفیت پخش",
+                summary: "موتور هیبریدی برنامه روی اندروید ویدیو را با تراشه سخت‌افزاری گوشی (MediaCodec) دیکد می‌کند تا تصویر کاملاً شفاف و مصرف CPU و باتری بسیار پایین بماند.",
                 steps: &[
-                    "دکمه پخش (Play) ویدیو و صدا را به‌صورت پیوسته اجرا می‌کند و هم‌زمان ویوفورم زیر خط قرمز وسط حرکت می‌کند.",
-                    "دکمه 2s شما را دقیقاً ۲ ثانیه به عقب برمی‌گرداند تا جمله را دوباره بشنوید.",
-                    "دکمه Play Cue فقط بازه همین خط فعال را از شروع تا پایان پخش می‌کند و سر پایان خط به‌طور خودکار می‌ایستد.",
-                    "دکمه سرعت (1.0x) سرعت پخش را بین 0.5x، 0.75x، 1.0x، 1.25x و 1.5x تغییر می‌دهد.",
+                    "دکمه پخش (Play) ویدیو و صدا را با ساعت سخت‌افزاری صدا (AudioTimestamp) هماهنگ پخش می‌کند؛ در صورت نیاز برای کدک‌ها یا ویدیوهای خاص، برنامه خودکار روی FFmpeg 9.1 سوییچ می‌کند.",
+                    "در «تنظیمات» می‌توانید کیفیت پخش ویدیو را بین اقتصادی (480p · 20fps)، HD پیشنهادی (720p · 24fps) و عالی (960p · 30fps) انتخاب کنید و نام موتور فعال (سخت‌افزاری یا نرم‌افزاری) را زنده ببینید.",
+                    "دکمه 2s شما را دقیقاً ۲ ثانیه به عقب برمی‌گرداند، Play Cue فقط بازه خط فعال را پخش می‌کند و دکمه سرعت (1.0x) سرعت را بین 0.5x تا 1.5x تغییر می‌دهد.",
+                    "هنگام قفل شدن یا خاموش و روشن شدن صفحه گوشی، پخش به‌طور ایمن متوقف و کل رابط کاربری و تصویر پس از بازگشت صفحه بدون به‌هم‌ریختگی بازیابی می‌شوند.",
                 ],
-                tip: "برای تنظیم دقیق دیالوگ‌های سریع، سرعت پخش را روی 0.75x بگذارید و از Play Cue استفاده کنید.",
+                tip: "در تب ترجمه که ویوفورم دیده نمی‌شود، رندر ویوفورم خودکار متوقف می‌ماند تا مصرف CPU و باتری گوشی به حداقل برسد.",
             },
             LessonSpec {
-                title: "پیش‌نمایش لحظه‌ای متن و استایل روی تصویر",
+                title: "پیش‌نمایش لحظه‌ای متن، استایل و مرز دقیق خطوط چسبیده",
                 summary: "هر تغییری که در متن، رنگ یا موقعیت زیرنویس می‌دهید همان لحظه روی فریم ویدیو دیده می‌شود.",
                 steps: &[
                     "حین تایپ در تب ترجمه یا تغییر رنگ و موقعیت (\\an1 تا \\an9)، لایه زیرنویس روی ویدیو بی‌درنگ به‌روزرسانی می‌شود.",
-                    "اگر دو زیرنویس در یک لحظه با هم هم‌پوشانی داشته باشند، هر دو روی تصویر با موقعیت واقعی خود رندر می‌شوند.",
-                    "فونتی که در تنظیمات برای زبان فارسی یا انگلیسی انتخاب کرده‌اید، دقیقاً در همین پیش‌نمایش اعمال می‌شود.",
+                    "اگر دو زیرنویس دقیقاً به هم چسبیده باشند (مثلاً پایان اولی و شروع دومی هر دو 04:13,277 باشد)، طبق استاندارد بازه [start, end) در آن لحظه فقط خط دوم نمایش داده می‌شود و روی هم نمی‌افتند.",
+                    "تنها زمانی که دو زیرنویس واقعاً هم‌پوشانی زمانی داشته باشند، هر دو هم‌زمان با موقعیت واقعی خود روی تصویر رندر می‌شوند.",
                 ],
-                tip: "با بررسی پیش‌نمایش روی ویدیو قبل از خروجی گرفتن، مطمئن می‌شوید متن روی تابلوها یا چهره بازیگران نمی‌افتد.",
+                tip: "فونت انتخابی شما در تنظیمات دقیقاً در همین پیش‌نمایش زنده روی ویدیو اعمال می‌شود.",
             },
         ],
     },
@@ -165,15 +165,15 @@ const CHAPTERS_FA: &[ChapterSpec] = &[
         subtitle: "خط وسط ثابت، پیمایش ویوفورم، جابه‌جایی زیرنویس، چسبندگی و Mark In/Out",
         lessons: &[
             LessonSpec {
-                title: "خط قرمز وسط ثابت و پیمایش ۱:۱ ویوفورم",
-                summary: "در تایم‌لاین برنامه، خط قرمز نشانگر زمان همیشه در مرکز صفحه ثابت است و موج صدا زیر آن حرکت می‌کند.",
+                title: "ویوفورم HD با خط قرمز وسط ثابت و پیمایش ۱:۱",
+                summary: "ویوفورم استودیویی برنامه با دقت ۲۵۰ هرتز (۴ میلی‌ثانیه)، موج علامت‌دار واقعی و رزولوشن ۱:۱ صفحه گوشی (مشابه Subtitle Edit) زیر خط قرمز وسط حرکت می‌کند.",
                 steps: &[
                     "انگشت خود را روی فضای خالی ویوفورم، نوار خط‌کش بالای آن یا روی هر زیرنویس غیرفعال بکشید تا کل ویوفورم روان به چپ و راست برود.",
                     "عدد قرمز روی خط وسط، زمان دقیق لحظه‌ای را تا ۳ رقم اعشار (میلی‌ثانیه) نشان می‌دهد و فریم ویدیو هم هم‌زمان آپدیت می‌شود.",
                     "اگر ویدیو در حال پخش باشد و ویوفورم را بکشید، پخش موقتاً مکث می‌کند و به‌محض رها کردن انگشت، از زمان جدید ادامه می‌یابد.",
-                    "از دکمه‌های - و + بالای ویوفورم برای بزرگ‌نمایی یا کوچک‌نمایی محور زمان و از نوار باریک زیر ویوفورم برای پرش سریع در کل فیلم استفاده کنید.",
+                    "نرمال‌سازی سراسری کل فیلم باعث می‌شود بخش‌های ساکت واقعاً تخت بمانند و قله‌های دیالوگ با وضوح بالا و بدون پرش دیده شوند.",
                 ],
-                tip: "کشیدن ویوفورم انتخاب خط فعال شما را تغییر نمی‌دهد؛ بنابراین می‌توانید راحت موج صدا را ببینید و با دکمه‌های In و Out زمان شروع و پایان همان خط را تنظیم کنید.",
+                tip: "با روشن کردن «قفل موج» در تب مرور، هنگام کشیدن ویوفورم یا پخش فیلم لیست پایین صفحه هم خودکار همراه با خط قرمز جلو می‌رود؛ با خاموش کردنش انتخاب خط شما ثابت می‌ماند تا راحت با In و Out زمان آن را تنظیم کنید.",
             },
             LessonSpec {
                 title: "انتخاب، جابه‌جایی کل خط و تغییر شروع/پایان",
@@ -304,14 +304,15 @@ const CHAPTERS_FA: &[ChapterSpec] = &[
                 tip: "برای نمایش بی‌نقص رنگ‌ها، کادرها و موقعیت‌ها در اکثر پلیرها، فرمت ASS بهترین انتخاب است؛ برای سازگاری عمومی تلویزیون‌ها، SRT با UTF-8 BOM پیشنهاد می‌شود.",
             },
             LessonSpec {
-                title: "تنظیم فونت جداگانه برای فارسی و انگلیسی",
-                summary: "می‌توانید برای خوانایی بهتر، فونت فارسی و فونت انگلیسی را جدا از هم انتخاب کنید.",
+                title: "تنظیمات فونت، پلیر، کیبورد و دکمه بازگشت اندروید",
+                summary: "تمام ترجیحات شخصی شما برای فونت، کیفیت پلیر، اصلاح املایی کیبورد و قفل موج به‌صورت دائمی ذخیره می‌شوند.",
                 steps: &[
                     "از نوار پایین صفحه نخست یا منوی همبرگری وارد «تنظیمات» شوید.",
-                    "در بخش فونت‌ها، فونت دلخواه خود را برای زیرنویس فارسی (مانند وزیرمتن و فونت‌های فارسی همراه برنامه) و به‌طور مجزا برای زیرنویس انگلیسی انتخاب کنید.",
-                    "تغییرات فونت بلافاصله هم در ویرایشگر و هم در پیش‌نمایش زنده روی ویدیو اعمال می‌شوند.",
+                    "فونت فارسی (وزیرمتن و فونت‌های همراه برنامه) و فونت انگلیسی را جداگانه انتخاب کنید؛ تغییر زبان منوها روی فونت زیرنویس شما تاثیری ندارد.",
+                    "گزینه‌های «حرکت خودکار لیست همراه با تایم‌لاین»، «اصلاح خودکار غلط املایی کیبورد» و «کیفیت پخش ویدیو (480p / 720p / 960p)» را متناسب با سبک کار و قدرت گوشی خود تنظیم کنید.",
+                    "دکمه بازگشت (Back) گوشی مرحله‌به‌مرحله عمل می‌کند: ابتدا پنجره‌ها و منوهای باز را می‌بندد، سپس از تب ترجمه/زمان به مرور برمی‌گردد (با حفظ دقیق محل اسکرول)، بعد به صفحه پروژه‌ها می‌رود و با دو بار زدن از برنامه خارج می‌شود.",
                 ],
-                tip: "تغییر زبان محیط برنامه (فارسی / انگلیسی) بر فونت انتخابی زبان زیرنویس شما تاثیری نمی‌گذارد.",
+                tip: "برای گوشی‌های با حافظه یا پردازنده ضعیف‌تر، انتخاب حالت «اقتصادی 480p» در تنظیمات کمترین مصرف باتری را دارد و حالت «HD 720p» بهترین تعادل کیفیت و سرعت است.",
             },
             LessonSpec {
                 title: "بروزرسانی خودکار داخل برنامه",
@@ -372,15 +373,15 @@ const CHAPTERS_EN: &[ChapterSpec] = &[
         subtitle: "Navigating cues, filters, live Netflix QC diagnostics, and Undo/Redo",
         lessons: &[
             LessonSpec {
-                title: "Cue List Navigation, Filters & Collapsible Video",
-                summary: "The Browse tab gives you an overview of the entire subtitle file for fast review.",
+                title: "Cue List, 2-Line Rows, Timeline Follow & Go-to-Line (#)",
+                summary: "The Browse tab displays your full subtitle list with true 2-line preview rows, preserved scroll position across tabs, and optional timeline auto-follow.",
                 steps: &[
-                    "Tap any cue row to select it and immediately align the video preview and waveform to its start time.",
-                    "Tap the edit pencil on a row, or switch to the Translate tab, to edit its text.",
-                    "Use the filter pills above the list to focus on Untranslated lines or QC Issues only.",
-                    "Tap the collapse chevron beside the player to fold the video stage and gain more list space.",
+                    "Tap any cue row to select it and align the video and waveform to its start time; multi-line cues display cleanly on 2 real lines instead of flattened text.",
+                    "Tap the edit pencil or switch to Translate to edit text. Returning to Browse (or pressing Android Back) always keeps your exact scroll position without resetting to line #1.",
+                    "Tap the Follow pill on the filter bar (or toggle it in Settings) to link the timeline to the list: when ON, playing or panning the waveform automatically highlights and scrolls to the active cue; turn it OFF to browse independently.",
+                    "Tap # in the top bar (or the cue pill in Translate) to jump straight to any line number (e.g. 1900) or MM:SS timecode, or drag the slim scrollbar to scrub with a live #line indicator.",
                 ],
-                tip: "Use the slim scrollbar beside the cue list to scrub smoothly through long episodes with 1,000+ lines.",
+                tip: "Use the filter pills to focus on Untranslated lines or QC Issues, and tap the collapse chevron to fold the video stage for extra list space.",
             },
             LessonSpec {
                 title: "Understanding Quality Control (QC) Issues",
@@ -420,15 +421,15 @@ const CHAPTERS_EN: &[ChapterSpec] = &[
                 tip: "Watch the live CPS VU meter and per-line character counts (L1 / L2) above the editor as you type.",
             },
             LessonSpec {
-                title: "ZWNJ, Auto-Balance & Split Controls",
-                summary: "One-tap text helpers sit right below the editor to speed up clean formatting.",
+                title: "Enter Line Breaks, ZWNJ, Auto-Balance & Keyboard Auto-Correct",
+                summary: "One-tap text helpers and configurable keyboard spell-check keep translation fast and accurate.",
                 steps: &[
                     "Press the native Enter (↵) key on your keyboard anywhere inside a sentence to insert a manual line break; Balance also remains available for automatic 2-line splitting.",
+                    "Open Settings to toggle Keyboard Auto-Correct ON or OFF (disabled by default so mobile keyboards never alter character names, foreign words, or colloquial phrasing).",
                     "ZWNJ inserts a Persian Zero-Width Non-Joiner for properly shaped compound words.",
-                    "Split divides a long cue into two consecutive timed cues.",
-                    "The Add (+) button inserts a fresh cue directly after the active line.",
+                    "Split divides a long cue into two consecutive timed cues, and Add (+) inserts a fresh cue directly after the active line.",
                 ],
-                tip: "Keeping subtitles within 2 lines and under 42 characters per line keeps playback crisp on phones and TVs.",
+                tip: "Raw markup mode (</>) always keeps keyboard auto-correct disabled so HTML/ASS tags stay intact.",
             },
             LessonSpec {
                 title: "Independent UI Language & Subtitle Direction (RTL / LTR)",
@@ -448,25 +449,25 @@ const CHAPTERS_EN: &[ChapterSpec] = &[
         subtitle: "Continuous A/V playback, speed control, and real-time styled overlay",
         lessons: &[
             LessonSpec {
-                title: "Continuous Playback, 2s Rewind & Play Cue",
-                summary: "The bundled FFmpeg 9.1 engine drives synchronized video and audio playback completely offline.",
+                title: "Hardware MediaCodec + FFmpeg Hybrid Player & Quality Presets",
+                summary: "On Android, Subs Editor decodes video on the phone's hardware VPU via NDK AMediaCodec with automatic FFmpeg 9.1 fallback for maximum sharpness and low CPU/battery use.",
                 steps: &[
-                    "Tap Play to run continuous video and audio while the waveform glides smoothly beneath the fixed center playhead.",
-                    "Tap 2s to jump back two seconds and replay a line of dialogue.",
-                    "Tap Play Cue to play only the active subtitle range and stop automatically at its end.",
-                    "Tap the speed button (1.0x) to cycle between 0.5x, 0.75x, 1.0x, 1.25x, and 1.5x.",
+                    "Tap Play for synchronized video and audio locked to Android's hardware AudioTimestamp clock; exotic or rotated streams fall back transparently to optimized FFmpeg 9.1.",
+                    "Open Settings to pick Playback Quality: Eco (480p · 20fps), HD Balanced (720p · 24fps, recommended), or High (960p · 30fps), and check the live active decoder badge.",
+                    "Tap 2s to rewind two seconds, Play Cue to play only the active subtitle range, or 1.0x to cycle playback speed from 0.5x to 1.5x.",
+                    "Locking or turning off your phone screen cleanly pauses playback and automatically restores the video frame, waveform, and layout when you unlock.",
                 ],
-                tip: "Use 0.75x speed with Play Cue when timing fast back-and-forth exchanges.",
+                tip: "While you work in the Translate tab where the waveform is hidden, waveform rendering pauses automatically to save CPU and battery.",
             },
             LessonSpec {
-                title: "Live Styled Overlay on Video Frames",
+                title: "Live Styled Overlay & Exact Touching-Cue Boundaries",
                 summary: "Every text edit, color choice, or position tag renders immediately on the video stage.",
                 steps: &[
                     "As you type or change colors, bold/italic, or 9-grid alignment (\\an1 through \\an9), the video overlay refreshes live.",
-                    "Simultaneous overlapping cues render together in their true screen positions.",
-                    "Your selected per-language subtitle fonts apply directly to the video preview.",
+                    "Back-to-back touching cues (where cue 1 ends and cue 2 starts at the exact same timestamp, e.g. 04:13.277) follow standard half-open [start, end) timing so only cue 2 appears on screen without stacking.",
+                    "Only genuinely overlapping cues render simultaneously in their true screen positions.",
                 ],
-                tip: "Check the live overlay on bright and dark scenes before exporting to ensure signs and dialogue never collide.",
+                tip: "Your selected per-language subtitle fonts apply directly to the live video preview.",
             },
         ],
     },
@@ -476,15 +477,15 @@ const CHAPTERS_EN: &[ChapterSpec] = &[
         subtitle: "Fixed center playhead, 1:1 waveform pan, whole-cue drag, snap, and Mark In/Out",
         lessons: &[
             LessonSpec {
-                title: "Fixed Center Playhead & 1:1 Waveform Panning",
-                summary: "The coral-red playhead stays locked dead-center while the waveform glides smoothly underneath.",
+                title: "HD 250Hz Waveform, Fixed Center Playhead & 1:1 Panning",
+                summary: "The studio waveform samples audio at 250Hz (4ms bins) with signed +Peak/-Peak/RMS detail at 1:1 native screen DPI (inspired by Subtitle Edit) while gliding beneath the fixed center playhead.",
                 steps: &[
                     "Drag left or right on empty canvas, on the top Time Ruler, or on any inactive cue to pan the waveform 1:1 under your finger.",
                     "The center pill displays exact millisecond timecode (3 decimals) while the video frame updates live.",
                     "If you pan while playing, playback pauses cleanly and resumes from your new position when you lift your finger.",
-                    "Use - / + above the waveform to zoom the time axis, or drag the bottom scrollbar to jump anywhere in the movie.",
+                    "Global track normalization keeps quiet silence truly flat while dialogue peaks stay crisp and consistent across the entire episode.",
                 ],
-                tip: "Panning never steals your active cue selection, so you can inspect audio peaks freely before tapping In or Out.",
+                tip: "Turn Follow ON in Browse to let the cue list track the center playhead automatically, or turn it OFF so panning never changes your active selection while adjusting In/Out.",
             },
             LessonSpec {
                 title: "Select, Move Whole Cue & Resize Edges",
@@ -615,14 +616,15 @@ const CHAPTERS_EN: &[ChapterSpec] = &[
                 tip: "Choose ASS to preserve full colors and custom styles, or SRT with UTF-8 BOM for maximum TV compatibility.",
             },
             LessonSpec {
-                title: "Per-Language Subtitle Fonts",
-                summary: "Assign separate fonts for Persian and English subtitles independently.",
+                title: "Fonts, Player Quality, Keyboard Auto-Correct & Back Navigation",
+                summary: "Customize fonts, video decoding quality, keyboard spell-check, and timeline sync persistently in Settings.",
                 steps: &[
                     "Open Settings from the Home bottom bar or navigation drawer.",
-                    "Select your preferred Persian font (including bundled Vazirmatn and Persian studio faces) and a separate English font.",
-                    "Selected fonts apply immediately to both the editor and the live video preview.",
+                    "Assign separate Persian and English subtitle fonts; changing the UI language never resets your subtitle typography.",
+                    "Configure Auto-Follow Timeline, Keyboard Auto-Correct, and Video Playback Quality (Eco 480p / HD 720p / High 960p) to match your workflow and device.",
+                    "Android Back works step by step: closes open overlays/sheets first, returns from Translate or Timing back to Browse (preserving scroll), returns to Project Hub, and double-back exits cleanly.",
                 ],
-                tip: "Changing the app UI language never resets your chosen subtitle fonts.",
+                tip: "HD 720p offers the sharpest everyday balance on phones, while Eco 480p maximizes battery life on long editing sessions.",
             },
             LessonSpec {
                 title: "Direct In-App Updates",

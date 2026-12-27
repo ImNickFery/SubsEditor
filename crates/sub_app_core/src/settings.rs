@@ -297,6 +297,8 @@ pub struct AppSettings {
     pub auto_inherit_ref_style: bool,
     /// Automatically track & scroll the subtitle list as the waveform timeline moves or plays.
     pub follow_timeline: bool,
+    /// Allow the mobile keyboard (IME) to auto-correct / auto-complete words in the translation editor.
+    pub editor_auto_correct: bool,
     /// Video preview quality preset during playback & scrubbing (`Eco` / `Balanced` / `High`).
     pub playback_quality: PlaybackQuality,
     /// Check for updates automatically every time the app opens.
@@ -318,6 +320,7 @@ impl Default for AppSettings {
             sub_dir_mode: TextDirection::Auto,
             auto_inherit_ref_style: true,
             follow_timeline: true,
+            editor_auto_correct: false,
             playback_quality: PlaybackQuality::Balanced,
             auto_check_updates: true,
             update_url:
@@ -387,7 +390,7 @@ impl AppSettings {
     /// Serializes settings into a tiny dependency-free UTF-8 `key=value` format.
     pub fn encode(&self) -> String {
         format!(
-            "ui_persian={}\nui_font_fa={}\nui_font_en={}\nsub_font_fa={}\nsub_font_en={}\nsub_dir_mode={}\nauto_inherit_ref_style={}\nfollow_timeline={}\nplayback_quality={}\nauto_check_updates={}\nupdate_url={}\nupdate_token={}\n",
+            "ui_persian={}\nui_font_fa={}\nui_font_en={}\nsub_font_fa={}\nsub_font_en={}\nsub_dir_mode={}\nauto_inherit_ref_style={}\nfollow_timeline={}\neditor_auto_correct={}\nplayback_quality={}\nauto_check_updates={}\nupdate_url={}\nupdate_token={}\n",
             self.ui_persian,
             self.ui_font_fa,
             self.ui_font_en,
@@ -396,6 +399,7 @@ impl AppSettings {
             self.sub_dir_mode.as_str(),
             self.auto_inherit_ref_style,
             self.follow_timeline,
+            self.editor_auto_correct,
             self.playback_quality.as_str(),
             self.auto_check_updates,
             self.update_url,
@@ -420,6 +424,7 @@ impl AppSettings {
                 "sub_dir_mode" => s.sub_dir_mode = TextDirection::parse(v),
                 "auto_inherit_ref_style" => s.auto_inherit_ref_style = v == "true" || v == "1",
                 "follow_timeline" => s.follow_timeline = v == "true" || v == "1",
+                "editor_auto_correct" => s.editor_auto_correct = v == "true" || v == "1",
                 "playback_quality" => s.playback_quality = PlaybackQuality::parse(v),
                 "auto_check_updates" => s.auto_check_updates = v == "true" || v == "1",
                 "update_url" if !v.is_empty() => {
@@ -479,6 +484,7 @@ mod tests {
             sub_dir_mode: TextDirection::Rtl,
             auto_inherit_ref_style: false,
             follow_timeline: false,
+            editor_auto_correct: true,
             playback_quality: PlaybackQuality::High,
             auto_check_updates: false,
             update_url: "https://example.com/update.json".to_string(),

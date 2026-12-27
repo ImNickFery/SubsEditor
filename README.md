@@ -6,10 +6,10 @@
     Powered by Rust <code>1.100.1</code> (Edition 2024) · Slint <code>1.19.1</code> · FFmpeg <code>9.1</code> · <code>subcore</code>
   </p>
   <p>
-    <strong>🌐 English</strong> &nbsp;·&nbsp; <a href="README.fa.md">فارسی (Persian)</a> &nbsp;·&nbsp; <a href="https://github.com/ImNickFery/SubsEditor/releases">⬇️ Pre-release (V0.1.0-p5)</a>
+    <strong>🌐 English</strong> &nbsp;·&nbsp; <a href="README.fa.md">فارسی (Persian)</a> &nbsp;·&nbsp; <a href="https://github.com/ImNickFery/SubsEditor/releases">⬇️ Pre-release (V0.1.0-p6)</a>
   </p>
   <p>
-    <a href="https://github.com/ImNickFery/SubsEditor/releases"><img src="https://img.shields.io/badge/Pre--release-V0.1.0--p5-f59e0b?style=flat&labelColor=1e293b" alt="Pre-release V0.1.0-p5" /></a>
+    <a href="https://github.com/ImNickFery/SubsEditor/releases"><img src="https://img.shields.io/badge/Pre--release-V0.1.0--p6-f59e0b?style=flat&labelColor=1e293b" alt="Pre-release V0.1.0-p6" /></a>
     <img src="https://img.shields.io/badge/Rust-1.100.1-f97316?style=flat&labelColor=1e293b&logo=rust&logoColor=white" alt="Rust 1.100.1" />
     <img src="https://img.shields.io/badge/UI-Slint%201.19.1-3b82f6?style=flat&labelColor=1e293b" alt="Slint 1.19.1" />
     <img src="https://img.shields.io/badge/FFmpeg-9.1-22c55e?style=flat&labelColor=1e293b&logo=ffmpeg&logoColor=white" alt="FFmpeg 9.1" />

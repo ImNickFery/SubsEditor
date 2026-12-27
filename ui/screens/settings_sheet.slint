@@ -14,6 +14,7 @@ export component SettingsSheet inherits Rectangle {
     in property <int> sub-font-en-idx: 0;
     in property <int> sub-dir-mode: 0; // 0=Auto, 1=RTL, 2=LTR
     in property <bool> follow-timeline: true;
+    in property <bool> editor-auto-correct: false;
     in property <int> playback-quality: 1; // 0=Eco 480p, 1=HD 720p, 2=High 960p
     in property <string> playback-engine-label: "";
 
@@ -38,6 +39,7 @@ export component SettingsSheet inherits Rectangle {
     callback pick-sub-font-en(int);
     callback set-sub-dir-mode(int);
     callback toggle-follow-timeline();
+    callback toggle-editor-auto-correct();
     callback set-playback-quality(int);
     callback toggle-auto-update();
     callback check-updates-now();
@@ -410,6 +412,47 @@ export component SettingsSheet inherits Rectangle {
                             }
                         }
                         TouchArea { clicked => { root.toggle-follow-timeline(); } }
+                    }
+
+                    // 6b2. Keyboard Auto-Correct / Spell Check in Translate Editor
+                    Rectangle {
+                        height: 46px;
+                        border-radius: Tokens.radius-md;
+                        background: Tokens.bg-base;
+                        border-width: 1px;
+                        border-color: root.editor-auto-correct ? #34d39966 : Tokens.border-hairline;
+                        HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            spacing: 8px;
+                            Text {
+                                text: root.is-persian
+                                    ? "اصلاح خودکار غلط املایی کیبورد (ترجمه)"
+                                    : "Keyboard auto-correct in translation editor";
+                                font-family: root.ui-font-family;
+                                font-size: 13px;
+                                color: Tokens.text-primary;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                                horizontal-alignment: root.is-persian ? right : left;
+                            }
+                            Rectangle {
+                                width: 44px;
+                                height: 24px;
+                                y: 11px;
+                                border-radius: 12px;
+                                background: root.editor-auto-correct ? Tokens.qc-ok : Tokens.bg-active;
+                                Rectangle {
+                                    x: root.editor-auto-correct ? 22px : 2px;
+                                    y: 2px;
+                                    width: 20px;
+                                    height: 20px;
+                                    border-radius: 10px;
+                                    background: root.editor-auto-correct ? Tokens.text-on-primary : Tokens.text-secondary;
+                                }
+                            }
+                        }
+                        TouchArea { clicked => { root.toggle-editor-auto-correct(); } }
                     }
 
                     Rectangle { height: 1px; background: Tokens.border-hairline; }

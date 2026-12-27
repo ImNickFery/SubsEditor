@@ -2091,6 +2091,7 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
     ui.set_can_redo(state.ctrl.history.can_redo());
     ui.set_lock_timing(state.lock_timing);
     ui.set_follow_timeline(state.settings.follow_timeline);
+    ui.set_editor_auto_correct(state.settings.editor_auto_correct);
     ui.set_playback_quality(state.settings.playback_quality.to_int());
     STILL_FRAME_WIDTH.store(
         state.settings.playback_quality.still_frame_width(),
@@ -5671,6 +5672,35 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                         "همگام‌سازی لیست با تایم‌لاین خاموش شد"
                     } else {
                         "Timeline auto-follow paused"
+                    },
+                    TOAST_INFO,
+                );
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_toggle_editor_auto_correct(move || {
+            let mut s = st.borrow_mut();
+            s.settings.editor_auto_correct = !s.settings.editor_auto_correct;
+            save_settings(&s.settings);
+            let on = s.settings.editor_auto_correct;
+            let is_fa = s.settings.ui_persian;
+            if let Some(u) = uw.upgrade() {
+                u.set_editor_auto_correct(on);
+                show_toast(
+                    &u,
+                    if on {
+                        if is_fa {
+                            "اصلاح خودکار غلط املایی کیبورد فعال شد"
+                        } else {
+                            "Keyboard auto-correct enabled"
+                        }
+                    } else if is_fa {
+                        "اصلاح خودکار غلط املایی کیبورد خاموش شد"
+                    } else {
+                        "Keyboard auto-correct disabled"
                     },
                     TOAST_INFO,
                 );

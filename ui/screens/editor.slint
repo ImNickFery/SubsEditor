@@ -33,6 +33,7 @@ export component EditorScreen inherits Rectangle {
     in property <bool> can-redo: false;
     in property <bool> lock-timing: false;
     in property <bool> follow-timeline: true;
+    in property <bool> editor-auto-correct: false;
     in property <bool> inspector-open: false;
     in property <bool> spotting-armed: false;
     in property <int> mobile-tab: 0; // 0=Browse, 1=Translate, 2=Timing
@@ -697,6 +698,11 @@ export component EditorScreen inherits Rectangle {
                                             font-size: root.active-raw-mode ? 13px : 15px;
                                             single-line: false;
                                             wrap: word-wrap;
+                                            input-method-hints: {
+                                                capitalization: root.active-raw-mode ? CapitalizationMode.none : CapitalizationMode.sentences,
+                                                auto-correct: !root.active-raw-mode && root.editor-auto-correct,
+                                                auto-complete: !root.active-raw-mode && root.editor-auto-correct,
+                                            };
                                             horizontal-alignment: root.active-raw-mode ? left : (root.active-is-rtl ? right : left);
                                             cursor-position-changed(cpos) => {
                                                 if (cpos.y + desktop-edit-flick.content-y < 0px) {
@@ -1886,6 +1892,11 @@ export component EditorScreen inherits Rectangle {
                                             font-size: root.active-raw-mode ? 13px : 16px;
                                             single-line: false;
                                             wrap: word-wrap;
+                                            input-method-hints: {
+                                                capitalization: root.active-raw-mode ? CapitalizationMode.none : CapitalizationMode.sentences,
+                                                auto-correct: !root.active-raw-mode && root.editor-auto-correct,
+                                                auto-complete: !root.active-raw-mode && root.editor-auto-correct,
+                                            };
                                             horizontal-alignment: root.active-raw-mode ? left : (root.active-is-rtl ? right : left);
                                             cursor-position-changed(cpos) => {
                                                 if (cpos.y + mobile-edit-flick.content-y < 0px) {

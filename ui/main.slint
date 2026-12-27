@@ -96,8 +96,9 @@ export component AppWindow inherits Window {
     in property <int> sub-font-en-idx: 0;
 
     // Auto-update state
-    in property <string> current-version: "V0.1.0-p5";
+    in property <string> current-version: "V0.1.0-p6";
     in property <bool> follow-timeline: true;
+    in property <bool> editor-auto-correct: false;
     in property <int> playback-quality: 1;
     in property <string> playback-engine-label: "";
     in property <bool> auto-check-updates: true;
@@ -360,6 +361,7 @@ export component AppWindow inherits Window {
     callback redo();
     callback toggle-lock();
     callback toggle-follow-timeline();
+    callback toggle-editor-auto-correct();
     callback set-playback-quality(int);
     callback next-qc();
     callback jump-to-cue(int);
@@ -511,6 +513,7 @@ export component AppWindow inherits Window {
                 can-redo: root.can-redo;
                 lock-timing: root.lock-timing;
                 follow-timeline: root.follow-timeline;
+                editor-auto-correct: root.editor-auto-correct;
                 inspector-open: root.inspector-open;
                 spotting-armed: root.spotting-armed;
                 mobile-tab: root.mobile-tab;
@@ -810,6 +813,7 @@ export component AppWindow inherits Window {
                 sub-font-en-idx: root.sub-font-en-idx;
                 sub-dir-mode: root.sub-dir-mode;
                 follow-timeline: root.follow-timeline;
+                editor-auto-correct: root.editor-auto-correct;
                 playback-quality: root.playback-quality;
                 playback-engine-label: root.playback-engine-label;
                 current-version: root.current-version;
@@ -831,6 +835,7 @@ export component AppWindow inherits Window {
                 pick-sub-font-en(i) => { root.pick-sub-font-en(i); }
                 set-sub-dir-mode(m) => { root.set-sub-dir-mode(m); }
                 toggle-follow-timeline => { root.toggle-follow-timeline(); }
+                toggle-editor-auto-correct => { root.toggle-editor-auto-correct(); }
                 set-playback-quality(q) => { root.set-playback-quality(q); }
                 toggle-auto-update => { root.toggle-auto-update(); }
                 check-updates-now => { root.check-updates-now(); }
