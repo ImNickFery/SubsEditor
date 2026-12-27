@@ -256,9 +256,9 @@ fn parse_ass_align_v(raw: &str) -> Option<i32> {
     while i + 3 < bytes.len() {
         if bytes[i] == b'\\' && bytes[i + 1] == b'a' && bytes[i + 2] == b'n' {
             match bytes[i + 3] {
-                b'7' | b'8' | b'9' => return Some(2), // Top
-                b'4' | b'5' | b'6' => return Some(1), // Middle
-                b'1' | b'2' | b'3' => return Some(0), // Bottom
+                b'7'..=b'9' => return Some(2), // Top
+                b'4'..=b'6' => return Some(1), // Middle
+                b'1'..=b'3' => return Some(0), // Bottom
                 _ => {}
             }
         }
