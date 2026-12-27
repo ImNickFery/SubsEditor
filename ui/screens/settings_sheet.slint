@@ -13,6 +13,7 @@ export component SettingsSheet inherits Rectangle {
     in property <int> sub-font-fa-idx: 0;
     in property <int> sub-font-en-idx: 0;
     in property <int> sub-dir-mode: 0; // 0=Auto, 1=RTL, 2=LTR
+    in property <bool> follow-timeline: true;
 
     // Auto-update state
     in property <string> current-version: "0.1.0";
@@ -34,6 +35,7 @@ export component SettingsSheet inherits Rectangle {
     callback pick-sub-font-fa(int);
     callback pick-sub-font-en(int);
     callback set-sub-dir-mode(int);
+    callback toggle-follow-timeline();
     callback toggle-auto-update();
     callback check-updates-now();
     callback download-install-update();
@@ -355,6 +357,56 @@ export component SettingsSheet inherits Rectangle {
                             }
                             TouchArea { clicked => { root.pick-ui-font-en(i); } }
                         }
+                    }
+
+                    Rectangle { height: 1px; background: Tokens.border-hairline; }
+
+                    // 6b. Timeline <-> Subtitle List Synchronization
+                    Text {
+                        text: root.is-persian ? "همگام‌سازی ویوفورم و لیست" : "Timeline & List Sync";
+                        font-family: root.ui-font-family;
+                        font-size: 12px;
+                        color: Tokens.text-muted;
+                        horizontal-alignment: root.is-persian ? right : left;
+                    }
+                    Rectangle {
+                        height: 46px;
+                        border-radius: Tokens.radius-md;
+                        background: Tokens.bg-base;
+                        border-width: 1px;
+                        border-color: root.follow-timeline ? #34d39966 : Tokens.border-hairline;
+                        HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            spacing: 8px;
+                            Text {
+                                text: root.is-persian
+                                    ? "حرکت خودکار لیست همراه با تایم‌لاین"
+                                    : "Auto-follow timeline in subtitle list";
+                                font-family: root.ui-font-family;
+                                font-size: 13px;
+                                color: Tokens.text-primary;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                                horizontal-alignment: root.is-persian ? right : left;
+                            }
+                            Rectangle {
+                                width: 44px;
+                                height: 24px;
+                                y: 11px;
+                                border-radius: 12px;
+                                background: root.follow-timeline ? Tokens.qc-ok : Tokens.bg-active;
+                                Rectangle {
+                                    x: root.follow-timeline ? 22px : 2px;
+                                    y: 2px;
+                                    width: 20px;
+                                    height: 20px;
+                                    border-radius: 10px;
+                                    background: root.follow-timeline ? Tokens.text-on-primary : Tokens.text-secondary;
+                                }
+                            }
+                        }
+                        TouchArea { clicked => { root.toggle-follow-timeline(); } }
                     }
 
                     Rectangle { height: 1px; background: Tokens.border-hairline; }

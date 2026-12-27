@@ -96,7 +96,8 @@ export component AppWindow inherits Window {
     in property <int> sub-font-en-idx: 0;
 
     // Auto-update state
-    in property <string> current-version: "V0.1.0-p3";
+    in property <string> current-version: "V0.1.0-p4";
+    in property <bool> follow-timeline: true;
     in property <bool> auto-check-updates: true;
     in property <bool> update-available: false;
     in property <string> update-tag: "";
@@ -200,7 +201,9 @@ export component AppWindow inherits Window {
     in property <int> studio-preset: 0;
     in property <int> active-cue-id: 0;
     in-out property <string> active-text: "";
+    in property <string> active-preview-line: "";
     in property <string> active-ref: "";
+    in property <string> active-ref-single-line: "";
     in property <bool> active-has-color: false;
     in property <color> active-color: #ededed;
     in property <string> active-color-hex: "";
@@ -354,6 +357,7 @@ export component AppWindow inherits Window {
     callback undo();
     callback redo();
     callback toggle-lock();
+    callback toggle-follow-timeline();
     callback next-qc();
     callback jump-to-cue(int);
     callback toggle-inspector();
@@ -503,13 +507,16 @@ export component AppWindow inherits Window {
                 can-undo: root.can-undo;
                 can-redo: root.can-redo;
                 lock-timing: root.lock-timing;
+                follow-timeline: root.follow-timeline;
                 inspector-open: root.inspector-open;
                 spotting-armed: root.spotting-armed;
                 mobile-tab: root.mobile-tab;
                 studio-preset: root.studio-preset;
                 active-cue-id: root.active-cue-id;
                 active-text <=> root.active-text;
+                active-preview-line: root.active-preview-line;
                 active-ref: root.active-ref;
+                active-ref-single-line: root.active-ref-single-line;
                 active-has-color: root.active-has-color;
                 active-color: root.active-color;
                 active-color-hex: root.active-color-hex;
@@ -568,6 +575,7 @@ export component AppWindow inherits Window {
                 undo => { root.undo(); }
                 redo => { root.redo(); }
                 toggle-lock => { root.toggle-lock(); }
+                toggle-follow-timeline => { root.toggle-follow-timeline(); }
                 next-qc => { root.next-qc(); }
                 jump-to-cue(id) => { root.jump-to-cue(id); }
                 toggle-inspector => { root.toggle-inspector(); }
@@ -798,6 +806,7 @@ export component AppWindow inherits Window {
                 sub-font-fa-idx: root.sub-font-fa-idx;
                 sub-font-en-idx: root.sub-font-en-idx;
                 sub-dir-mode: root.sub-dir-mode;
+                follow-timeline: root.follow-timeline;
                 current-version: root.current-version;
                 auto-check-updates: root.auto-check-updates;
                 update-available: root.update-available;
@@ -816,6 +825,7 @@ export component AppWindow inherits Window {
                 pick-sub-font-fa(i) => { root.pick-sub-font-fa(i); }
                 pick-sub-font-en(i) => { root.pick-sub-font-en(i); }
                 set-sub-dir-mode(m) => { root.set-sub-dir-mode(m); }
+                toggle-follow-timeline => { root.toggle-follow-timeline(); }
                 toggle-auto-update => { root.toggle-auto-update(); }
                 check-updates-now => { root.check-updates-now(); }
                 download-install-update => { root.download-install-update(); }

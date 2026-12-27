@@ -3,7 +3,7 @@ import { CpsVuMeter } from "../components/cps_vu.slint";
 import { WaveformTimeline } from "../components/waveform.slint";
 import { VideoSubtitleOverlay } from "../components/video_overlay.slint";
 import { CueStyleBar } from "../components/style_bar.slint";
-import { UndoIcon, RedoIcon, QcFlagIcon, LockIcon, MenuIcon, GridPresetIcon, CloseIcon, SettingsIcon, ExportIcon, ChevronIcon, EditIcon, SyncIcon, SearchIcon, PlayIcon, PauseIcon, RewindIcon, HomeIcon, FolderIcon, FilmIcon, HelpIcon, InfoIcon, HashIcon } from "../components/icons.slint";
+import { UndoIcon, RedoIcon, QcFlagIcon, LockIcon, MenuIcon, GridPresetIcon, CloseIcon, SettingsIcon, ExportIcon, ChevronIcon, EditIcon, SyncIcon, SearchIcon, PlayIcon, PauseIcon, RewindIcon, HomeIcon, FolderIcon, FilmIcon, HelpIcon, InfoIcon, HashIcon, LinkIcon } from "../components/icons.slint";
 
 // Responsive 5-class studio editor (Pure Rust + Slint 1.19.1)
 // - Compact Portrait (<600px): 3 focused views (Browse / Translate / Timing) + minimal 3-zone BottomBar
@@ -32,6 +32,7 @@ export component EditorScreen inherits Rectangle {
     in property <bool> can-undo: false;
     in property <bool> can-redo: false;
     in property <bool> lock-timing: false;
+    in property <bool> follow-timeline: true;
     in property <bool> inspector-open: false;
     in property <bool> spotting-armed: false;
     in property <int> mobile-tab: 0; // 0=Browse, 1=Translate, 2=Timing
@@ -40,7 +41,9 @@ export component EditorScreen inherits Rectangle {
     // Active cue state
     in property <int> active-cue-id: 0;
     in-out property <string> active-text: "";
+    in property <string> active-preview-line: "";
     in property <string> active-ref: "";
+    in property <string> active-ref-single-line: "";
     in property <bool> active-has-color: false;
     in property <color> active-color: #ededed;
     in property <string> active-color-hex: "";
@@ -104,6 +107,7 @@ export component EditorScreen inherits Rectangle {
     callback undo();
     callback redo();
     callback toggle-lock();
+    callback toggle-follow-timeline();
     callback next-qc();
     callback jump-to-cue(int);
     callback toggle-inspector();
@@ -257,6 +261,27 @@ export component EditorScreen inherits Rectangle {
                         }
                     }
                     TouchArea { clicked => { root.toggle-lock(); } }
+                }
+                if root.is-desktop: Rectangle {
+                    width: 42px;
+                    height: 48px;
+                    Rectangle {
+                        x: 4px;
+                        y: 7px;
+                        width: 34px;
+                        height: 34px;
+                        border-radius: Tokens.radius-md;
+                        background: root.follow-timeline ? #1f2b25 : transparent;
+                        border-width: root.follow-timeline ? 1px : 0px;
+                        border-color: #34d39966;
+                        animate background { duration: 140ms; }
+                        LinkIcon {
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            icon-color: root.follow-timeline ? Tokens.qc-ok : Tokens.text-secondary;
+                        }
+                    }
+                    TouchArea { clicked => { root.toggle-follow-timeline(); } }
                 }
                 if root.total-cue-count > 0: Rectangle {
                     width: root.is-desktop ? 38px : 34px;
@@ -595,14 +620,15 @@ export component EditorScreen inherits Rectangle {
                                     severity: root.active-severity;
                                 }
 
-                                if root.active-ref != "": Rectangle {
+                                if root.active-ref-single-line != "": Rectangle {
                                     height: 34px;
                                     background: Tokens.bg-deep;
+                                    clip: true;
                                     HorizontalLayout {
                                         padding-left: 12px;
                                         padding-right: 12px;
                                         Text {
-                                            text: root.active-ref;
+                                            text: root.active-ref-single-line;
                                             font-size: 12px;
                                             color: Tokens.text-secondary;
                                             vertical-alignment: center;
@@ -746,13 +772,35 @@ export component EditorScreen inherits Rectangle {
                             height: parent.height;
                             content-width: self.width;
                             property <int> sync-seq: root.browse-scroll-seq;
+                            property <int> applied-scroll-seq: -1;
                             changed sync-seq => {
-                                if (root.browse-scroll-row >= 0) {
+                                if (root.browse-scroll-row >= 0 && self.height > 0px && self.content-height > 0px && self.applied-scroll-seq != self.sync-seq) {
                                     self.content-y = -Math.clamp(
                                         root.browse-scroll-row * 60px - self.height / 3,
                                         0px,
                                         Math.max(0px, self.content-height - self.height)
                                     );
+                                    self.applied-scroll-seq = self.sync-seq;
+                                }
+                            }
+                            changed height => {
+                                if (root.browse-scroll-row >= 0 && self.height > 0px && self.content-height > 0px && self.applied-scroll-seq != self.sync-seq) {
+                                    self.content-y = -Math.clamp(
+                                        root.browse-scroll-row * 60px - self.height / 3,
+                                        0px,
+                                        Math.max(0px, self.content-height - self.height)
+                                    );
+                                    self.applied-scroll-seq = self.sync-seq;
+                                }
+                            }
+                            changed content-height => {
+                                if (root.browse-scroll-row >= 0 && self.height > 0px && self.content-height > 0px && self.applied-scroll-seq != self.sync-seq) {
+                                    self.content-y = -Math.clamp(
+                                        root.browse-scroll-row * 60px - self.height / 3,
+                                        0px,
+                                        Math.max(0px, self.content-height - self.height)
+                                    );
+                                    self.applied-scroll-seq = self.sync-seq;
                                 }
                             }
 
@@ -761,6 +809,7 @@ export component EditorScreen inherits Rectangle {
                                 for c in root.cues: Rectangle {
                                     height: 60px;
                                     background: c.selected ? Tokens.bg-raised : Tokens.bg-base;
+                                    clip: true;
                                     HorizontalLayout {
                                         Rectangle {
                                             width: 3px;
@@ -1168,6 +1217,36 @@ export component EditorScreen inherits Rectangle {
                             }
                             TouchArea { clicked => { root.set-browse-filter(2); } }
                         }
+
+                        // Compact 1-tap Timeline <-> List Auto-Follow toggle pill
+                        Rectangle {
+                            height: 20px;
+                            border-radius: 4px;
+                            background: root.follow-timeline ? #1f2b25 : Tokens.bg-raised;
+                            border-width: 1px;
+                            border-color: root.follow-timeline ? #34d39977 : Tokens.border-hairline;
+                            animate background { duration: 120ms; }
+                            HorizontalLayout {
+                                padding-left: 6px;
+                                padding-right: 6px;
+                                spacing: 3px;
+                                LinkIcon {
+                                    width: 11px;
+                                    height: 11px;
+                                    y: (parent.height - self.height) / 2;
+                                    icon-color: root.follow-timeline ? Tokens.qc-ok : Tokens.text-muted;
+                                }
+                                Text {
+                                    text: root.is-persian ? "قفل موج" : "Follow";
+                                    font-family: root.ui-font-family;
+                                    font-size: 9px;
+                                    font-weight: root.follow-timeline ? 600 : 400;
+                                    color: root.follow-timeline ? Tokens.qc-ok : Tokens.text-muted;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            TouchArea { clicked => { root.toggle-follow-timeline(); } }
+                        }
                     }
                 }
                 if root.total-cue-count > 0: Rectangle { height: 1px; background: Tokens.border-hairline; }
@@ -1274,13 +1353,35 @@ export component EditorScreen inherits Rectangle {
                         height: parent.height;
                         content-width: self.width;
                         property <int> sync-seq: root.browse-scroll-seq;
+                        property <int> applied-scroll-seq: -1;
                         changed sync-seq => {
-                            if (root.browse-scroll-row >= 0) {
+                            if (root.browse-scroll-row >= 0 && self.height > 0px && self.content-height > 0px && self.applied-scroll-seq != self.sync-seq) {
                                 self.content-y = -Math.clamp(
                                     root.browse-scroll-y - self.height / 3,
                                     0px,
                                     Math.max(0px, self.content-height - self.height)
                                 );
+                                self.applied-scroll-seq = self.sync-seq;
+                            }
+                        }
+                        changed height => {
+                            if (root.browse-scroll-row >= 0 && self.height > 0px && self.content-height > 0px && self.applied-scroll-seq != self.sync-seq) {
+                                self.content-y = -Math.clamp(
+                                    root.browse-scroll-y - self.height / 3,
+                                    0px,
+                                    Math.max(0px, self.content-height - self.height)
+                                );
+                                self.applied-scroll-seq = self.sync-seq;
+                            }
+                        }
+                        changed content-height => {
+                            if (root.browse-scroll-row >= 0 && self.height > 0px && self.content-height > 0px && self.applied-scroll-seq != self.sync-seq) {
+                                self.content-y = -Math.clamp(
+                                    root.browse-scroll-y - self.height / 3,
+                                    0px,
+                                    Math.max(0px, self.content-height - self.height)
+                                );
+                                self.applied-scroll-seq = self.sync-seq;
                             }
                         }
                         VerticalLayout {
@@ -1288,6 +1389,7 @@ export component EditorScreen inherits Rectangle {
                             for c in root.cues: Rectangle {
                                 height: c.ref-text != "" ? 82px : 64px;
                                 background: c.selected ? Tokens.bg-raised : Tokens.bg-base;
+                                clip: true;
                                 animate background { duration: 150ms; easing: ease-out; }
                                 HorizontalLayout {
                                     Rectangle {
@@ -1930,6 +2032,7 @@ export component EditorScreen inherits Rectangle {
                         background: Tokens.bg-card;
                         border-width: 1px;
                         border-color: Tokens.border-hairline;
+                        clip: true;
                         VerticalLayout {
                             padding: 10px;
                             spacing: 3px;
@@ -1955,6 +2058,7 @@ export component EditorScreen inherits Rectangle {
                         background: Tokens.bg-card;
                         border-width: 1px;
                         border-color: Tokens.border-hairline;
+                        clip: true;
                         VerticalLayout {
                             padding: 10px;
                             spacing: 3px;
@@ -2117,10 +2221,11 @@ export component EditorScreen inherits Rectangle {
                         }
                     }
                 }
-                // Compact Active Cue Preview Strip (visually linked by amber accent to active waveform block; tap to edit)
+                // Compact Active Cue Preview Strip (clipped single-line preview — never bleeds into waveform bar!)
                 if root.active-cue-id > 0: Rectangle {
-                    height: 44px;
+                    height: 48px;
                     background: Tokens.bg-card;
+                    clip: true;
                     Rectangle { y: 0px; width: parent.width; height: 1px; background: Tokens.border-hairline; }
                     HorizontalLayout {
                         padding: 0px;
@@ -2148,6 +2253,7 @@ export component EditorScreen inherits Rectangle {
 
                         Rectangle {
                             horizontal-stretch: 1;
+                            clip: true;
                             VerticalLayout {
                                 padding-left: 10px;
                                 padding-right: 10px;
@@ -2173,14 +2279,14 @@ export component EditorScreen inherits Rectangle {
                                     }
                                 }
                                 Text {
-                                    text: root.active-text != "" ? root.active-text : (root.active-ref != "" ? root.active-ref : "—");
-                                    font-family: root.active-text != "" ? root.active-font-family : root.ui-font-family;
-                                    font-italic: root.active-text != "" && root.active-is-italic;
-                                    font-weight: (root.active-text != "" && root.active-is-bold) ? 700 : 400;
+                                    text: root.active-preview-line != "" ? root.active-preview-line : (root.active-ref-single-line != "" ? root.active-ref-single-line : "—");
+                                    font-family: root.active-preview-line != "" ? root.active-font-family : root.ui-font-family;
+                                    font-italic: root.active-preview-line != "" && root.active-is-italic;
+                                    font-weight: (root.active-preview-line != "" && root.active-is-bold) ? 700 : 400;
                                     font-size: 12px;
-                                    color: root.active-text != "" ? (root.active-has-color ? root.active-color : Tokens.text-primary) : Tokens.text-muted;
+                                    color: root.active-preview-line != "" ? (root.active-has-color ? root.active-color : Tokens.text-primary) : Tokens.text-muted;
                                     overflow: elide;
-                                    horizontal-alignment: root.active-text != "" ? (root.active-is-rtl ? right : left) : (root.is-persian ? right : left);
+                                    horizontal-alignment: root.active-preview-line != "" ? (root.active-is-rtl ? right : left) : (root.is-persian ? right : left);
                                 }
                             }
                             TouchArea { clicked => { root.select-mobile-tab(1); } }

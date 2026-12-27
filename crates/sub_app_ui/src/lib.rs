@@ -1567,6 +1567,7 @@ fn sync_active_text_fast(ui: &AppWindow, state: &UiState) {
         };
         let env = resolve_active_envelope(state, cue);
         sync_active_style_props(ui, state, cue, &env);
+        ui.set_active_preview_line(SharedString::from(env.clean_text.replace('\n', " / ")));
         ui.set_active_font_family(SharedString::from(state.settings.resolve_cue_font(&env.clean_text)));
         ui.set_active_is_rtl(state.settings.resolve_cue_rtl(&env.clean_text));
         ui.set_active_cps_label(SharedString::from(format!(
@@ -1582,6 +1583,121 @@ fn sync_active_text_fast(ui: &AppWindow, state: &UiState) {
         ui.set_active_severity(live_sev);
     }
     sync_video_overlay(ui, state);
+}
+
+/// O(1) in-place selection swap on the Browse/Desktop `VecModel` (zero list rebuild during playback/pan).
+fn sync_cues_model_selection(ui: &AppWindow, old_id: u64, new_id: u64) {
+    use slint::Model;
+    let model = ui.get_cues();
+    let Some(vec_model) = model.as_any().downcast_ref::<VecModel<CueRowData>>() else {
+        return;
+    };
+    let old_i = old_id as i32;
+    let new_i = new_id as i32;
+    for i in 0..vec_model.row_count() {
+        if let Some(mut row) = vec_model.row_data(i) {
+            if row.id == old_i && row.selected {
+                row.selected = false;
+                vec_model.set_row_data(i, row);
+            } else if row.id == new_i && !row.selected {
+                row.selected = true;
+                vec_model.set_row_data(i, row);
+            }
+        }
+    }
+}
+
+/// Follows the waveform timeline during playback/panning when `settings.follow_timeline` is ON:
+/// - Updates `active_cue_id`, O(1) Browse row highlight, Timing preview strip metadata, and Browse scroll.
+/// - Never overwrites Translate tab's `active-text` while the user is actively typing (`mobile_tab == 1`).
+fn follow_timeline_to_playhead(ui: &AppWindow, state: &mut UiState, scroll_list: bool) {
+    if !state.settings.follow_timeline || state.mobile_tab == 1 {
+        return;
+    }
+    let now_ms = state.playhead_ms;
+    let hit = state
+        .ctrl
+        .subtitle
+        .cues
+        .iter()
+        .enumerate()
+        .find(|(_, c)| {
+            let cs = c.start.as_millis_rounded();
+            let ce = c.end.as_millis_rounded();
+            (cs..=ce).contains(&now_ms)
+        })
+        .map(|(idx, c)| (idx, c.id));
+
+    let Some((idx, hit_id)) = hit else {
+        return;
+    };
+    if hit_id == state.active_cue_id {
+        return;
+    }
+
+    let prev_id = state.active_cue_id;
+    state.active_cue_id = hit_id;
+    ui.set_active_cue_id(hit_id as i32);
+    sync_cues_model_selection(ui, prev_id, hit_id);
+
+    // Refresh Timing strip & header metadata in O(1) without touching Translate TextInput
+    if let Some(cue) = state.ctrl.subtitle.cues.get(idx) {
+        let prev = if idx > 0 { state.ctrl.subtitle.cues.get(idx - 1) } else { None };
+        let tel = compute_cue_telemetry(cue, prev, &state.ctrl.qc_profile);
+        let sev = state
+            .cached_sev_map
+            .borrow()
+            .get(&(idx + 1))
+            .map(|&s| severity_to_int(s))
+            .unwrap_or(0);
+        let start_tc = fmt_tc(cue.start.as_millis_rounded());
+        let end_tc = fmt_tc(cue.end.as_millis_rounded());
+        let dur_sec =
+            (cue.end.as_millis_rounded() - cue.start.as_millis_rounded()).max(0) as f64 / 1000.0;
+        let env = resolve_active_envelope(state, cue);
+        sync_active_style_props(ui, state, cue, &env);
+        let ref_txt = match_reference_text(cue, &state.ref_subtitle);
+        ui.set_active_preview_line(SharedString::from(env.clean_text.replace('\n', " / ")));
+        ui.set_active_ref_single_line(SharedString::from(ref_txt.replace('\n', " / ")));
+        ui.set_active_font_family(SharedString::from(
+            state.settings.resolve_cue_font(&env.clean_text),
+        ));
+        ui.set_active_is_rtl(state.settings.resolve_cue_rtl(&env.clean_text));
+        ui.set_active_start_tc(SharedString::from(start_tc.as_str()));
+        ui.set_active_end_tc(SharedString::from(end_tc.as_str()));
+        ui.set_active_duration_label(SharedString::from(format!("{dur_sec:.2}s")));
+        ui.set_active_tc_range(SharedString::from(format!("{start_tc} → {end_tc}")));
+        ui.set_active_cue_index_label(SharedString::from(format!(
+            "{} / {}",
+            idx + 1,
+            state.ctrl.subtitle.cues.len()
+        )));
+        ui.set_active_cps_label(SharedString::from(format!(
+            "CPS {:.1}/{:.0} · {}/{}",
+            tel.cps,
+            state.ctrl.qc_profile.max_cps,
+            tel.max_cpl,
+            state.ctrl.qc_profile.max_cpl
+        )));
+        ui.set_active_severity(sev);
+    }
+
+    if scroll_list {
+        request_browse_scroll_to_active(ui, state);
+    }
+}
+
+/// Schedules a post-layout scroll sync so newly remounted Browse `Flickable` instances always snap
+/// to the active cue even when `changed height`/`changed content-height` has already settled.
+fn schedule_browse_scroll_after_mount(uw: slint::Weak<AppWindow>, st: Rc<RefCell<UiState>>) {
+    slint::Timer::single_shot(std::time::Duration::from_millis(24), move || {
+        if let Some(u) = uw.upgrade() {
+            let mut s = st.borrow_mut();
+            if u.get_in_editor() && s.mobile_tab == 0 {
+                request_browse_scroll_to_active(&u, &mut s);
+            }
+        }
+    });
 }
 
 /// Scrolls the Browse cue list pixel-accurately to the currently selected cue row under the active filter.
@@ -1929,6 +2045,7 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
     ui.set_can_undo(state.ctrl.history.can_undo());
     ui.set_can_redo(state.ctrl.history.can_redo());
     ui.set_lock_timing(state.lock_timing);
+    ui.set_follow_timeline(state.settings.follow_timeline);
     ui.set_inspector_open(state.inspector_open);
     ui.set_spotting_armed(state.spotting_start_ms.is_some());
     ui.set_mobile_tab(state.mobile_tab);
@@ -2041,7 +2158,9 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
         } else {
             env.clean_text.as_str()
         }));
+        ui.set_active_preview_line(SharedString::from(env.clean_text.replace('\n', " / ")));
         ui.set_active_ref(SharedString::from(ref_txt.as_str()));
+        ui.set_active_ref_single_line(SharedString::from(ref_txt.replace('\n', " / ")));
         ui.set_active_font_family(SharedString::from(state.settings.resolve_cue_font(&env.clean_text)));
         ui.set_active_is_rtl(state.settings.resolve_cue_rtl(&env.clean_text));
         ui.set_active_start_tc(SharedString::from(start_tc.as_str()));
@@ -2112,7 +2231,9 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
     } else {
         ui.set_active_cue_id(0);
         ui.set_active_text(SharedString::from(""));
+        ui.set_active_preview_line(SharedString::from(""));
         ui.set_active_ref(SharedString::from(""));
+        ui.set_active_ref_single_line(SharedString::from(""));
         ui.set_active_has_color(false);
         ui.set_active_color(slint::Color::from_rgb_u8(0xed, 0xed, 0xed));
         ui.set_active_color_hex(SharedString::from(""));
@@ -2420,26 +2541,8 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                     u.set_has_video_frame(true);
                 }
 
-                // Track active cue ID in Browse/Timing (without wiping editor active-text!)
-                if s.mobile_tab != 1 {
-                    let hit_id = s
-                        .ctrl
-                        .subtitle
-                        .cues
-                        .iter()
-                        .find(|c| {
-                            let cs = c.start.as_millis_rounded();
-                            let ce = c.end.as_millis_rounded();
-                            now_ms >= cs && now_ms <= ce
-                        })
-                        .map(|c| c.id);
-                    if let Some(hit_id) = hit_id
-                        && hit_id != s.active_cue_id
-                    {
-                        s.active_cue_id = hit_id;
-                        u.set_active_cue_id(hit_id as i32);
-                    }
-                }
+                // Auto-follow active cue in Browse list & Timing strip when Timeline Follow is ON
+                follow_timeline_to_playhead(&u, &mut s, true);
 
                 if stopped_at_end {
                     if let Some(ref vp) = s.video_path {
@@ -2452,6 +2555,9 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                         );
                     }
                     sync_to_window(&u, &s);
+                    if s.settings.follow_timeline {
+                        request_browse_scroll_to_active(&u, &mut s);
+                    }
                 } else {
                     // Continuously glide waveform underneath the fixed dead-center playhead needle
                     sync_waveform_fast(&u, &s);
@@ -2498,10 +2604,14 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         });
     }
     {
+        let st = Rc::clone(&state);
         let uw = ui_weak.clone();
         ui.on_open_editor(move || {
+            let mut s = st.borrow_mut();
             if let Some(u) = uw.upgrade() {
                 u.set_in_editor(true);
+                request_browse_scroll_to_active(&u, &mut s);
+                schedule_browse_scroll_after_mount(uw.clone(), Rc::clone(&st));
             }
         });
     }
@@ -2522,6 +2632,8 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             if rec.id == s.active_project_id && !s.ctrl.subtitle.cues.is_empty() {
                 if let Some(u) = uw.upgrade() {
                     u.set_in_editor(true);
+                    request_browse_scroll_to_active(&u, &mut s);
+                    schedule_browse_scroll_after_mount(uw.clone(), Rc::clone(&st));
                     show_toast(
                         &u,
                         if is_fa {
@@ -2701,6 +2813,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 u.set_export_file_name(SharedString::from(s.file_name.as_str()));
                 sync_to_window(&u, &s);
                 u.set_in_editor(true);
+                request_browse_scroll_to_active(&u, &mut s);
                 show_toast(
                     &u,
                     if is_fa {
@@ -2864,6 +2977,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 spawn_video_frame_fetch(uw.clone(), vp.clone(), s.playhead_ms, s.video_w, s.video_h);
             }
             if let Some(u) = uw.upgrade() {
+                follow_timeline_to_playhead(&u, &mut s, true);
                 sync_waveform_fast(&u, &s);
             }
         });
@@ -4679,6 +4793,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                     s.mobile_tab = 0;
                     sync_to_window(&u, &s);
                     request_browse_scroll_to_active(&u, &mut s);
+                    schedule_browse_scroll_after_mount(uw.clone(), Rc::clone(&st));
                     u.invoke_focus_root();
                     return true;
                 }
@@ -4880,17 +4995,39 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
     }
 
     // Core Editor actions (trigger real FFmpeg video frame sync when a video is loaded)
-    wire!(on_select_mobile_tab, |s: &mut UiState, tab: i32| {
-        if s.autosave_pending {
-            s.save_active_project_snapshot(true);
-        }
-        s.mobile_tab = tab;
-    });
-    wire!(on_set_browse_filter, |s: &mut UiState, filter: i32| {
-        s.browse_filter = filter.clamp(0, 2);
-    });
     {
         let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_select_mobile_tab(move |tab| {
+            let mut s = st.borrow_mut();
+            if s.autosave_pending {
+                s.save_active_project_snapshot(true);
+            }
+            s.mobile_tab = tab;
+            if let Some(u) = uw.upgrade() {
+                sync_to_window(&u, &s);
+                if tab == 0 {
+                    request_browse_scroll_to_active(&u, &mut s);
+                    schedule_browse_scroll_after_mount(uw.clone(), Rc::clone(&st));
+                }
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_set_browse_filter(move |filter| {
+            let mut s = st.borrow_mut();
+            s.browse_filter = filter.clamp(0, 2);
+            if let Some(u) = uw.upgrade() {
+                sync_to_window(&u, &s);
+                request_browse_scroll_to_active(&u, &mut s);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let pb = Rc::clone(&playback);
         let uw = ui_weak.clone();
         ui.on_select_cue(move |id| {
             let mut s = st.borrow_mut();
@@ -4898,7 +5035,12 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             if let Some(c) = s.ctrl.subtitle.cues.iter().find(|c| c.id == s.active_cue_id) {
                 s.playhead_ms = c.start.as_millis_rounded();
             }
-            if let Some(ref vp) = s.video_path {
+            if s.is_playing {
+                if let Some(vp) = s.video_path.clone() {
+                    let ph = s.playhead_ms;
+                    start_playback_session(&mut s, &pb, vp, ph, None);
+                }
+            } else if let Some(ref vp) = s.video_path {
                 spawn_video_frame_fetch(uw.clone(), vp.clone(), s.playhead_ms, s.video_w, s.video_h);
             }
             if let Some(u) = uw.upgrade() {
@@ -4908,6 +5050,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
     }
     {
         let st = Rc::clone(&state);
+        let pb = Rc::clone(&playback);
         let uw = ui_weak.clone();
         ui.on_edit_cue(move |id| {
             let mut s = st.borrow_mut();
@@ -4916,7 +5059,12 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 s.playhead_ms = c.start.as_millis_rounded();
             }
             s.mobile_tab = 1;
-            if let Some(ref vp) = s.video_path {
+            if s.is_playing {
+                if let Some(vp) = s.video_path.clone() {
+                    let ph = s.playhead_ms;
+                    start_playback_session(&mut s, &pb, vp, ph, None);
+                }
+            } else if let Some(ref vp) = s.video_path {
                 spawn_video_frame_fetch(uw.clone(), vp.clone(), s.playhead_ms, s.video_w, s.video_h);
             }
             if let Some(u) = uw.upgrade() {
@@ -5189,6 +5337,9 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 WaveformDragMode::None => return,
             }
             if let Some(u) = uw.upgrade() {
+                if s.waveform_drag == WaveformDragMode::Pan {
+                    follow_timeline_to_playhead(&u, &mut s, true);
+                }
                 sync_waveform_fast(&u, &s);
             }
         });
@@ -5299,12 +5450,14 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 spawn_video_frame_fetch(uw.clone(), vp, s.playhead_ms, s.video_w, s.video_h);
             }
             if let Some(u) = uw.upgrade() {
+                follow_timeline_to_playhead(&u, &mut s, true);
                 sync_waveform_fast(&u, &s);
             }
         });
     }
     {
         let st = Rc::clone(&state);
+        let pb = Rc::clone(&playback);
         let uw = ui_weak.clone();
         ui.on_jump_to_cue(move |id| {
             let mut s = st.borrow_mut();
@@ -5312,7 +5465,12 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             if let Some(c) = s.ctrl.subtitle.cues.iter().find(|c| c.id == s.active_cue_id) {
                 s.playhead_ms = c.start.as_millis_rounded();
             }
-            if let Some(ref vp) = s.video_path {
+            if s.is_playing {
+                if let Some(vp) = s.video_path.clone() {
+                    let ph = s.playhead_ms;
+                    start_playback_session(&mut s, &pb, vp, ph, None);
+                }
+            } else if let Some(ref vp) = s.video_path {
                 spawn_video_frame_fetch(uw.clone(), vp.clone(), s.playhead_ms, s.video_w, s.video_h);
             }
             if let Some(u) = uw.upgrade() {
@@ -5339,6 +5497,38 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         s.settings.auto_check_updates = !s.settings.auto_check_updates;
         save_settings(&s.settings);
     });
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_toggle_follow_timeline(move || {
+            let mut s = st.borrow_mut();
+            s.settings.follow_timeline = !s.settings.follow_timeline;
+            save_settings(&s.settings);
+            let on = s.settings.follow_timeline;
+            let is_fa = s.settings.ui_persian;
+            if let Some(u) = uw.upgrade() {
+                u.set_follow_timeline(on);
+                if on {
+                    follow_timeline_to_playhead(&u, &mut s, true);
+                }
+                show_toast(
+                    &u,
+                    if on {
+                        if is_fa {
+                            "همگام‌سازی لیست با تایم‌لاین فعال شد"
+                        } else {
+                            "Timeline auto-follow enabled"
+                        }
+                    } else if is_fa {
+                        "همگام‌سازی لیست با تایم‌لاین خاموش شد"
+                    } else {
+                        "Timeline auto-follow paused"
+                    },
+                    TOAST_INFO,
+                );
+            }
+        });
+    }
     wire0!(on_cycle_sub_dir, |s: &mut UiState| {
         s.settings.sub_dir_mode = match s.settings.sub_dir_mode {
             TextDirection::Auto => TextDirection::Rtl,
@@ -5354,9 +5544,13 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             let mut s = st.borrow_mut();
             let is_fa = s.settings.ui_persian;
             if s.ctrl.undo().is_some() {
+                if !s.ctrl.subtitle.cues.iter().any(|c| c.id == s.active_cue_id) {
+                    s.active_cue_id = s.ctrl.subtitle.cues.first().map(|c| c.id).unwrap_or(0);
+                }
                 s.mark_dirty();
                 if let Some(u) = uw.upgrade() {
                     sync_to_window(&u, &s);
+                    request_browse_scroll_to_active(&u, &mut s);
                     show_toast(&u, if is_fa { "بازگشت انجام شد" } else { "Undone" }, TOAST_INFO);
                 }
             }
@@ -5369,9 +5563,13 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             let mut s = st.borrow_mut();
             let is_fa = s.settings.ui_persian;
             if s.ctrl.redo().is_some() {
+                if !s.ctrl.subtitle.cues.iter().any(|c| c.id == s.active_cue_id) {
+                    s.active_cue_id = s.ctrl.subtitle.cues.first().map(|c| c.id).unwrap_or(0);
+                }
                 s.mark_dirty();
                 if let Some(u) = uw.upgrade() {
                     sync_to_window(&u, &s);
+                    request_browse_scroll_to_active(&u, &mut s);
                     show_toast(&u, if is_fa { "انجام مجدد" } else { "Redone" }, TOAST_INFO);
                 }
             }
@@ -5518,6 +5716,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
     }
     {
         let st = Rc::clone(&state);
+        let pb = Rc::clone(&playback);
         let uw = ui_weak.clone();
         ui.on_prev_cue(move || {
             let mut s = st.borrow_mut();
@@ -5530,17 +5729,23 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 };
                 s.active_cue_id = prev_id;
                 s.playhead_ms = prev_start;
-                if let Some(ref vp) = s.video_path {
+                if s.is_playing {
+                    if let Some(vp) = s.video_path.clone() {
+                        start_playback_session(&mut s, &pb, vp, prev_start, None);
+                    }
+                } else if let Some(ref vp) = s.video_path {
                     spawn_video_frame_fetch(uw.clone(), vp.clone(), s.playhead_ms, s.video_w, s.video_h);
                 }
                 if let Some(u) = uw.upgrade() {
                     sync_to_window(&u, &s);
+                    request_browse_scroll_to_active(&u, &mut s);
                 }
             }
         });
     }
     {
         let st = Rc::clone(&state);
+        let pb = Rc::clone(&playback);
         let uw = ui_weak.clone();
         ui.on_next_cue(move || {
             let mut s = st.borrow_mut();
@@ -5553,11 +5758,16 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 };
                 s.active_cue_id = next_id;
                 s.playhead_ms = next_start;
-                if let Some(ref vp) = s.video_path {
+                if s.is_playing {
+                    if let Some(vp) = s.video_path.clone() {
+                        start_playback_session(&mut s, &pb, vp, next_start, None);
+                    }
+                } else if let Some(ref vp) = s.video_path {
                     spawn_video_frame_fetch(uw.clone(), vp.clone(), s.playhead_ms, s.video_w, s.video_h);
                 }
                 if let Some(u) = uw.upgrade() {
                     sync_to_window(&u, &s);
+                    request_browse_scroll_to_active(&u, &mut s);
                 }
             }
         });
@@ -6182,6 +6392,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
     }
     {
         let st = Rc::clone(&state);
+        let pb = Rc::clone(&playback);
         let uw = ui_weak.clone();
         ui.on_next_qc(move || {
             let mut s = st.borrow_mut();
@@ -6221,7 +6432,12 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 s.active_cue_id = cid;
                 s.playhead_ms = start_ms;
             }
-            if let Some(ref vp) = s.video_path {
+            if s.is_playing {
+                if let Some(vp) = s.video_path.clone() {
+                    let ph = s.playhead_ms;
+                    start_playback_session(&mut s, &pb, vp, ph, None);
+                }
+            } else if let Some(ref vp) = s.video_path {
                 spawn_video_frame_fetch(uw.clone(), vp.clone(), s.playhead_ms, s.video_w, s.video_h);
             }
             if let Some(u) = uw.upgrade() {
