@@ -793,8 +793,8 @@ fn render_waveform_image(
     let ms_to_x =
         |ms: i64| -> i32 { (((ms - start_ms) as f64 / span_ms as f64) * width as f64) as i32 };
 
-    // Resolution-independent pixel scale (1:1 square pixels across any canvas aspect ratio)
-    let scale = state.wf_pixel_scale.clamp(1.0, 2.5);
+    // Resolution-independent pixel scale (1:1 native physical pixels up to 3.5x DPI)
+    let scale = state.wf_pixel_scale.clamp(1.0, 3.5);
     let d1 = scale.round().max(1.0) as i32;
     let d2 = (2.0 * scale).round().max(2.0) as i32;
     let vad_h = (4.0 * scale).round().clamp(4.0, 10.0) as i32;
@@ -846,24 +846,12 @@ fn render_waveform_image(
         let e_us = end_ms.max(1) as u64 * 1000;
         let (bin_us, bins) = wf.slice_for_viewport(s_us, e_us, width as usize);
         if bin_us > 0 && !bins.is_empty() {
-            // 97th-percentile O(N) histogram auto-gain: dialogue stays crisp & legible even if one spike hits 255
-            let mut hist = [0u32; 256];
-            for b in bins {
-                hist[b.peak as usize] += 1;
-            }
-            let target = ((bins.len() as f64) * 0.97) as u32;
-            let mut acc = 0u32;
-            let mut ref_peak = 42u8;
-            for (val, &cnt) in hist.iter().enumerate() {
-                acc += cnt;
-                if acc >= target {
-                    ref_peak = (val as u8).max(36);
-                    break;
-                }
-            }
-            let gain = (245.0 / ref_peak as f64).min(6.0);
+            // Stable global 99th-percentile track normalization (like Subtitle Edit):
+            // silence stays truly flat & dialogue pops consistently with zero viewport gain pumping.
+            let ref_peak = wf.global_reference_peak().max(28);
+            let gain = (242.0 / ref_peak as f64).min(5.0);
             let base_idx = s_us / bin_us;
-            let half_h = (wave_h as f64) * 0.44;
+            let half_h = (wave_h as f64) * 0.45;
             let us_per_px = (span_ms as f64 * 1000.0) / (width.max(1) as f64);
 
             for x in 0..width as i32 {
@@ -877,22 +865,26 @@ fn render_waveform_image(
                 if f1 < 0.0 {
                     continue;
                 }
-                let (peak_val, rms_val) = if f1 - f0 >= 1.0 {
-                    // Zoomed out / 1x: max-pool peak and average rms across all bins covered by this pixel
+                let (pos_val, neg_val, rms_val) = if f1 - f0 >= 1.0 {
+                    // Max-pool signed positive & negative peaks and average RMS across all bins in this physical pixel
                     let i0 = (f0.max(0.0).floor() as usize).min(bins.len() - 1);
                     let i1 = (f1.max(0.0).floor() as usize).min(bins.len() - 1).max(i0);
                     let mut p_max = 0u8;
+                    let mut n_max = 0u8;
                     let mut r_sum = 0u32;
                     let count = (i1 - i0 + 1) as u32;
                     for b in &bins[i0..=i1] {
-                        if b.peak > p_max {
-                            p_max = b.peak;
+                        if b.pos_peak > p_max {
+                            p_max = b.pos_peak;
+                        }
+                        if b.neg_peak > n_max {
+                            n_max = b.neg_peak;
                         }
                         r_sum += b.rms as u32;
                     }
-                    (p_max as f64, (r_sum as f64) / (count as f64))
+                    (p_max as f64, n_max as f64, (r_sum as f64) / (count as f64))
                 } else {
-                    // Zoomed in: smooth linear interpolation between adjacent bins (zero chunky columns)
+                    // Deep zoom: smooth linear interpolation between adjacent 4ms bins
                     let pos = f0.max(0.0);
                     let i0 = pos.floor() as usize;
                     if i0 >= bins.len() {
@@ -901,28 +893,52 @@ fn render_waveform_image(
                     let frac = pos - (i0 as f64);
                     let b0 = bins[i0];
                     let b1 = bins.get(i0 + 1).copied().unwrap_or(b0);
-                    let p = (b0.peak as f64) * (1.0 - frac) + (b1.peak as f64) * frac;
+                    let p = (b0.pos_peak as f64) * (1.0 - frac) + (b1.pos_peak as f64) * frac;
+                    let n = (b0.neg_peak as f64) * (1.0 - frac) + (b1.neg_peak as f64) * frac;
                     let r = (b0.rms as f64) * (1.0 - frac) + (b1.rms as f64) * frac;
-                    (p, r)
+                    (p, n, r)
                 };
 
-                let norm_peak = ((peak_val * gain) / 255.0).clamp(0.0, 1.0);
+                let norm_pos = ((pos_val * gain) / 255.0).clamp(0.0, 1.0);
+                let norm_neg = ((neg_val * gain) / 255.0).clamp(0.0, 1.0);
+                let norm_peak = norm_pos.max(norm_neg);
                 let norm_rms = ((rms_val * gain) / 255.0).clamp(0.0, norm_peak);
-                let ph = (norm_peak * half_h).round() as i32;
-                let rh = (norm_rms * half_h).round() as i32;
 
-                if ph > 0 {
-                    // Outer Peak envelope (deep Subtitle Edit emerald)
-                    for y in (mid_y - ph)..=(mid_y + ph) {
-                        set_px(pixels, x, y, 22, 122, 74);
+                let pos_f = norm_pos * half_h;
+                let neg_f = norm_neg * half_h;
+                let pos_i = pos_f.floor() as i32;
+                let neg_i = neg_f.floor() as i32;
+                let pos_aa = ((pos_f - pos_i as f64) * 255.0).round() as u16;
+                let neg_aa = ((neg_f - neg_i as f64) * 255.0).round() as u16;
+                let rms_pos = (norm_rms * half_h).min(pos_f).floor() as i32;
+                let rms_neg = (norm_rms * half_h).min(neg_f).floor() as i32;
+
+                if pos_i > 0 || neg_i > 0 {
+                    // Outer signed Peak envelope (crisp Subtitle Edit emerald green)
+                    for y in (mid_y - pos_i)..=(mid_y + neg_i) {
+                        set_px(pixels, x, y, 24, 152, 92);
                     }
-                    // Inner RMS body (bright vibrant Subtitle Edit green)
-                    for y in (mid_y - rh)..=(mid_y + rh) {
-                        set_px(pixels, x, y, 52, 211, 153);
+                    // Inner luminous RMS energy body
+                    for y in (mid_y - rms_pos)..=(mid_y + rms_neg) {
+                        set_px(pixels, x, y, 56, 218, 154);
                     }
-                    // Crisp 1px peak silhouette highlights
-                    set_px(pixels, x, mid_y - ph, 110, 231, 183);
-                    set_px(pixels, x, mid_y + ph, 110, 231, 183);
+                    // Crisp anti-aliased sub-pixel peak crest highlights (zero jagged stair-steps)
+                    if pos_i > 0 {
+                        set_px(pixels, x, mid_y - pos_i, 110, 231, 183);
+                        if pos_aa > 16 {
+                            blend_px(pixels, x, mid_y - pos_i - 1, 110, 231, 183, pos_aa);
+                        }
+                    }
+                    if neg_i > 0 {
+                        set_px(pixels, x, mid_y + neg_i, 110, 231, 183);
+                        if neg_aa > 16 {
+                            blend_px(pixels, x, mid_y + neg_i + 1, 110, 231, 183, neg_aa);
+                        }
+                    }
+                } else if pos_aa > 24 || neg_aa > 24 {
+                    // Sub-pixel quiet-floor detail preserves subtle breath/whisper transients
+                    let a = pos_aa.max(neg_aa);
+                    blend_px(pixels, x, mid_y, 52, 211, 153, a);
                 }
             }
         }
@@ -2609,7 +2625,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                         s.mobile_tab != 1
                     };
                     if waveform_visible
-                        && s.last_wf_paint.elapsed() >= std::time::Duration::from_millis(30)
+                        && s.last_wf_paint.elapsed() >= std::time::Duration::from_millis(24)
                     {
                         s.last_wf_paint = std::time::Instant::now();
                         sync_waveform_fast(&u, &s);
@@ -5469,12 +5485,16 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             }
             let wf = w_dp as f32;
             let hf = h_dp as f32;
-            // Exact uniform HiDPI scale (1:1 square pixels, capped at ~520k px & 1440w for instant 60 FPS redraw)
+            // Native 1:1 physical device DPI (up to 3.0x on 1080p/QHD phones -> zero bilinear upscaling blur)
+            let native_dpi = uw
+                .upgrade()
+                .map(|u| u.window().scale_factor().clamp(1.0, 3.0))
+                .unwrap_or(2.5);
             let area = (wf * hf).max(1.0);
-            let scale = 2.0_f32
-                .min((520_000.0 / area).sqrt())
+            let scale = native_dpi
+                .min((900_000.0 / area).sqrt())
                 .min(1440.0 / wf)
-                .clamp(1.0, 2.0);
+                .clamp(1.0, 3.0);
             let pw = ((wf * scale).round() as u32).max(160);
             let ph = ((hf * scale).round() as u32).max(64);
             let mut s = st.borrow_mut();

@@ -478,8 +478,8 @@ fn waveform_cache_file_path(video_path: &Path, cache_dir: &Path) -> PathBuf {
     cache_dir.join(format!("wf_{hash:016x}.swfm"))
 }
 
-/// Extracts (or loads from binary `SWFM` disk cache) full-length mono 4kHz PCM into a
-/// 5-level `WaveformMipmap` + VAD segments using O(1) streaming RAM (supports up to 4-hour movies).
+/// Extracts (or loads from binary `SWFM` disk cache) full-length mono 8kHz PCM into a
+/// 6-level 250Hz (`4ms` bin) signed `WaveformMipmap` + VAD segments using O(1) streaming RAM.
 pub fn extract_or_load_audio_waveform(
     video_path: &Path,
     cache_dir: &Path,
@@ -515,7 +515,7 @@ pub fn extract_or_load_audio_waveform(
             "-ac",
             "1",
             "-ar",
-            "4000",
+            "8000",
             "-f",
             "s16le",
             "pipe:1",
@@ -525,7 +525,7 @@ pub fn extract_or_load_audio_waveform(
         .spawn()
         .map_err(|e| format!("audio extract spawn failed: {e}"))?;
 
-    let mut builder = WaveformStreamBuilder::new(4000, 20);
+    let mut builder = WaveformStreamBuilder::new(8000, 4);
     let mut buf = [0u8; 64 * 1024];
     let mut cancelled = false;
     if let Some(mut stdout) = child.stdout.take() {

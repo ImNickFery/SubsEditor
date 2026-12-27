@@ -9,16 +9,29 @@ use subcore::time::Timestamp;
 /// Magic bytes for binary `SWFM` waveform cache files.
 pub const SWFM_MAGIC: &[u8; 4] = b"SWFM";
 
-/// Binary format version for [`WaveformMipmap`] (v2: PTS-aligned `aresample=async=1000:first_pts=0`).
-pub const SWFM_VERSION: u16 = 2;
+/// Binary format version for [`WaveformMipmap`] (v3: 250Hz 4ms signed pos/neg/rms peaks, PTS-aligned).
+pub const SWFM_VERSION: u16 = 3;
 
-/// One dual-envelope waveform sample (quantized `0..=255` for compact memory and zero-GC UI rendering).
+/// One dual-envelope signed waveform sample (quantized `0..=255` for compact memory and crisp Subtitle Edit rendering).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct WaveformBin {
-    /// Absolute peak amplitude (`0..=255`).
-    pub peak: u8,
+    /// Maximum positive excursion above zero (`0..=255`).
+    pub pos_peak: u8,
+    /// Maximum negative excursion below zero (`0..=255`).
+    pub neg_peak: u8,
     /// Root-mean-square energy (`0..=255`).
     pub rms: u8,
+}
+
+impl WaveformBin {
+    /// Absolute peak amplitude (`max(pos_peak, neg_peak)`).
+    pub const fn peak(self) -> u8 {
+        if self.pos_peak >= self.neg_peak {
+            self.pos_peak
+        } else {
+            self.neg_peak
+        }
+    }
 }
 
 /// Streaming incremental builder for [`WaveformMipmap`] requiring O(1) audio RAM even for 4-hour movies.
@@ -28,7 +41,8 @@ pub struct WaveformStreamBuilder {
     samples_per_bin: usize,
     total_samples: u64,
     cur_count: usize,
-    cur_max_abs: i32,
+    cur_pos_max: i32,
+    cur_neg_max: i32,
     cur_sum_sq: f64,
     pending_byte: Option<u8>,
     level0: Vec<WaveformBin>,
@@ -46,7 +60,8 @@ impl WaveformStreamBuilder {
             samples_per_bin,
             total_samples: 0,
             cur_count: 0,
-            cur_max_abs: 0,
+            cur_pos_max: 0,
+            cur_neg_max: 0,
             cur_sum_sq: 0.0,
             pending_byte: None,
             level0: Vec::new(),
@@ -55,9 +70,11 @@ impl WaveformStreamBuilder {
 
     #[inline]
     fn push_sample(&mut self, s: i16) {
-        let v = (s as i32).abs();
-        if v > self.cur_max_abs {
-            self.cur_max_abs = v;
+        let v = s as i32;
+        if v > self.cur_pos_max {
+            self.cur_pos_max = v;
+        } else if -v > self.cur_neg_max {
+            self.cur_neg_max = -v;
         }
         let norm = (s as f64) / 32768.0;
         self.cur_sum_sq += norm * norm;
@@ -72,14 +89,20 @@ impl WaveformStreamBuilder {
         if self.cur_count == 0 {
             return;
         }
-        let peak = ((self.cur_max_abs as f64 / 32768.0).clamp(0.0, 1.0) * 255.0).round() as u8;
+        let pos_peak = ((self.cur_pos_max as f64 / 32768.0).clamp(0.0, 1.0) * 255.0).round() as u8;
+        let neg_peak = ((self.cur_neg_max as f64 / 32768.0).clamp(0.0, 1.0) * 255.0).round() as u8;
         let rms_norm = (self.cur_sum_sq / (self.cur_count as f64))
             .sqrt()
             .clamp(0.0, 1.0);
         let rms = (rms_norm * 255.0).round() as u8;
-        self.level0.push(WaveformBin { peak, rms });
+        self.level0.push(WaveformBin {
+            pos_peak,
+            neg_peak,
+            rms,
+        });
         self.cur_count = 0;
-        self.cur_max_abs = 0;
+        self.cur_pos_max = 0;
+        self.cur_neg_max = 0;
         self.cur_sum_sq = 0.0;
     }
 
@@ -109,22 +132,27 @@ impl WaveformStreamBuilder {
         self.total_samples
     }
 
-    /// Finalizes the 5-level [`WaveformMipmap`] pyramid.
+    /// Finalizes the 6-level [`WaveformMipmap`] pyramid.
     pub fn finish(mut self) -> WaveformMipmap {
         self.flush_bin();
         let duration_us = ((self.total_samples as u128 * 1_000_000u128) / self.sr as u128) as u64;
         let mut levels = vec![self.level0];
-        for _ in 1..5 {
+        for _ in 1..6 {
             let prev = levels.last().unwrap();
             if prev.len() <= 1 {
                 break;
             }
             let mut next = Vec::with_capacity(prev.len().div_ceil(2));
             for pair in prev.chunks(2) {
-                let peak = pair.iter().map(|b| b.peak).max().unwrap_or(0);
+                let pos_peak = pair.iter().map(|b| b.pos_peak).max().unwrap_or(0);
+                let neg_peak = pair.iter().map(|b| b.neg_peak).max().unwrap_or(0);
                 let rms =
                     (pair.iter().map(|b| b.rms as u16).sum::<u16>() / (pair.len() as u16)) as u8;
-                next.push(WaveformBin { peak, rms });
+                next.push(WaveformBin {
+                    pos_peak,
+                    neg_peak,
+                    rms,
+                });
             }
             levels.push(next);
         }
@@ -136,7 +164,7 @@ impl WaveformStreamBuilder {
     }
 }
 
-/// Multi-resolution waveform pyramid (`5` mipmap levels, doubling bucket size per level).
+/// Multi-resolution waveform pyramid (`6` mipmap levels, doubling bucket size per level).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WaveformMipmap {
     /// Base sample duration per level-0 bin in microseconds.
@@ -148,7 +176,7 @@ pub struct WaveformMipmap {
 }
 
 impl WaveformMipmap {
-    /// Computes a 5-level dual-envelope pyramid from mono signed 16-bit PCM samples.
+    /// Computes a 6-level dual-envelope signed pyramid from mono signed 16-bit PCM samples.
     pub fn from_pcm_i16(samples: &[i16], sample_rate_hz: u32, base_bin_ms: u32) -> Self {
         let sr = sample_rate_hz.max(1) as u64;
         let bin_ms = base_bin_ms.max(1) as u64;
@@ -157,33 +185,46 @@ impl WaveformMipmap {
 
         let mut level0 = Vec::with_capacity(samples.len().div_ceil(samples_per_bin));
         for chunk in samples.chunks(samples_per_bin) {
-            let mut max_abs: i32 = 0;
+            let mut pos_max: i32 = 0;
+            let mut neg_max: i32 = 0;
             let mut sum_sq: f64 = 0.0;
             for &s in chunk {
-                let v = (s as i32).abs();
-                if v > max_abs {
-                    max_abs = v;
+                let v = s as i32;
+                if v > pos_max {
+                    pos_max = v;
+                } else if -v > neg_max {
+                    neg_max = -v;
                 }
                 let norm = (s as f64) / 32768.0;
                 sum_sq += norm * norm;
             }
-            let peak = ((max_abs as f64 / 32768.0).clamp(0.0, 1.0) * 255.0).round() as u8;
+            let pos_peak = ((pos_max as f64 / 32768.0).clamp(0.0, 1.0) * 255.0).round() as u8;
+            let neg_peak = ((neg_max as f64 / 32768.0).clamp(0.0, 1.0) * 255.0).round() as u8;
             let rms_norm = (sum_sq / (chunk.len().max(1) as f64)).sqrt().clamp(0.0, 1.0);
             let rms = (rms_norm * 255.0).round() as u8;
-            level0.push(WaveformBin { peak, rms });
+            level0.push(WaveformBin {
+                pos_peak,
+                neg_peak,
+                rms,
+            });
         }
 
         let mut levels = vec![level0];
-        for _ in 1..5 {
+        for _ in 1..6 {
             let prev = levels.last().unwrap();
             if prev.len() <= 1 {
                 break;
             }
             let mut next = Vec::with_capacity(prev.len().div_ceil(2));
             for pair in prev.chunks(2) {
-                let peak = pair.iter().map(|b| b.peak).max().unwrap_or(0);
+                let pos_peak = pair.iter().map(|b| b.pos_peak).max().unwrap_or(0);
+                let neg_peak = pair.iter().map(|b| b.neg_peak).max().unwrap_or(0);
                 let rms = (pair.iter().map(|b| b.rms as u16).sum::<u16>() / (pair.len() as u16)) as u8;
-                next.push(WaveformBin { peak, rms });
+                next.push(WaveformBin {
+                    pos_peak,
+                    neg_peak,
+                    rms,
+                });
             }
             levels.push(next);
         }
@@ -193,6 +234,32 @@ impl WaveformMipmap {
             duration_us,
             levels,
         }
+    }
+
+    /// Computes a stable global 99th-percentile reference peak across the entire track
+    /// so quiet passages stay truly flat instead of pumping up when panning/playing.
+    pub fn global_reference_peak(&self) -> u8 {
+        let Some(bins) = self
+            .levels
+            .get(3)
+            .or_else(|| self.levels.last())
+            .filter(|b| !b.is_empty())
+        else {
+            return 128;
+        };
+        let mut hist = [0u32; 256];
+        for b in bins {
+            hist[b.peak() as usize] += 1;
+        }
+        let target = ((bins.len() as f64) * 0.99) as u32;
+        let mut acc = 0u32;
+        for (val, &cnt) in hist.iter().enumerate() {
+            acc += cnt;
+            if acc >= target {
+                return (val as u8).max(32);
+            }
+        }
+        200
     }
 
     /// Picks the best mipmap level for a requested visible span and pixel width.
@@ -237,7 +304,8 @@ impl WaveformMipmap {
         for level in &self.levels {
             out.extend_from_slice(&(level.len() as u32).to_le_bytes());
             for b in level {
-                out.push(b.peak);
+                out.push(b.pos_peak);
+                out.push(b.neg_peak);
                 out.push(b.rms);
             }
         }
@@ -264,15 +332,16 @@ impl WaveformMipmap {
             }
             let count = u32::from_le_bytes(bytes[cursor..cursor + 4].try_into().ok()?) as usize;
             cursor += 4;
-            let byte_len = count.checked_mul(2)?;
+            let byte_len = count.checked_mul(3)?;
             if cursor + byte_len > bytes.len() {
                 return None;
             }
             let mut bins = Vec::with_capacity(count);
             for i in 0..count {
                 bins.push(WaveformBin {
-                    peak: bytes[cursor + i * 2],
-                    rms: bytes[cursor + i * 2 + 1],
+                    pos_peak: bytes[cursor + i * 3],
+                    neg_peak: bytes[cursor + i * 3 + 1],
+                    rms: bytes[cursor + i * 3 + 2],
                 });
             }
             cursor += byte_len;
@@ -411,7 +480,8 @@ mod tests {
         let (bin_us, slice) = decoded.slice_for_viewport(250_000, 625_000, 100);
         assert!(bin_us >= decoded.base_bin_us);
         assert!(!slice.is_empty());
-        assert!(slice.iter().all(|b| b.peak >= b.rms));
+        assert!(slice.iter().all(|b| b.peak() >= b.rms));
+        assert!(decoded.global_reference_peak() >= 100);
     }
 
     #[test]
