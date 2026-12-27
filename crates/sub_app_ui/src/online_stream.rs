@@ -14,7 +14,7 @@ use std::collections::{HashMap, HashSet, VecDeque, hash_map::RandomState};
 use std::hash::{BuildHasher, Hasher};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 use sub_app_core::PlaybackQuality;
@@ -751,7 +751,6 @@ struct ActiveStream {
     content_type: String,
     total_size: u64,
     supports_seek: bool,
-    is_hls: bool,
     preferred_max_height: u32,
     headers: OnlineStreamHeaders,
 }
@@ -1020,7 +1019,6 @@ impl OnlineStreamProxy {
                 content_type: ct.clone(),
                 total_size,
                 supports_seek,
-                is_hls,
                 preferred_max_height: pref_h,
                 headers,
             });
