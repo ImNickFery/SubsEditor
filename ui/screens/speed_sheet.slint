@@ -16,6 +16,7 @@ export component SpeedPickerSheet inherits Rectangle {
 
     Rectangle {
         width: Math.min(parent.width - 28px, 348px);
+        height: card-content.preferred-height;
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         border-radius: Tokens.radius-xl;
@@ -26,7 +27,7 @@ export component SpeedPickerSheet inherits Rectangle {
 
         TouchArea {}
 
-        VerticalLayout {
+        card-content := VerticalLayout {
             // Header
             Rectangle {
                 height: 46px;

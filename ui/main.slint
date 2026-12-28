@@ -102,7 +102,7 @@ export component AppWindow inherits Window {
     in property <int> sub-font-en-idx: 0;
 
     // Auto-update state
-    in property <string> current-version: "V0.1.1";
+    in property <string> current-version: "V0.1.2";
     in property <bool> follow-timeline: true;
     in property <bool> editor-auto-correct: false;
     in property <int> playback-quality: 1;
@@ -893,30 +893,6 @@ export component AppWindow inherits Window {
                 cancel-job => { root.vt-cancel-job(); }
             }
 
-            if root.browser-open: FileBrowserSheet {
-                width: 100%; height: 100%;
-                is-persian: root.is-persian;
-                ui-font-family: root.ui-font-family;
-                title-text: root.browser-title;
-                folder-mode: root.browser-folder-mode;
-                current-dir <=> root.browser-dir;
-                search-query <=> root.browser-search-query;
-                search-scope: root.browser-search-scope;
-                search-busy: root.browser-search-busy;
-                search-status: root.browser-search-status;
-                error-text: root.browser-error;
-                shortcuts: root.browser-shortcuts;
-                entries: root.browser-entries;
-                close => { root.close-browser(); }
-                navigate-dir(p) => { root.browser-navigate(p); }
-                go-up => { root.browser-go-up(); }
-                search-changed(q) => { root.browser-search-changed(q); }
-                set-search-scope(sc) => { root.browser-set-search-scope(sc); }
-                select-entry(p, is-dir) => { root.browser-select-entry(p, is-dir); }
-                confirm-folder(p) => { root.browser-confirm-folder(p); }
-                grant-storage => { root.grant-storage(); }
-            }
-
             if root.settings-open: SettingsSheet {
                 width: 100%; height: 100%;
                 is-persian: root.is-persian;
@@ -1050,6 +1026,31 @@ export component AppWindow inherits Window {
                 copy-txt => { root.txt-tool-copy(); }
                 pick-output-folder => { root.txt-tool-pick-output-folder(); }
                 save-txt => { root.txt-tool-save(); }
+            }
+
+            // Highest z-order modal: FileBrowserSheet floats above Import, Export, VideoTools & TxtTool
+            if root.browser-open: FileBrowserSheet {
+                width: 100%; height: 100%;
+                is-persian: root.is-persian;
+                ui-font-family: root.ui-font-family;
+                title-text: root.browser-title;
+                folder-mode: root.browser-folder-mode;
+                current-dir <=> root.browser-dir;
+                search-query <=> root.browser-search-query;
+                search-scope: root.browser-search-scope;
+                search-busy: root.browser-search-busy;
+                search-status: root.browser-search-status;
+                error-text: root.browser-error;
+                shortcuts: root.browser-shortcuts;
+                entries: root.browser-entries;
+                close => { root.close-browser(); }
+                navigate-dir(p) => { root.browser-navigate(p); }
+                go-up => { root.browser-go-up(); }
+                search-changed(q) => { root.browser-search-changed(q); }
+                set-search-scope(sc) => { root.browser-set-search-scope(sc); }
+                select-entry(p, is-dir) => { root.browser-select-entry(p, is-dir); }
+                confirm-folder(p) => { root.browser-confirm-folder(p); }
+                grant-storage => { root.grant-storage(); }
             }
 
             // Global Floating Toast Bar (crisp studio 8px radius, uniform offset above 44px docked bottom bar)

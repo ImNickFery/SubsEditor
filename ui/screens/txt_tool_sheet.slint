@@ -364,6 +364,8 @@ export component TxtToolSheet inherits Rectangle {
                                         overflow: elide;
                                     }
                                     Rectangle {
+                                        horizontal-stretch: 0;
+                                        width: cp-row.preferred-width;
                                         height: 28px;
                                         y: 5px;
                                         border-radius: Tokens.radius-xs;
@@ -373,7 +375,7 @@ export component TxtToolSheet inherits Rectangle {
                                         border-width: 1px;
                                         border-color: root.txt-copied ? Tokens.chip-ok-border : Tokens.border-strong;
                                         opacity: root.total-cues > 0 ? 1.0 : 0.45;
-                                        HorizontalLayout {
+                                        cp-row := HorizontalLayout {
                                             padding-left: 9px; padding-right: 9px; spacing: 5px;
                                             if !root.txt-copied: CopyIcon {
                                                 width: 13px; height: 13px;

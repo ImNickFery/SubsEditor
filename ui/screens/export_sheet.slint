@@ -248,6 +248,8 @@ export component ExportSheet inherits Rectangle {
                                         }
                                         // GitHub-style Copy Button (CopyIcon -> CheckIcon)
                                         Rectangle {
+                                            horizontal-stretch: 0;
+                                            width: exp-cp-row.preferred-width;
                                             height: 26px;
                                             y: 5px;
                                             border-radius: Tokens.radius-xs;
@@ -257,7 +259,7 @@ export component ExportSheet inherits Rectangle {
                                             border-width: 1px;
                                             border-color: root.txt-copied ? Tokens.chip-ok-border : Tokens.border-strong;
                                             animate background, border-color { duration: 140ms; }
-                                            HorizontalLayout {
+                                            exp-cp-row := HorizontalLayout {
                                                 padding-left: 8px;
                                                 padding-right: 8px;
                                                 spacing: 5px;
