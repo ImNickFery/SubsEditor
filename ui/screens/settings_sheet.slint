@@ -1,8 +1,200 @@
 import { Tokens, FontOptionData } from "../tokens.slint";
-import { CloseIcon, DownloadIcon } from "../components/icons.slint";
+import { CloseIcon, DownloadIcon, CheckIcon } from "../components/icons.slint";
 
-// Settings overlay: UI language, per-language font pickers (FA & EN separately),
-// independent Subtitle BiDi direction (Auto / RTL / LTR), and in-app Auto-Update.
+component SettingsSwitch inherits Rectangle {
+    in property <bool> checked: false;
+    width: 44px;
+    height: 24px;
+    border-radius: 12px;
+    background: root.checked ? Tokens.qc-ok : Tokens.bg-active;
+    animate background { duration: 130ms; }
+
+    Rectangle {
+        x: root.checked ? 22px : 2px;
+        y: 2px;
+        width: 20px;
+        height: 20px;
+        border-radius: 10px;
+        background: root.checked ? Tokens.text-on-primary : Tokens.text-secondary;
+        animate x { duration: 130ms; }
+        animate background { duration: 130ms; }
+    }
+}
+
+component SettingsToggleRow inherits Rectangle {
+    in property <bool> is-persian: false;
+    in property <string> ui-font-family: "";
+    in property <string> title: "";
+    in property <string> subtitle: "";
+    in property <bool> checked: false;
+    callback toggled();
+
+    height: Math.max(52px * Math.min(1.18, Tokens.fs), row-inner.preferred-height);
+    background: row-ta.pressed ? Tokens.bg-active : transparent;
+    animate background { duration: 100ms; }
+    clip: true;
+
+    row-inner := HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+        spacing: 12px;
+
+        if root.is-persian: SettingsSwitch {
+            y: (parent.height - self.height) / 2;
+            checked: root.checked;
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: root.title;
+                font-family: root.ui-font-family;
+                font-size: 12.5px * Math.min(1.16, Tokens.fs);
+                color: Tokens.text-primary;
+                wrap: word-wrap;
+                horizontal-alignment: root.is-persian ? right : left;
+            }
+            if root.subtitle != "": Text {
+                text: root.subtitle;
+                font-family: root.ui-font-family;
+                font-size: 10.5px * Math.min(1.12, Tokens.fs);
+                color: Tokens.text-muted;
+                wrap: word-wrap;
+                horizontal-alignment: root.is-persian ? right : left;
+            }
+        }
+
+        if !root.is-persian: SettingsSwitch {
+            y: (parent.height - self.height) / 2;
+            checked: root.checked;
+        }
+    }
+
+    row-ta := TouchArea { clicked => { root.toggled(); } }
+}
+
+component SettingsFontRow inherits Rectangle {
+    in property <bool> is-persian: false;
+    in property <bool> selected: false;
+    in property <string> label: "";
+    in property <string> sample: "";
+    in property <string> sample-font-family: "";
+    callback picked();
+
+    height: Math.max(44px, 44px * Math.min(1.1, Tokens.fs));
+    background: root.selected ? Tokens.bg-active : (f-ta.pressed ? Tokens.bg-raised : transparent);
+    animate background { duration: 100ms; }
+    clip: true;
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 10px;
+
+        if root.is-persian: Rectangle {
+            width: 18px;
+            if root.selected: CheckIcon {
+                width: 15px; height: 15px;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                icon-color: Tokens.qc-ok;
+            }
+        }
+
+        if !root.is-persian: Text {
+            text: root.label;
+            font-size: 12.5px;
+            font-weight: root.selected ? 500 : 400;
+            color: root.selected ? Tokens.text-primary : Tokens.text-secondary;
+            vertical-alignment: center;
+        }
+
+        Text {
+            text: root.sample;
+            font-family: root.sample-font-family;
+            font-size: 13.5px;
+            color: root.selected ? Tokens.text-primary : Tokens.text-secondary;
+            horizontal-stretch: 1;
+            horizontal-alignment: root.is-persian ? right : left;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        if root.is-persian: Text {
+            text: root.label;
+            font-size: 11.5px;
+            color: Tokens.text-muted;
+            vertical-alignment: center;
+        }
+
+        if !root.is-persian: Rectangle {
+            width: 18px;
+            if root.selected: CheckIcon {
+                width: 15px; height: 15px;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                icon-color: Tokens.qc-ok;
+            }
+        }
+    }
+
+    f-ta := TouchArea { clicked => { root.picked(); } }
+}
+
+component SectionCaption inherits HorizontalLayout {
+    in property <bool> is-persian: false;
+    in property <string> ui-font-family: "";
+    in property <string> text: "";
+    padding-left: 4px;
+    padding-right: 4px;
+
+    Text {
+        text: root.text;
+        font-family: root.ui-font-family;
+        font-size: 11.5px * Math.min(1.12, Tokens.fs);
+        font-weight: 500;
+        color: Tokens.text-muted;
+        horizontal-stretch: 1;
+        vertical-alignment: center;
+        horizontal-alignment: root.is-persian ? right : left;
+        overflow: elide;
+    }
+}
+
+component SettingsTabPill inherits Rectangle {
+    in property <bool> active: false;
+    in property <string> label: "";
+    in property <string> ui-font-family: "";
+    callback clicked();
+
+    horizontal-stretch: 1;
+    height: Math.max(32px, 32px * Math.min(1.12, Tokens.fs));
+    border-radius: 7px;
+    background: root.active ? Tokens.bg-card : transparent;
+    border-width: root.active ? 1px : 0px;
+    border-color: Tokens.border-strong;
+    animate background { duration: 120ms; }
+
+    Text {
+        text: root.label;
+        font-family: root.ui-font-family;
+        font-size: 11.5px * Math.min(1.1, Tokens.fs);
+        font-weight: root.active ? 600 : 400;
+        color: root.active ? Tokens.text-primary : Tokens.text-muted;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    TouchArea { clicked => { root.clicked(); } }
+}
+
+// Categorized 4-tab Settings sheet:
+// Look (language, theme previews, scale, layout) | Fonts (BiDi + FA/EN font pickers)
+// Player (decode quality, timeline sync, keyboard auto-correct) | Update (version card + feed)
 export component SettingsSheet inherits Rectangle {
     in property <bool> is-persian: false;
     in property <string> ui-font-family: "";
@@ -24,8 +216,11 @@ export component SettingsSheet inherits Rectangle {
     in property <bool> swap-bar-sides: false;
     in property <bool> ref-below-editor: false;
 
+    // Local category tab (0=Look, 1=Fonts, 2=Player, 3=Update)
+    in-out property <int> active-tab: 0;
+
     // Auto-update state
-    in property <string> current-version: "0.1.0";
+    in property <string> current-version: "V0.1.3";
     in property <bool> auto-check-updates: true;
     in property <bool> update-available: false;
     in property <string> update-tag: "";
@@ -64,8 +259,8 @@ export component SettingsSheet inherits Rectangle {
     TouchArea { clicked => { root.close(); } }
 
     Rectangle {
-        width: Math.min(parent.width - 24px, 560px);
-        height: Math.min(parent.height - 32px, 720px);
+        width: Math.min(parent.width - 20px, 560px);
+        height: Math.min(parent.height - 28px, 720px);
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         border-radius: Tokens.radius-xl;
@@ -74,43 +269,137 @@ export component SettingsSheet inherits Rectangle {
         border-color: Tokens.border-strong;
         clip: true;
 
-        // Absorb clicks inside sheet so backdrop doesn't dismiss it
         TouchArea {}
 
         VerticalLayout {
-            // Header
+            // RTL-aware header (Close button sits left in Persian, right in English)
             Rectangle {
-                height: 52px;
+                height: Math.max(52px, 52px * Math.min(1.1, Tokens.fs));
                 background: Tokens.bg-deep;
                 HorizontalLayout {
-                    padding-left: 16px;
-                    padding-right: 4px;
+                    padding-left: 12px;
+                    padding-right: 12px;
                     spacing: 8px;
+
+                    if root.is-persian: Rectangle {
+                        width: 36px; height: 36px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: Tokens.radius-md;
+                        background: s-close-fa.pressed ? Tokens.bg-active : transparent;
+                        animate background { duration: 100ms; }
+                        CloseIcon {
+                            width: 16px; height: 16px;
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            icon-color: Tokens.text-secondary;
+                        }
+                        s-close-fa := TouchArea { clicked => { root.close(); } }
+                    }
+
                     Text {
-                        text: root.is-persian ? "تنظیمات و فونت‌ها" : "Settings & Fonts";
+                        text: root.is-persian ? "تنظیمات" : "Settings";
                         font-family: root.ui-font-family;
-                        font-size: 15px;
-                        font-weight: 500;
+                        font-size: 15.5px * Math.min(1.1, Tokens.fs);
+                        font-weight: 600;
                         color: Tokens.text-primary;
                         vertical-alignment: center;
                         horizontal-stretch: 1;
                         horizontal-alignment: root.is-persian ? right : left;
                     }
-                    Rectangle {
-                        width: 48px;
-                        height: 48px;
+
+                    if !root.is-persian: Rectangle {
+                        width: 36px; height: 36px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: Tokens.radius-md;
+                        background: s-close-en.pressed ? Tokens.bg-active : transparent;
+                        animate background { duration: 100ms; }
                         CloseIcon {
+                            width: 16px; height: 16px;
                             x: (parent.width - self.width) / 2;
                             y: (parent.height - self.height) / 2;
                             icon-color: Tokens.text-secondary;
                         }
-                        TouchArea { clicked => { root.close(); } }
+                        s-close-en := TouchArea { clicked => { root.close(); } }
+                    }
+                }
+            }
+
+            // Segmented 4-category tab bar (mirrored right-to-left in Persian)
+            Rectangle {
+                background: Tokens.bg-deep;
+                height: tab-wrap.preferred-height;
+                tab-wrap := VerticalLayout {
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    padding-top: 2px;
+                    padding-bottom: 12px;
+                    Rectangle {
+                        border-radius: 10px;
+                        background: Tokens.bg-base;
+                        border-width: 1px;
+                        border-color: Tokens.border-hairline;
+                        height: tab-row.preferred-height;
+                        tab-row := HorizontalLayout {
+                            padding: 3px;
+                            spacing: 2px;
+
+                            if !root.is-persian: SettingsTabPill {
+                                active: root.active-tab == 0;
+                                label: "Look";
+                                ui-font-family: root.ui-font-family;
+                                clicked => { root.active-tab = 0; }
+                            }
+                            if !root.is-persian: SettingsTabPill {
+                                active: root.active-tab == 1;
+                                label: "Fonts";
+                                ui-font-family: root.ui-font-family;
+                                clicked => { root.active-tab = 1; }
+                            }
+                            if !root.is-persian: SettingsTabPill {
+                                active: root.active-tab == 2;
+                                label: "Player";
+                                ui-font-family: root.ui-font-family;
+                                clicked => { root.active-tab = 2; }
+                            }
+                            if !root.is-persian: SettingsTabPill {
+                                active: root.active-tab == 3;
+                                label: "Update";
+                                ui-font-family: root.ui-font-family;
+                                clicked => { root.active-tab = 3; }
+                            }
+
+                            if root.is-persian: SettingsTabPill {
+                                active: root.active-tab == 3;
+                                label: "آپدیت";
+                                ui-font-family: root.ui-font-family;
+                                clicked => { root.active-tab = 3; }
+                            }
+                            if root.is-persian: SettingsTabPill {
+                                active: root.active-tab == 2;
+                                label: "پخش";
+                                ui-font-family: root.ui-font-family;
+                                clicked => { root.active-tab = 2; }
+                            }
+                            if root.is-persian: SettingsTabPill {
+                                active: root.active-tab == 1;
+                                label: "فونت";
+                                ui-font-family: root.ui-font-family;
+                                clicked => { root.active-tab = 1; }
+                            }
+                            if root.is-persian: SettingsTabPill {
+                                active: root.active-tab == 0;
+                                label: "ظاهر";
+                                ui-font-family: root.ui-font-family;
+                                clicked => { root.active-tab = 0; }
+                            }
+                        }
                     }
                 }
             }
 
             Rectangle { height: 1px; background: Tokens.border-hairline; }
 
+            // Tab Content Area
             Flickable {
                 vertical-stretch: 1;
                 content-width: self.width;
@@ -118,893 +407,1031 @@ export component SettingsSheet inherits Rectangle {
                 VerticalLayout {
                     alignment: start;
                     padding: 16px;
-                    spacing: 14px;
+                    spacing: 16px;
 
-                    // 1. UI Language
-                    Text {
-                        text: root.is-persian ? "زبان رابط کاربری" : "Interface language";
-                        font-family: root.ui-font-family;
-                        font-size: 12px * Tokens.fs;
-                        color: Tokens.text-muted;
-                        horizontal-alignment: root.is-persian ? right : left;
-                    }
-                    HorizontalLayout {
-                        spacing: 8px;
-                        Rectangle {
-                            height: 44px;
-                            horizontal-stretch: 1;
-                            border-radius: Tokens.radius-md;
-                            background: !root.is-persian ? Tokens.text-primary : Tokens.bg-raised;
-                            Text {
-                                text: "English (LTR)";
-                                font-size: 13px;
-                                font-weight: 500;
-                                color: !root.is-persian ? Tokens.text-on-primary : Tokens.text-primary;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
-                            }
-                            TouchArea { clicked => { if (root.is-persian) { root.toggle-language(); } } }
-                        }
-                        Rectangle {
-                            height: 44px;
-                            horizontal-stretch: 1;
-                            border-radius: Tokens.radius-md;
-                            background: root.is-persian ? Tokens.text-primary : Tokens.bg-raised;
-                            Text {
-                                text: "فارسی (RTL)";
-                                font-family: "Vazirmatn";
-                                font-size: 13px;
-                                font-weight: 500;
-                                color: root.is-persian ? Tokens.text-on-primary : Tokens.text-primary;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
-                            }
-                            TouchArea { clicked => { if (!root.is-persian) { root.toggle-language(); } } }
-                        }
-                    }
+                    // ================================================================
+                    // TAB 0: Appearance & Layout (Language, Theme, Scale, Layout)
+                    // ================================================================
+                    if root.active-tab == 0: VerticalLayout {
+                        spacing: 16px;
 
-                    Rectangle { height: 1px; background: Tokens.border-hairline; }
-
-                    // 1b. Appearance & Layout Customization (Theme, UI Scale & Element Rearrangement)
-                    HorizontalLayout {
-                        spacing: 8px;
-                        Text {
-                            text: root.is-persian ? "شخصی‌سازی ظاهر و چیدمان" : "Appearance & Layout";
-                            font-family: root.ui-font-family;
-                            font-size: 12px * Tokens.fs;
-                            color: Tokens.text-muted;
-                            vertical-alignment: center;
-                            horizontal-stretch: 1;
-                            horizontal-alignment: root.is-persian ? right : left;
-                        }
-                        if root.theme-mode != 0 || root.ui-scale-preset != 0 || root.nav-bar-top || root.waveform-above-video || root.swap-bar-sides || root.ref-below-editor: Rectangle {
-                            height: 22px * Tokens.fs;
-                            border-radius: 6px;
-                            background: Tokens.bg-raised;
-                            border-width: 1px;
-                            border-color: Tokens.border-strong;
-                            HorizontalLayout {
-                                padding-left: 8px; padding-right: 8px;
-                                Text {
-                                    text: root.is-persian ? "بازنشانی پیش‌فرض" : "Reset defaults";
-                                    font-family: root.ui-font-family;
-                                    font-size: 10px * Tokens.fs;
-                                    color: Tokens.text-secondary;
-                                    vertical-alignment: center;
-                                }
-                            }
-                            TouchArea { clicked => { root.reset-ui-customization(); } }
-                        }
-                    }
-
-                    // Theme Mode: Dark (default Graphite) | Soft Light
-                    HorizontalLayout {
-                        spacing: 6px;
-                        Rectangle {
-                            height: 42px * Tokens.fs;
-                            horizontal-stretch: 1;
-                            border-radius: Tokens.radius-md;
-                            background: root.theme-mode == 0 ? Tokens.bg-active : Tokens.bg-base;
-                            border-width: 1px;
-                            border-color: root.theme-mode == 0 ? Tokens.focus-ring : Tokens.border-hairline;
-                            HorizontalLayout {
-                                alignment: center;
-                                spacing: 6px;
-                                Rectangle { width: 12px; height: 12px; y: (parent.height - self.height) / 2; border-radius: 6px; background: #141415; border-width: 1px; border-color: #a1a1a6; }
-                                Text {
-                                    text: root.is-persian ? "تیره (پیش‌فرض)" : "Dark (Default)";
-                                    font-family: root.ui-font-family;
-                                    font-size: 12px * Tokens.fs;
-                                    font-weight: root.theme-mode == 0 ? 600 : 400;
-                                    color: root.theme-mode == 0 ? Tokens.text-primary : Tokens.text-secondary;
-                                    vertical-alignment: center;
-                                }
-                            }
-                            TouchArea { clicked => { root.set-theme-mode(0); } }
-                        }
-                        Rectangle {
-                            height: 42px * Tokens.fs;
-                            horizontal-stretch: 1;
-                            border-radius: Tokens.radius-md;
-                            background: root.theme-mode == 1 ? Tokens.bg-active : Tokens.bg-base;
-                            border-width: 1px;
-                            border-color: root.theme-mode == 1 ? Tokens.focus-ring : Tokens.border-hairline;
-                            HorizontalLayout {
-                                alignment: center;
-                                spacing: 6px;
-                                Rectangle { width: 12px; height: 12px; y: (parent.height - self.height) / 2; border-radius: 6px; background: #f3f4f6; border-width: 1px; border-color: #71717a; }
-                                Text {
-                                    text: root.is-persian ? "روشن ملایم" : "Soft Light";
-                                    font-family: root.ui-font-family;
-                                    font-size: 12px * Tokens.fs;
-                                    font-weight: root.theme-mode == 1 ? 600 : 400;
-                                    color: root.theme-mode == 1 ? Tokens.text-primary : Tokens.text-secondary;
-                                    vertical-alignment: center;
-                                }
-                            }
-                            TouchArea { clicked => { root.set-theme-mode(1); } }
-                        }
-                    }
-
-                    // UI Element & Text Scale: 1.0x (default) | 1.12x | 1.24x
-                    Text {
-                        text: root.is-persian ? "اندازه نوشته‌ها و المان‌ها" : "Text & element size";
-                        font-family: root.ui-font-family;
-                        font-size: 11px * Tokens.fs;
-                        color: Tokens.text-secondary;
-                        horizontal-alignment: root.is-persian ? right : left;
-                    }
-                    HorizontalLayout {
-                        spacing: 6px;
-                        Rectangle {
-                            height: 40px * Tokens.fs; horizontal-stretch: 1;
-                            border-radius: Tokens.radius-md;
-                            background: root.ui-scale-preset == 0 ? Tokens.bg-active : Tokens.bg-base;
-                            border-width: 1px;
-                            border-color: root.ui-scale-preset == 0 ? Tokens.focus-ring : Tokens.border-hairline;
-                            Text {
-                                text: root.is-persian ? "معمولی (1.0×)" : "Normal (1.0×)";
-                                font-family: root.ui-font-family;
-                                font-size: 10.5px * Math.min(1.12, Tokens.fs);
-                                font-weight: root.ui-scale-preset == 0 ? 600 : 400;
-                                color: root.ui-scale-preset == 0 ? Tokens.text-primary : Tokens.text-secondary;
-                                horizontal-alignment: center; vertical-alignment: center;
-                                overflow: elide;
-                            }
-                            TouchArea { clicked => { root.set-ui-scale-preset(0); } }
-                        }
-                        Rectangle {
-                            height: 40px * Tokens.fs; horizontal-stretch: 1;
-                            border-radius: Tokens.radius-md;
-                            background: root.ui-scale-preset == 1 ? Tokens.bg-active : Tokens.bg-base;
-                            border-width: 1px;
-                            border-color: root.ui-scale-preset == 1 ? Tokens.focus-ring : Tokens.border-hairline;
-                            Text {
-                                text: root.is-persian ? "بزرگ (1.12×)" : "Large (1.12×)";
-                                font-family: root.ui-font-family;
-                                font-size: 10.5px * Math.min(1.12, Tokens.fs);
-                                font-weight: root.ui-scale-preset == 1 ? 600 : 400;
-                                color: root.ui-scale-preset == 1 ? Tokens.text-primary : Tokens.text-secondary;
-                                horizontal-alignment: center; vertical-alignment: center;
-                                overflow: elide;
-                            }
-                            TouchArea { clicked => { root.set-ui-scale-preset(1); } }
-                        }
-                        Rectangle {
-                            height: 40px * Tokens.fs; horizontal-stretch: 1;
-                            border-radius: Tokens.radius-md;
-                            background: root.ui-scale-preset == 2 ? Tokens.bg-active : Tokens.bg-base;
-                            border-width: 1px;
-                            border-color: root.ui-scale-preset == 2 ? Tokens.focus-ring : Tokens.border-hairline;
-                            Text {
-                                text: root.is-persian ? "خیلی بزرگ (1.24×)" : "XL (1.24×)";
-                                font-family: root.ui-font-family;
-                                font-size: 10.5px * Math.min(1.12, Tokens.fs);
-                                font-weight: root.ui-scale-preset == 2 ? 600 : 400;
-                                color: root.ui-scale-preset == 2 ? Tokens.text-primary : Tokens.text-secondary;
-                                horizontal-alignment: center; vertical-alignment: center;
-                                overflow: elide;
-                            }
-                            TouchArea { clicked => { root.set-ui-scale-preset(2); } }
-                        }
-                    }
-
-                    // Element Placement / Layout Rearrangement (4 clean ergonomic toggles)
-                    Text {
-                        text: root.is-persian ? "جابه‌جایی و چیدمان المان‌های ویرایشگر" : "Editor layout rearrangement";
-                        font-family: root.ui-font-family;
-                        font-size: 11px * Tokens.fs;
-                        color: Tokens.text-secondary;
-                        horizontal-alignment: root.is-persian ? right : left;
-                    }
-                    VerticalLayout {
-                        spacing: 6px;
-                        Rectangle {
-                            height: Math.max(48px * Tokens.fs, lt-row-1.preferred-height);
-                            clip: true;
-                            border-radius: Tokens.radius-md;
-                            background: Tokens.bg-base;
-                            border-width: 1px;
-                            border-color: root.nav-bar-top ? Tokens.chip-ok-border : Tokens.border-hairline;
-                            lt-row-1 := HorizontalLayout {
-                                padding-left: 12px; padding-right: 12px; padding-top: 8px; padding-bottom: 8px; spacing: 8px;
-                                VerticalLayout {
-                                    horizontal-stretch: 1; alignment: center; spacing: 2px;
-                                    Text { text: root.is-persian ? "نوار تب‌ها (مرور / ترجمه / زمان) در بالا" : "Place editor tab bar at top"; font-family: root.ui-font-family; font-size: 12px * Tokens.fs; color: Tokens.text-primary; wrap: word-wrap; horizontal-alignment: root.is-persian ? right : left; }
-                                    Text { text: root.is-persian ? (root.nav-bar-top ? "فعلی: بالای صفحه" : "پیش‌فرض: پایین صفحه") : (root.nav-bar-top ? "Active: Top bar" : "Default: Bottom bar"); font-family: root.ui-font-family; font-size: 10px * Tokens.fs; color: Tokens.text-muted; wrap: word-wrap; horizontal-alignment: root.is-persian ? right : left; }
-                                }
-                                Rectangle {
-                                    width: 44px; height: 24px; y: (parent.height - self.height) / 2; border-radius: 12px;
-                                    background: root.nav-bar-top ? Tokens.qc-ok : Tokens.bg-active;
-                                    Rectangle { x: root.nav-bar-top ? 22px : 2px; y: 2px; width: 20px; height: 20px; border-radius: 10px; background: root.nav-bar-top ? Tokens.text-on-primary : Tokens.text-secondary; animate x { duration: 130ms; } }
-                                }
-                            }
-                            TouchArea { clicked => { root.toggle-nav-bar-top(); } }
-                        }
-                        Rectangle {
-                            height: Math.max(48px * Tokens.fs, lt-row-2.preferred-height);
-                            clip: true;
-                            border-radius: Tokens.radius-md;
-                            background: Tokens.bg-base;
-                            border-width: 1px;
-                            border-color: root.waveform-above-video ? Tokens.chip-ok-border : Tokens.border-hairline;
-                            lt-row-2 := HorizontalLayout {
-                                padding-left: 12px; padding-right: 12px; padding-top: 8px; padding-bottom: 8px; spacing: 8px;
-                                VerticalLayout {
-                                    horizontal-stretch: 1; alignment: center; spacing: 2px;
-                                    Text { text: root.is-persian ? "قرار دادن ویوفورم بالای ویدیو" : "Show waveform above video"; font-family: root.ui-font-family; font-size: 12px * Tokens.fs; color: Tokens.text-primary; wrap: word-wrap; horizontal-alignment: root.is-persian ? right : left; }
-                                    Text { text: root.is-persian ? (root.waveform-above-video ? "فعلی: ویوفورم بالا، ویدیو پایین" : "پیش‌فرض: ویدیو بالا، ویوفورم پایین") : (root.waveform-above-video ? "Active: Waveform on top" : "Default: Video on top"); font-family: root.ui-font-family; font-size: 10px * Tokens.fs; color: Tokens.text-muted; wrap: word-wrap; horizontal-alignment: root.is-persian ? right : left; }
-                                }
-                                Rectangle {
-                                    width: 44px; height: 24px; y: (parent.height - self.height) / 2; border-radius: 12px;
-                                    background: root.waveform-above-video ? Tokens.qc-ok : Tokens.bg-active;
-                                    Rectangle { x: root.waveform-above-video ? 22px : 2px; y: 2px; width: 20px; height: 20px; border-radius: 10px; background: root.waveform-above-video ? Tokens.text-on-primary : Tokens.text-secondary; animate x { duration: 130ms; } }
-                                }
-                            }
-                            TouchArea { clicked => { root.toggle-waveform-above-video(); } }
-                        }
-                        Rectangle {
-                            height: Math.max(48px * Tokens.fs, lt-row-3.preferred-height);
-                            clip: true;
-                            border-radius: Tokens.radius-md;
-                            background: Tokens.bg-base;
-                            border-width: 1px;
-                            border-color: root.swap-bar-sides ? Tokens.chip-ok-border : Tokens.border-hairline;
-                            lt-row-3 := HorizontalLayout {
-                                padding-left: 12px; padding-right: 12px; padding-top: 8px; padding-bottom: 8px; spacing: 8px;
-                                VerticalLayout {
-                                    horizontal-stretch: 1; alignment: center; spacing: 2px;
-                                    Text { text: root.is-persian ? "جابه‌جایی دکمه منو (≡) و پرچم QC (حالت چپ‌دست)" : "Swap Menu (≡) & QC Flag corners"; font-family: root.ui-font-family; font-size: 12px * Tokens.fs; color: Tokens.text-primary; wrap: word-wrap; horizontal-alignment: root.is-persian ? right : left; }
-                                    Text { text: root.is-persian ? (root.swap-bar-sides ? "فعلی: منو راست، پرچم چپ" : "پیش‌فرض: منو چپ، پرچم راست") : (root.swap-bar-sides ? "Active: Menu right, Flag left" : "Default: Menu left, Flag right"); font-family: root.ui-font-family; font-size: 10px * Tokens.fs; color: Tokens.text-muted; wrap: word-wrap; horizontal-alignment: root.is-persian ? right : left; }
-                                }
-                                Rectangle {
-                                    width: 44px; height: 24px; y: (parent.height - self.height) / 2; border-radius: 12px;
-                                    background: root.swap-bar-sides ? Tokens.qc-ok : Tokens.bg-active;
-                                    Rectangle { x: root.swap-bar-sides ? 22px : 2px; y: 2px; width: 20px; height: 20px; border-radius: 10px; background: root.swap-bar-sides ? Tokens.text-on-primary : Tokens.text-secondary; animate x { duration: 130ms; } }
-                                }
-                            }
-                            TouchArea { clicked => { root.toggle-swap-bar-sides(); } }
-                        }
-                        Rectangle {
-                            height: Math.max(48px * Tokens.fs, lt-row-4.preferred-height);
-                            clip: true;
-                            border-radius: Tokens.radius-md;
-                            background: Tokens.bg-base;
-                            border-width: 1px;
-                            border-color: root.ref-below-editor ? Tokens.chip-ok-border : Tokens.border-hairline;
-                            lt-row-4 := HorizontalLayout {
-                                padding-left: 12px; padding-right: 12px; padding-top: 8px; padding-bottom: 8px; spacing: 8px;
-                                VerticalLayout {
-                                    horizontal-stretch: 1; alignment: center; spacing: 2px;
-                                    Text { text: root.is-persian ? "قرار دادن کارت متن مرجع زیر کادر ترجمه" : "Place reference card below editor"; font-family: root.ui-font-family; font-size: 12px * Tokens.fs; color: Tokens.text-primary; wrap: word-wrap; horizontal-alignment: root.is-persian ? right : left; }
-                                    Text { text: root.is-persian ? (root.ref-below-editor ? "فعلی: ویرایشگر بالا، مرجع پایین" : "پیش‌فرض: مرجع بالا، ویرایشگر پایین") : (root.ref-below-editor ? "Active: Editor above reference" : "Default: Reference above editor"); font-family: root.ui-font-family; font-size: 10px * Tokens.fs; color: Tokens.text-muted; wrap: word-wrap; horizontal-alignment: root.is-persian ? right : left; }
-                                }
-                                Rectangle {
-                                    width: 44px; height: 24px; y: (parent.height - self.height) / 2; border-radius: 12px;
-                                    background: root.ref-below-editor ? Tokens.qc-ok : Tokens.bg-active;
-                                    Rectangle { x: root.ref-below-editor ? 22px : 2px; y: 2px; width: 20px; height: 20px; border-radius: 10px; background: root.ref-below-editor ? Tokens.text-on-primary : Tokens.text-secondary; animate x { duration: 130ms; } }
-                                }
-                            }
-                            TouchArea { clicked => { root.toggle-ref-below-editor(); } }
-                        }
-                    }
-
-                    Rectangle { height: 1px; background: Tokens.border-hairline; }
-
-                    // 2. Subtitle BiDi Direction (independent of UI language!)
-                    Text {
-                        text: root.is-persian
-                            ? "جهت متن زیرنویس (مستقل از زبان برنامه)"
-                            : "Subtitle text direction (independent of UI language)";
-                        font-family: root.ui-font-family;
-                        font-size: 12px;
-                        color: Tokens.text-muted;
-                        horizontal-alignment: root.is-persian ? right : left;
-                    }
-                    HorizontalLayout {
-                        spacing: 6px;
-                        Rectangle {
-                            height: 40px; horizontal-stretch: 1;
-                            border-radius: Tokens.radius-md;
-                            background: root.sub-dir-mode == 0 ? Tokens.bg-active : Tokens.bg-base;
-                            border-width: 1px;
-                            border-color: root.sub-dir-mode == 0 ? Tokens.focus-ring : Tokens.border-hairline;
-                            Text {
-                                text: root.is-persian ? "خودکار (BiDi)" : "Auto (BiDi)";
-                                font-family: root.ui-font-family;
-                                font-size: 12px;
-                                color: root.sub-dir-mode == 0 ? Tokens.text-primary : Tokens.text-secondary;
-                                horizontal-alignment: center; vertical-alignment: center;
-                            }
-                            TouchArea { clicked => { root.set-sub-dir-mode(0); } }
-                        }
-                        Rectangle {
-                            height: 40px; horizontal-stretch: 1;
-                            border-radius: Tokens.radius-md;
-                            background: root.sub-dir-mode == 1 ? Tokens.bg-active : Tokens.bg-base;
-                            border-width: 1px;
-                            border-color: root.sub-dir-mode == 1 ? Tokens.focus-ring : Tokens.border-hairline;
-                            Text {
-                                text: "RTL ←";
-                                font-size: 12px;
-                                color: root.sub-dir-mode == 1 ? Tokens.text-primary : Tokens.text-secondary;
-                                horizontal-alignment: center; vertical-alignment: center;
-                            }
-                            TouchArea { clicked => { root.set-sub-dir-mode(1); } }
-                        }
-                        Rectangle {
-                            height: 40px; horizontal-stretch: 1;
-                            border-radius: Tokens.radius-md;
-                            background: root.sub-dir-mode == 2 ? Tokens.bg-active : Tokens.bg-base;
-                            border-width: 1px;
-                            border-color: root.sub-dir-mode == 2 ? Tokens.focus-ring : Tokens.border-hairline;
-                            Text {
-                                text: "LTR →";
-                                font-size: 12px;
-                                color: root.sub-dir-mode == 2 ? Tokens.text-primary : Tokens.text-secondary;
-                                horizontal-alignment: center; vertical-alignment: center;
-                            }
-                            TouchArea { clicked => { root.set-sub-dir-mode(2); } }
-                        }
-                    }
-
-                    Rectangle { height: 1px; background: Tokens.border-hairline; }
-
-                    // 3. Subtitle Font — Persian (default Vazirmatn)
-                    Text {
-                        text: root.is-persian ? "فونت زیرنویس فارسی" : "Subtitle font — Persian (FA)";
-                        font-family: root.ui-font-family;
-                        font-size: 12px;
-                        color: Tokens.text-muted;
-                        horizontal-alignment: root.is-persian ? right : left;
-                    }
-                    VerticalLayout {
-                        spacing: 6px;
-                        for f[i] in root.fa-fonts: Rectangle {
-                            height: 44px;
-                            border-radius: Tokens.radius-md;
-                            background: root.sub-font-fa-idx == i ? Tokens.bg-active : Tokens.bg-base;
-                            border-width: 1px;
-                            border-color: root.sub-font-fa-idx == i ? Tokens.focus-ring : Tokens.border-hairline;
-                            HorizontalLayout {
-                                padding-left: 12px;
-                                padding-right: 12px;
-                                spacing: 8px;
-                                Text {
-                                    text: f.label;
-                                    font-size: 12px;
-                                    color: Tokens.text-secondary;
-                                    vertical-alignment: center;
-                                }
-                                Text {
-                                    text: f.sample;
-                                    font-family: f.family;
-                                    font-size: 14px;
-                                    color: Tokens.text-primary;
-                                    horizontal-stretch: 1;
-                                    horizontal-alignment: right;
-                                    vertical-alignment: center;
-                                    overflow: elide;
-                                }
-                            }
-                            TouchArea { clicked => { root.pick-sub-font-fa(i); } }
-                        }
-                    }
-
-                    // 4. Subtitle Font — English / Latin
-                    Text {
-                        text: root.is-persian ? "فونت زیرنویس انگلیسی / لاتین" : "Subtitle font — English (EN)";
-                        font-family: root.ui-font-family;
-                        font-size: 12px;
-                        color: Tokens.text-muted;
-                        horizontal-alignment: root.is-persian ? right : left;
-                    }
-                    VerticalLayout {
-                        spacing: 6px;
-                        for f[i] in root.en-fonts: Rectangle {
-                            height: 42px;
-                            border-radius: Tokens.radius-md;
-                            background: root.sub-font-en-idx == i ? Tokens.bg-active : Tokens.bg-base;
-                            border-width: 1px;
-                            border-color: root.sub-font-en-idx == i ? Tokens.focus-ring : Tokens.border-hairline;
-                            HorizontalLayout {
-                                padding-left: 12px;
-                                padding-right: 12px;
-                                spacing: 8px;
-                                Text {
-                                    text: f.label;
-                                    font-size: 12px;
-                                    color: Tokens.text-secondary;
-                                    vertical-alignment: center;
-                                }
-                                Text {
-                                    text: f.sample;
-                                    font-family: f.family;
-                                    font-size: 13px;
-                                    color: Tokens.text-primary;
-                                    horizontal-stretch: 1;
-                                    horizontal-alignment: right;
-                                    vertical-alignment: center;
-                                    overflow: elide;
-                                }
-                            }
-                            TouchArea { clicked => { root.pick-sub-font-en(i); } }
-                        }
-                    }
-
-                    Rectangle { height: 1px; background: Tokens.border-hairline; }
-
-                    // 5. UI Font — Persian (used whenever UI is switched to Persian)
-                    Text {
-                        text: root.is-persian ? "فونت منوهای فارسی (UI)" : "UI font — Persian (FA)";
-                        font-family: root.ui-font-family;
-                        font-size: 12px;
-                        color: Tokens.text-muted;
-                        horizontal-alignment: root.is-persian ? right : left;
-                    }
-                    VerticalLayout {
-                        spacing: 6px;
-                        for f[i] in root.fa-fonts: Rectangle {
-                            height: 40px;
-                            border-radius: Tokens.radius-md;
-                            background: root.ui-font-fa-idx == i ? Tokens.bg-active : Tokens.bg-base;
-                            border-width: 1px;
-                            border-color: root.ui-font-fa-idx == i ? Tokens.focus-ring : Tokens.border-hairline;
-                            HorizontalLayout {
-                                padding-left: 12px;
-                                padding-right: 12px;
-                                Text {
-                                    text: f.label;
-                                    font-size: 12px;
-                                    color: Tokens.text-secondary;
-                                    vertical-alignment: center;
-                                }
-                                Text {
-                                    text: f.sample;
-                                    font-family: f.family;
-                                    font-size: 13px;
-                                    color: Tokens.text-primary;
-                                    horizontal-stretch: 1;
-                                    horizontal-alignment: right;
-                                    vertical-alignment: center;
-                                    overflow: elide;
-                                }
-                            }
-                            TouchArea { clicked => { root.pick-ui-font-fa(i); } }
-                        }
-                    }
-
-                    // 6. UI Font — English
-                    Text {
-                        text: root.is-persian ? "فونت منوهای انگلیسی (UI)" : "UI font — English (EN)";
-                        font-family: root.ui-font-family;
-                        font-size: 12px;
-                        color: Tokens.text-muted;
-                        horizontal-alignment: root.is-persian ? right : left;
-                    }
-                    HorizontalLayout {
-                        spacing: 6px;
-                        for f[i] in root.en-fonts: Rectangle {
-                            height: 36px;
-                            horizontal-stretch: 1;
-                            border-radius: Tokens.radius-md;
-                            background: root.ui-font-en-idx == i ? Tokens.bg-active : Tokens.bg-base;
-                            border-width: 1px;
-                            border-color: root.ui-font-en-idx == i ? Tokens.focus-ring : Tokens.border-hairline;
-                            Text {
-                                text: i == 0 ? "System" : f.label;
-                                font-size: 10px;
-                                color: Tokens.text-primary;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
-                                overflow: elide;
-                            }
-                            TouchArea { clicked => { root.pick-ui-font-en(i); } }
-                        }
-                    }
-
-                    Rectangle { height: 1px; background: Tokens.border-hairline; }
-
-                    // 6b. Timeline <-> Subtitle List Synchronization
-                    Text {
-                        text: root.is-persian ? "همگام‌سازی ویوفورم و لیست" : "Timeline & List Sync";
-                        font-family: root.ui-font-family;
-                        font-size: 12px;
-                        color: Tokens.text-muted;
-                        horizontal-alignment: root.is-persian ? right : left;
-                    }
-                    Rectangle {
-                        height: 46px;
-                        border-radius: Tokens.radius-md;
-                        background: Tokens.bg-base;
-                        border-width: 1px;
-                        border-color: root.follow-timeline ? Tokens.chip-ok-border : Tokens.border-hairline;
-                        HorizontalLayout {
-                            padding-left: 12px;
-                            padding-right: 12px;
+                        // Group 1: Interface Language
+                        VerticalLayout {
                             spacing: 8px;
-                            Text {
-                                text: root.is-persian
-                                    ? "حرکت خودکار لیست همراه با تایم‌لاین"
-                                    : "Auto-follow timeline in subtitle list";
-                                font-family: root.ui-font-family;
-                                font-size: 13px;
-                                color: Tokens.text-primary;
-                                vertical-alignment: center;
-                                horizontal-stretch: 1;
-                                horizontal-alignment: root.is-persian ? right : left;
+                            SectionCaption {
+                                is-persian: root.is-persian;
+                                ui-font-family: root.ui-font-family;
+                                text: root.is-persian ? "زبان رابط کاربری" : "Interface language";
                             }
                             Rectangle {
-                                width: 44px;
-                                height: 24px;
-                                y: 11px;
-                                border-radius: 12px;
-                                background: root.follow-timeline ? Tokens.qc-ok : Tokens.bg-active;
-                                Rectangle {
-                                    x: root.follow-timeline ? 22px : 2px;
-                                    y: 2px;
-                                    width: 20px;
-                                    height: 20px;
-                                    border-radius: 10px;
-                                    background: root.follow-timeline ? Tokens.text-on-primary : Tokens.text-secondary;
+                                border-radius: Tokens.radius-lg;
+                                background: Tokens.bg-base;
+                                border-width: 1px;
+                                border-color: Tokens.border-hairline;
+                                height: lang-row.preferred-height;
+                                lang-row := HorizontalLayout {
+                                    padding: 4px;
+                                    spacing: 4px;
+                                    Rectangle {
+                                        height: 38px * Math.min(1.12, Tokens.fs);
+                                        horizontal-stretch: 1;
+                                        border-radius: Tokens.radius-md;
+                                        background: !root.is-persian ? Tokens.text-primary : transparent;
+                                        animate background { duration: 120ms; }
+                                        Text {
+                                            text: "English (LTR)";
+                                            font-size: 12.5px * Math.min(1.1, Tokens.fs);
+                                            font-weight: !root.is-persian ? 600 : 400;
+                                            color: !root.is-persian ? Tokens.text-on-primary : Tokens.text-secondary;
+                                            horizontal-alignment: center; vertical-alignment: center;
+                                        }
+                                        TouchArea { clicked => { if (root.is-persian) { root.toggle-language(); } } }
+                                    }
+                                    Rectangle {
+                                        height: 38px * Math.min(1.12, Tokens.fs);
+                                        horizontal-stretch: 1;
+                                        border-radius: Tokens.radius-md;
+                                        background: root.is-persian ? Tokens.text-primary : transparent;
+                                        animate background { duration: 120ms; }
+                                        Text {
+                                            text: "فارسی (RTL)";
+                                            font-family: "Vazirmatn";
+                                            font-size: 12.5px * Math.min(1.1, Tokens.fs);
+                                            font-weight: root.is-persian ? 600 : 400;
+                                            color: root.is-persian ? Tokens.text-on-primary : Tokens.text-secondary;
+                                            horizontal-alignment: center; vertical-alignment: center;
+                                        }
+                                        TouchArea { clicked => { if (!root.is-persian) { root.toggle-language(); } } }
+                                    }
                                 }
                             }
                         }
-                        TouchArea { clicked => { root.toggle-follow-timeline(); } }
-                    }
 
-                    // 6b2. Keyboard Auto-Correct / Spell Check in Translate Editor
-                    Rectangle {
-                        height: 46px;
-                        border-radius: Tokens.radius-md;
-                        background: Tokens.bg-base;
-                        border-width: 1px;
-                        border-color: root.editor-auto-correct ? Tokens.chip-ok-border : Tokens.border-hairline;
-                        HorizontalLayout {
-                            padding-left: 12px;
-                            padding-right: 12px;
+                        // Group 2: Theme (miniature live chrome previews eliminate radio-dot confusion)
+                        VerticalLayout {
                             spacing: 8px;
-                            Text {
-                                text: root.is-persian
-                                    ? "اصلاح خودکار غلط املایی کیبورد (ترجمه)"
-                                    : "Keyboard auto-correct in translation editor";
-                                font-family: root.ui-font-family;
-                                font-size: 13px;
-                                color: Tokens.text-primary;
-                                vertical-alignment: center;
-                                horizontal-stretch: 1;
-                                horizontal-alignment: root.is-persian ? right : left;
-                            }
-                            Rectangle {
-                                width: 44px;
-                                height: 24px;
-                                y: 11px;
-                                border-radius: 12px;
-                                background: root.editor-auto-correct ? Tokens.qc-ok : Tokens.bg-active;
-                                Rectangle {
-                                    x: root.editor-auto-correct ? 22px : 2px;
-                                    y: 2px;
-                                    width: 20px;
-                                    height: 20px;
-                                    border-radius: 10px;
-                                    background: root.editor-auto-correct ? Tokens.text-on-primary : Tokens.text-secondary;
-                                }
-                            }
-                        }
-                        TouchArea { clicked => { root.toggle-editor-auto-correct(); } }
-                    }
-
-                    Rectangle { height: 1px; background: Tokens.border-hairline; }
-
-                    // 6c. Video Player Quality & Hardware Decoder Status
-                    HorizontalLayout {
-                        spacing: 8px;
-                        Text {
-                            text: root.is-persian ? "کیفیت پخش ویدیو و موتور دیکد" : "Video Playback Quality & Decoder";
-                            font-family: root.ui-font-family;
-                            font-size: 12px;
-                            color: Tokens.text-muted;
-                            vertical-alignment: center;
-                            horizontal-stretch: 1;
-                            horizontal-alignment: root.is-persian ? right : left;
-                        }
-                        if root.playback-engine-label != "": Rectangle {
-                            height: 22px;
-                            border-radius: 11px;
-                            background: Tokens.chip-ok-bg;
-                            border-width: 1px;
-                            border-color: Tokens.chip-ok-border;
                             HorizontalLayout {
-                                padding-left: 8px;
-                                padding-right: 8px;
+                                spacing: 8px;
+                                padding-left: 4px; padding-right: 4px;
+                                if root.is-persian && (root.theme-mode != 0 || root.ui-scale-preset != 0 || root.nav-bar-top || root.waveform-above-video || root.swap-bar-sides || root.ref-below-editor): Rectangle {
+                                    height: 24px;
+                                    border-radius: Tokens.radius-sm;
+                                    background: Tokens.bg-raised;
+                                    border-width: 1px;
+                                    border-color: Tokens.border-strong;
+                                    HorizontalLayout {
+                                        padding-left: 8px; padding-right: 8px;
+                                        Text {
+                                            text: "بازنشانی پیش‌فرض";
+                                            font-family: root.ui-font-family;
+                                            font-size: 10px * Math.min(1.1, Tokens.fs);
+                                            color: Tokens.text-secondary;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                    TouchArea { clicked => { root.reset-ui-customization(); } }
+                                }
                                 Text {
-                                    text: root.playback-engine-label;
+                                    text: root.is-persian ? "تم برنامه" : "Theme";
                                     font-family: root.ui-font-family;
-                                    font-size: 10px;
+                                    font-size: 11.5px * Math.min(1.12, Tokens.fs);
                                     font-weight: 500;
-                                    color: Tokens.qc-ok;
+                                    color: Tokens.text-muted;
                                     vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                    horizontal-alignment: root.is-persian ? right : left;
+                                }
+                                if !root.is-persian && (root.theme-mode != 0 || root.ui-scale-preset != 0 || root.nav-bar-top || root.waveform-above-video || root.swap-bar-sides || root.ref-below-editor): Rectangle {
+                                    height: 24px;
+                                    border-radius: Tokens.radius-sm;
+                                    background: Tokens.bg-raised;
+                                    border-width: 1px;
+                                    border-color: Tokens.border-strong;
+                                    HorizontalLayout {
+                                        padding-left: 8px; padding-right: 8px;
+                                        Text {
+                                            text: "Reset defaults";
+                                            font-family: root.ui-font-family;
+                                            font-size: 10px * Math.min(1.1, Tokens.fs);
+                                            color: Tokens.text-secondary;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                    TouchArea { clicked => { root.reset-ui-customization(); } }
                                 }
                             }
-                        }
-                    }
-                    HorizontalLayout {
-                        spacing: 6px;
-                        Rectangle {
-                            height: 44px; horizontal-stretch: 1;
-                            border-radius: Tokens.radius-md;
-                            background: root.playback-quality == 0 ? Tokens.bg-active : Tokens.bg-base;
-                            border-width: 1px;
-                            border-color: root.playback-quality == 0 ? Tokens.focus-ring : Tokens.border-hairline;
-                            VerticalLayout {
-                                alignment: center;
-                                spacing: 1px;
-                                Text {
-                                    text: root.is-persian ? "اقتصادی" : "Eco";
-                                    font-family: root.ui-font-family;
-                                    font-size: 12px;
-                                    font-weight: root.playback-quality == 0 ? 600 : 400;
-                                    color: root.playback-quality == 0 ? Tokens.text-primary : Tokens.text-secondary;
-                                    horizontal-alignment: center;
-                                }
-                                Text {
-                                    text: "480p · 20fps";
-                                    font-size: 9.5px;
-                                    color: Tokens.text-muted;
-                                    horizontal-alignment: center;
-                                }
-                            }
-                            TouchArea { clicked => { root.set-playback-quality(0); } }
-                        }
-                        Rectangle {
-                            height: 44px; horizontal-stretch: 1;
-                            border-radius: Tokens.radius-md;
-                            background: root.playback-quality == 1 ? Tokens.bg-active : Tokens.bg-base;
-                            border-width: 1px;
-                            border-color: root.playback-quality == 1 ? Tokens.qc-ok : Tokens.border-hairline;
-                            VerticalLayout {
-                                alignment: center;
-                                spacing: 1px;
-                                Text {
-                                    text: root.is-persian ? "HD (پیشنهادی)" : "HD (Balanced)";
-                                    font-family: root.ui-font-family;
-                                    font-size: 12px;
-                                    font-weight: root.playback-quality == 1 ? 600 : 400;
-                                    color: root.playback-quality == 1 ? Tokens.text-primary : Tokens.text-secondary;
-                                    horizontal-alignment: center;
-                                }
-                                Text {
-                                    text: "720p · 24fps";
-                                    font-size: 9.5px;
-                                    color: root.playback-quality == 1 ? Tokens.qc-ok : Tokens.text-muted;
-                                    horizontal-alignment: center;
-                                }
-                            }
-                            TouchArea { clicked => { root.set-playback-quality(1); } }
-                        }
-                        Rectangle {
-                            height: 44px; horizontal-stretch: 1;
-                            border-radius: Tokens.radius-md;
-                            background: root.playback-quality == 2 ? Tokens.bg-active : Tokens.bg-base;
-                            border-width: 1px;
-                            border-color: root.playback-quality == 2 ? Tokens.focus-ring : Tokens.border-hairline;
-                            VerticalLayout {
-                                alignment: center;
-                                spacing: 1px;
-                                Text {
-                                    text: root.is-persian ? "عالی" : "High";
-                                    font-family: root.ui-font-family;
-                                    font-size: 12px;
-                                    font-weight: root.playback-quality == 2 ? 600 : 400;
-                                    color: root.playback-quality == 2 ? Tokens.text-primary : Tokens.text-secondary;
-                                    horizontal-alignment: center;
-                                }
-                                Text {
-                                    text: "960p · 30fps";
-                                    font-size: 9.5px;
-                                    color: Tokens.text-muted;
-                                    horizontal-alignment: center;
-                                }
-                            }
-                            TouchArea { clicked => { root.set-playback-quality(2); } }
-                        }
-                    }
 
-                    Rectangle { height: 1px; background: Tokens.border-hairline; }
+                            HorizontalLayout {
+                                spacing: 10px;
 
-                    // 7. Auto-Update section
-                    HorizontalLayout {
-                        Text {
-                            text: (root.is-persian ? "آپدیت خودکار · نسخه فعلی " : "Updates · Current v") + root.current-version;
-                            font-family: root.ui-font-family;
-                            font-size: 12px;
-                            color: Tokens.text-muted;
-                            vertical-alignment: center;
-                            horizontal-stretch: 1;
-                            horizontal-alignment: root.is-persian ? right : left;
+                                // Dark theme preview card
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                    height: th-dark-col.preferred-height;
+                                    border-radius: Tokens.radius-lg;
+                                    background: Tokens.bg-base;
+                                    border-width: root.theme-mode == 0 ? 1.5px : 1px;
+                                    border-color: root.theme-mode == 0 ? Tokens.qc-ok : Tokens.border-hairline;
+                                    animate border-color { duration: 120ms; }
+                                    clip: true;
+
+                                    th-dark-col := VerticalLayout {
+                                        padding: 10px;
+                                        spacing: 8px;
+                                        // Miniature graphite preview
+                                        Rectangle {
+                                            height: 44px;
+                                            border-radius: 7px;
+                                            background: #141415;
+                                            border-width: 1px;
+                                            border-color: #ededed1c;
+                                            clip: true;
+                                            Rectangle { x: 0; y: 0; width: 100%; height: 12px; background: #1e1e21; }
+                                            Rectangle { x: 7px; y: 4px; width: 18px; height: 4px; border-radius: 2px; background: #4cc38a; }
+                                            Rectangle { x: 7px; y: 20px; width: 62%; height: 5px; border-radius: 2.5px; background: #edededcc; }
+                                            Rectangle { x: 7px; y: 30px; width: 42%; height: 4px; border-radius: 2px; background: #71717a; }
+                                        }
+                                        HorizontalLayout {
+                                            spacing: 6px;
+                                            Rectangle {
+                                                width: 16px; height: 16px;
+                                                y: (parent.height - self.height) / 2;
+                                                border-radius: 8px;
+                                                background: root.theme-mode == 0 ? Tokens.qc-ok : transparent;
+                                                border-width: root.theme-mode == 0 ? 0px : 1.5px;
+                                                border-color: Tokens.border-strong;
+                                                if root.theme-mode == 0: CheckIcon {
+                                                    width: 10px; height: 10px;
+                                                    x: (parent.width - self.width) / 2;
+                                                    y: (parent.height - self.height) / 2;
+                                                    icon-color: Tokens.text-on-primary;
+                                                }
+                                            }
+                                            Text {
+                                                text: root.is-persian ? "تیره (پیش‌فرض)" : "Dark (Default)";
+                                                font-family: root.ui-font-family;
+                                                font-size: 11.5px * Math.min(1.1, Tokens.fs);
+                                                font-weight: root.theme-mode == 0 ? 600 : 400;
+                                                color: root.theme-mode == 0 ? Tokens.text-primary : Tokens.text-secondary;
+                                                vertical-alignment: center;
+                                                horizontal-stretch: 1;
+                                                horizontal-alignment: root.is-persian ? right : left;
+                                                overflow: elide;
+                                            }
+                                        }
+                                    }
+                                    TouchArea { clicked => { root.set-theme-mode(0); } }
+                                }
+
+                                // Soft Light theme preview card
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                    height: th-light-col.preferred-height;
+                                    border-radius: Tokens.radius-lg;
+                                    background: Tokens.bg-base;
+                                    border-width: root.theme-mode == 1 ? 1.5px : 1px;
+                                    border-color: root.theme-mode == 1 ? Tokens.qc-ok : Tokens.border-hairline;
+                                    animate border-color { duration: 120ms; }
+                                    clip: true;
+
+                                    th-light-col := VerticalLayout {
+                                        padding: 10px;
+                                        spacing: 8px;
+                                        // Miniature soft light preview
+                                        Rectangle {
+                                            height: 44px;
+                                            border-radius: 7px;
+                                            background: #f3f4f6;
+                                            border-width: 1px;
+                                            border-color: #18181b22;
+                                            clip: true;
+                                            Rectangle { x: 0; y: 0; width: 100%; height: 12px; background: #e4e7ec; }
+                                            Rectangle { x: 7px; y: 4px; width: 18px; height: 4px; border-radius: 2px; background: #059669; }
+                                            Rectangle { x: 7px; y: 20px; width: 62%; height: 5px; border-radius: 2.5px; background: #18181bcc; }
+                                            Rectangle { x: 7px; y: 30px; width: 42%; height: 4px; border-radius: 2px; background: #71717a; }
+                                        }
+                                        HorizontalLayout {
+                                            spacing: 6px;
+                                            Rectangle {
+                                                width: 16px; height: 16px;
+                                                y: (parent.height - self.height) / 2;
+                                                border-radius: 8px;
+                                                background: root.theme-mode == 1 ? Tokens.qc-ok : transparent;
+                                                border-width: root.theme-mode == 1 ? 0px : 1.5px;
+                                                border-color: Tokens.border-strong;
+                                                if root.theme-mode == 1: CheckIcon {
+                                                    width: 10px; height: 10px;
+                                                    x: (parent.width - self.width) / 2;
+                                                    y: (parent.height - self.height) / 2;
+                                                    icon-color: Tokens.text-on-primary;
+                                                }
+                                            }
+                                            Text {
+                                                text: root.is-persian ? "روشن ملایم" : "Soft light";
+                                                font-family: root.ui-font-family;
+                                                font-size: 11.5px * Math.min(1.1, Tokens.fs);
+                                                font-weight: root.theme-mode == 1 ? 600 : 400;
+                                                color: root.theme-mode == 1 ? Tokens.text-primary : Tokens.text-secondary;
+                                                vertical-alignment: center;
+                                                horizontal-stretch: 1;
+                                                horizontal-alignment: root.is-persian ? right : left;
+                                                overflow: elide;
+                                            }
+                                        }
+                                    }
+                                    TouchArea { clicked => { root.set-theme-mode(1); } }
+                                }
+                            }
                         }
-                    }
 
-                    Rectangle {
-                        height: 44px;
-                        border-radius: Tokens.radius-md;
-                        background: Tokens.bg-base;
-                        border-width: 1px;
-                        border-color: Tokens.border-hairline;
-                        HorizontalLayout {
-                            padding-left: 12px;
-                            padding-right: 12px;
-                            Text {
-                                text: root.is-persian ? "بررسی خودکار هنگام باز شدن برنامه" : "Check for updates on startup";
-                                font-family: root.ui-font-family;
-                                font-size: 13px;
-                                color: Tokens.text-primary;
-                                vertical-alignment: center;
-                                horizontal-stretch: 1;
+                        // Group 3: Text & element scale
+                        VerticalLayout {
+                            spacing: 8px;
+                            SectionCaption {
+                                is-persian: root.is-persian;
+                                ui-font-family: root.ui-font-family;
+                                text: root.is-persian ? "اندازه نوشته‌ها و المان‌ها" : "Text & element size";
                             }
                             Rectangle {
-                                width: 44px;
-                                height: 24px;
-                                y: 10px;
-                                border-radius: 12px;
-                                background: root.auto-check-updates ? Tokens.text-primary : Tokens.bg-active;
-                                Rectangle {
-                                    x: root.auto-check-updates ? 22px : 2px;
-                                    y: 2px;
-                                    width: 20px;
-                                    height: 20px;
-                                    border-radius: 10px;
-                                    background: root.auto-check-updates ? Tokens.text-on-primary : Tokens.text-secondary;
+                                border-radius: Tokens.radius-lg;
+                                background: Tokens.bg-base;
+                                border-width: 1px;
+                                border-color: Tokens.border-hairline;
+                                height: scale-row.preferred-height;
+                                scale-row := HorizontalLayout {
+                                    padding: 4px;
+                                    spacing: 4px;
+                                    Rectangle {
+                                        height: 36px * Math.min(1.12, Tokens.fs); horizontal-stretch: 1;
+                                        border-radius: Tokens.radius-md;
+                                        background: root.ui-scale-preset == 0 ? Tokens.bg-card : transparent;
+                                        border-width: root.ui-scale-preset == 0 ? 1px : 0px;
+                                        border-color: Tokens.border-strong;
+                                        animate background { duration: 120ms; }
+                                        Text {
+                                            text: root.is-persian ? "معمولی · 1.0×" : "Normal · 1.0×";
+                                            font-family: root.ui-font-family;
+                                            font-size: 11px * Math.min(1.1, Tokens.fs);
+                                            font-weight: root.ui-scale-preset == 0 ? 600 : 400;
+                                            color: root.ui-scale-preset == 0 ? Tokens.text-primary : Tokens.text-secondary;
+                                            horizontal-alignment: center; vertical-alignment: center;
+                                            overflow: elide;
+                                        }
+                                        TouchArea { clicked => { root.set-ui-scale-preset(0); } }
+                                    }
+                                    Rectangle {
+                                        height: 36px * Math.min(1.12, Tokens.fs); horizontal-stretch: 1;
+                                        border-radius: Tokens.radius-md;
+                                        background: root.ui-scale-preset == 1 ? Tokens.bg-card : transparent;
+                                        border-width: root.ui-scale-preset == 1 ? 1px : 0px;
+                                        border-color: Tokens.border-strong;
+                                        animate background { duration: 120ms; }
+                                        Text {
+                                            text: root.is-persian ? "بزرگ · 1.12×" : "Large · 1.12×";
+                                            font-family: root.ui-font-family;
+                                            font-size: 11px * Math.min(1.1, Tokens.fs);
+                                            font-weight: root.ui-scale-preset == 1 ? 600 : 400;
+                                            color: root.ui-scale-preset == 1 ? Tokens.text-primary : Tokens.text-secondary;
+                                            horizontal-alignment: center; vertical-alignment: center;
+                                            overflow: elide;
+                                        }
+                                        TouchArea { clicked => { root.set-ui-scale-preset(1); } }
+                                    }
+                                    Rectangle {
+                                        height: 36px * Math.min(1.12, Tokens.fs); horizontal-stretch: 1;
+                                        border-radius: Tokens.radius-md;
+                                        background: root.ui-scale-preset == 2 ? Tokens.bg-card : transparent;
+                                        border-width: root.ui-scale-preset == 2 ? 1px : 0px;
+                                        border-color: Tokens.border-strong;
+                                        animate background { duration: 120ms; }
+                                        Text {
+                                            text: root.is-persian ? "خیلی بزرگ · 1.24×" : "XL · 1.24×";
+                                            font-family: root.ui-font-family;
+                                            font-size: 11px * Math.min(1.1, Tokens.fs);
+                                            font-weight: root.ui-scale-preset == 2 ? 600 : 400;
+                                            color: root.ui-scale-preset == 2 ? Tokens.text-primary : Tokens.text-secondary;
+                                            horizontal-alignment: center; vertical-alignment: center;
+                                            overflow: elide;
+                                        }
+                                        TouchArea { clicked => { root.set-ui-scale-preset(2); } }
+                                    }
                                 }
                             }
                         }
-                        TouchArea { clicked => { root.toggle-auto-update(); } }
-                    }
 
-                    if root.update-status != "": Text {
-                        text: root.update-status;
-                        font-family: root.ui-font-family;
-                        font-size: 12px;
-                        color: root.update-is-error ? Tokens.qc-err-text :
-                               (root.update-available ? Tokens.qc-ok : Tokens.text-secondary);
-                        wrap: word-wrap;
-                        horizontal-alignment: root.is-persian ? right : left;
-                    }
+                        // Group 4: Editor layout rearrangement (unified grouped card)
+                        VerticalLayout {
+                            spacing: 8px;
+                            SectionCaption {
+                                is-persian: root.is-persian;
+                                ui-font-family: root.ui-font-family;
+                                text: root.is-persian ? "چیدمان ویرایشگر" : "Editor layout";
+                            }
+                            Rectangle {
+                                border-radius: Tokens.radius-lg;
+                                background: Tokens.bg-base;
+                                border-width: 1px;
+                                border-color: Tokens.border-hairline;
+                                height: layout-group.preferred-height;
+                                clip: true;
 
-                    if root.update-downloading: Rectangle {
-                        height: 4px;
-                        background: Tokens.bg-active;
-                        Rectangle {
-                            x: 0;
-                            width: parent.width * Math.clamp(root.update-progress, 0, 100) / 100;
-                            height: parent.height;
-                            background: Tokens.text-primary;
+                                layout-group := VerticalLayout {
+                                    SettingsToggleRow {
+                                        is-persian: root.is-persian;
+                                        ui-font-family: root.ui-font-family;
+                                        title: root.is-persian ? "نوار تب‌ها در بالای صفحه" : "Tab bar at top";
+                                        subtitle: root.is-persian
+                                            ? (root.nav-bar-top ? "فعلی: بالای صفحه" : "پیش‌فرض: پایین صفحه")
+                                            : (root.nav-bar-top ? "Active: Top bar" : "Default: Bottom bar");
+                                        checked: root.nav-bar-top;
+                                        toggled => { root.toggle-nav-bar-top(); }
+                                    }
+                                    Rectangle { height: 1px; background: Tokens.border-hairline; }
+                                    SettingsToggleRow {
+                                        is-persian: root.is-persian;
+                                        ui-font-family: root.ui-font-family;
+                                        title: root.is-persian ? "ویوفورم بالای ویدیو" : "Waveform above video";
+                                        subtitle: root.is-persian
+                                            ? (root.waveform-above-video ? "فعلی: ویوفورم بالا، ویدیو پایین" : "پیش‌فرض: ویدیو بالا، ویوفورم پایین")
+                                            : (root.waveform-above-video ? "Active: Waveform on top" : "Default: Video on top");
+                                        checked: root.waveform-above-video;
+                                        toggled => { root.toggle-waveform-above-video(); }
+                                    }
+                                    Rectangle { height: 1px; background: Tokens.border-hairline; }
+                                    SettingsToggleRow {
+                                        is-persian: root.is-persian;
+                                        ui-font-family: root.ui-font-family;
+                                        title: root.is-persian ? "حالت چپ‌دست (جابه‌جایی منو و QC)" : "Swap menu & QC flag corners";
+                                        subtitle: root.is-persian
+                                            ? (root.swap-bar-sides ? "فعلی: منو راست، پرچم چپ" : "پیش‌فرض: منو چپ، پرچم راست")
+                                            : (root.swap-bar-sides ? "Active: Menu right, flag left" : "Default: Menu left, flag right");
+                                        checked: root.swap-bar-sides;
+                                        toggled => { root.toggle-swap-bar-sides(); }
+                                    }
+                                    Rectangle { height: 1px; background: Tokens.border-hairline; }
+                                    SettingsToggleRow {
+                                        is-persian: root.is-persian;
+                                        ui-font-family: root.ui-font-family;
+                                        title: root.is-persian ? "کارت مرجع زیر کادر ترجمه" : "Reference card below editor";
+                                        subtitle: root.is-persian
+                                            ? (root.ref-below-editor ? "فعلی: ویرایشگر بالا، مرجع پایین" : "پیش‌فرض: مرجع بالا، ویرایشگر پایین")
+                                            : (root.ref-below-editor ? "Active: Editor above reference" : "Default: Reference above editor");
+                                        checked: root.ref-below-editor;
+                                        toggled => { root.toggle-ref-below-editor(); }
+                                    }
+                                }
+                            }
                         }
                     }
 
-                    HorizontalLayout {
-                        spacing: 8px;
+                    // ================================================================
+                    // TAB 1: Fonts & Subtitle Direction
+                    // ================================================================
+                    if root.active-tab == 1: VerticalLayout {
+                        spacing: 16px;
+
+                        // Group 1: Independent BiDi direction
+                        VerticalLayout {
+                            spacing: 8px;
+                            SectionCaption {
+                                is-persian: root.is-persian;
+                                ui-font-family: root.ui-font-family;
+                                text: root.is-persian ? "جهت متن زیرنویس (مستقل از زبان برنامه)" : "Subtitle direction (independent of UI)";
+                            }
+                            Rectangle {
+                                border-radius: Tokens.radius-lg;
+                                background: Tokens.bg-base;
+                                border-width: 1px;
+                                border-color: Tokens.border-hairline;
+                                height: dir-row.preferred-height;
+                                dir-row := HorizontalLayout {
+                                    padding: 4px;
+                                    spacing: 4px;
+                                    Rectangle {
+                                        height: 36px; horizontal-stretch: 1;
+                                        border-radius: Tokens.radius-md;
+                                        background: root.sub-dir-mode == 0 ? Tokens.bg-card : transparent;
+                                        border-width: root.sub-dir-mode == 0 ? 1px : 0px;
+                                        border-color: Tokens.border-strong;
+                                        Text {
+                                            text: root.is-persian ? "خودکار (BiDi)" : "Auto (BiDi)";
+                                            font-family: root.ui-font-family;
+                                            font-size: 12px;
+                                            font-weight: root.sub-dir-mode == 0 ? 600 : 400;
+                                            color: root.sub-dir-mode == 0 ? Tokens.text-primary : Tokens.text-secondary;
+                                            horizontal-alignment: center; vertical-alignment: center;
+                                        }
+                                        TouchArea { clicked => { root.set-sub-dir-mode(0); } }
+                                    }
+                                    Rectangle {
+                                        height: 36px; horizontal-stretch: 1;
+                                        border-radius: Tokens.radius-md;
+                                        background: root.sub-dir-mode == 1 ? Tokens.bg-card : transparent;
+                                        border-width: root.sub-dir-mode == 1 ? 1px : 0px;
+                                        border-color: Tokens.border-strong;
+                                        Text {
+                                            text: "RTL ←";
+                                            font-size: 12px;
+                                            font-weight: root.sub-dir-mode == 1 ? 600 : 400;
+                                            color: root.sub-dir-mode == 1 ? Tokens.text-primary : Tokens.text-secondary;
+                                            horizontal-alignment: center; vertical-alignment: center;
+                                        }
+                                        TouchArea { clicked => { root.set-sub-dir-mode(1); } }
+                                    }
+                                    Rectangle {
+                                        height: 36px; horizontal-stretch: 1;
+                                        border-radius: Tokens.radius-md;
+                                        background: root.sub-dir-mode == 2 ? Tokens.bg-card : transparent;
+                                        border-width: root.sub-dir-mode == 2 ? 1px : 0px;
+                                        border-color: Tokens.border-strong;
+                                        Text {
+                                            text: "LTR →";
+                                            font-size: 12px;
+                                            font-weight: root.sub-dir-mode == 2 ? 600 : 400;
+                                            color: root.sub-dir-mode == 2 ? Tokens.text-primary : Tokens.text-secondary;
+                                            horizontal-alignment: center; vertical-alignment: center;
+                                        }
+                                        TouchArea { clicked => { root.set-sub-dir-mode(2); } }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Group 2: Subtitle font — Persian
+                        VerticalLayout {
+                            spacing: 8px;
+                            SectionCaption {
+                                is-persian: root.is-persian;
+                                ui-font-family: root.ui-font-family;
+                                text: root.is-persian ? "فونت زیرنویس فارسی" : "Subtitle font — Persian";
+                            }
+                            Rectangle {
+                                border-radius: Tokens.radius-lg;
+                                background: Tokens.bg-base;
+                                border-width: 1px;
+                                border-color: Tokens.border-hairline;
+                                height: sfa-col.preferred-height;
+                                clip: true;
+                                sfa-col := VerticalLayout {
+                                    for f[i] in root.fa-fonts: VerticalLayout {
+                                        if i > 0: Rectangle { height: 1px; background: Tokens.border-hairline; }
+                                        SettingsFontRow {
+                                            is-persian: root.is-persian;
+                                            selected: root.sub-font-fa-idx == i;
+                                            label: f.label;
+                                            sample: f.sample;
+                                            sample-font-family: f.family;
+                                            picked => { root.pick-sub-font-fa(i); }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Group 3: Subtitle font — English
+                        VerticalLayout {
+                            spacing: 8px;
+                            SectionCaption {
+                                is-persian: root.is-persian;
+                                ui-font-family: root.ui-font-family;
+                                text: root.is-persian ? "فونت زیرنویس انگلیسی / لاتین" : "Subtitle font — English";
+                            }
+                            Rectangle {
+                                border-radius: Tokens.radius-lg;
+                                background: Tokens.bg-base;
+                                border-width: 1px;
+                                border-color: Tokens.border-hairline;
+                                height: sen-col.preferred-height;
+                                clip: true;
+                                sen-col := VerticalLayout {
+                                    for f[i] in root.en-fonts: VerticalLayout {
+                                        if i > 0: Rectangle { height: 1px; background: Tokens.border-hairline; }
+                                        SettingsFontRow {
+                                            is-persian: root.is-persian;
+                                            selected: root.sub-font-en-idx == i;
+                                            label: f.label;
+                                            sample: f.sample;
+                                            sample-font-family: f.family;
+                                            picked => { root.pick-sub-font-en(i); }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Group 4: UI font — Persian
+                        VerticalLayout {
+                            spacing: 8px;
+                            SectionCaption {
+                                is-persian: root.is-persian;
+                                ui-font-family: root.ui-font-family;
+                                text: root.is-persian ? "فونت منوهای فارسی" : "UI font — Persian";
+                            }
+                            Rectangle {
+                                border-radius: Tokens.radius-lg;
+                                background: Tokens.bg-base;
+                                border-width: 1px;
+                                border-color: Tokens.border-hairline;
+                                height: ufa-col.preferred-height;
+                                clip: true;
+                                ufa-col := VerticalLayout {
+                                    for f[i] in root.fa-fonts: VerticalLayout {
+                                        if i > 0: Rectangle { height: 1px; background: Tokens.border-hairline; }
+                                        SettingsFontRow {
+                                            is-persian: root.is-persian;
+                                            selected: root.ui-font-fa-idx == i;
+                                            label: f.label;
+                                            sample: f.sample;
+                                            sample-font-family: f.family;
+                                            picked => { root.pick-ui-font-fa(i); }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Group 5: UI font — English
+                        VerticalLayout {
+                            spacing: 8px;
+                            SectionCaption {
+                                is-persian: root.is-persian;
+                                ui-font-family: root.ui-font-family;
+                                text: root.is-persian ? "فونت منوهای انگلیسی" : "UI font — English";
+                            }
+                            Rectangle {
+                                border-radius: Tokens.radius-lg;
+                                background: Tokens.bg-base;
+                                border-width: 1px;
+                                border-color: Tokens.border-hairline;
+                                height: uen-row.preferred-height;
+                                uen-row := HorizontalLayout {
+                                    padding: 4px;
+                                    spacing: 4px;
+                                    for f[i] in root.en-fonts: Rectangle {
+                                        height: 36px;
+                                        horizontal-stretch: 1;
+                                        border-radius: Tokens.radius-md;
+                                        background: root.ui-font-en-idx == i ? Tokens.bg-card : transparent;
+                                        border-width: root.ui-font-en-idx == i ? 1px : 0px;
+                                        border-color: Tokens.border-strong;
+                                        Text {
+                                            text: i == 0 ? "System" : f.label;
+                                            font-size: 10.5px;
+                                            font-weight: root.ui-font-en-idx == i ? 600 : 400;
+                                            color: root.ui-font-en-idx == i ? Tokens.text-primary : Tokens.text-secondary;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                        }
+                                        TouchArea { clicked => { root.pick-ui-font-en(i); } }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // ================================================================
+                    // TAB 2: Playback & Editor Behavior
+                    // ================================================================
+                    if root.active-tab == 2: VerticalLayout {
+                        spacing: 16px;
+
+                        // Group 1: Video playback quality + live decoder badge
+                        VerticalLayout {
+                            spacing: 8px;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                padding-left: 4px; padding-right: 4px;
+                                if root.is-persian && root.playback-engine-label != "": Rectangle {
+                                    height: 22px;
+                                    border-radius: Tokens.radius-sm;
+                                    background: Tokens.chip-ok-bg;
+                                    border-width: 1px;
+                                    border-color: Tokens.chip-ok-border;
+                                    HorizontalLayout {
+                                        padding-left: 8px; padding-right: 8px;
+                                        Text {
+                                            text: root.playback-engine-label;
+                                            font-family: root.ui-font-family;
+                                            font-size: 10px;
+                                            font-weight: 500;
+                                            color: Tokens.chip-ok-text;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
+                                Text {
+                                    text: root.is-persian ? "کیفیت پخش ویدیو" : "Video playback quality";
+                                    font-family: root.ui-font-family;
+                                    font-size: 11.5px * Math.min(1.12, Tokens.fs);
+                                    font-weight: 500;
+                                    color: Tokens.text-muted;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                    horizontal-alignment: root.is-persian ? right : left;
+                                }
+                                if !root.is-persian && root.playback-engine-label != "": Rectangle {
+                                    height: 22px;
+                                    border-radius: Tokens.radius-sm;
+                                    background: Tokens.chip-ok-bg;
+                                    border-width: 1px;
+                                    border-color: Tokens.chip-ok-border;
+                                    HorizontalLayout {
+                                        padding-left: 8px; padding-right: 8px;
+                                        Text {
+                                            text: root.playback-engine-label;
+                                            font-family: root.ui-font-family;
+                                            font-size: 10px;
+                                            font-weight: 500;
+                                            color: Tokens.chip-ok-text;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
+                            }
+
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Rectangle {
+                                    height: 58px; horizontal-stretch: 1;
+                                    border-radius: Tokens.radius-lg;
+                                    background: root.playback-quality == 0 ? Tokens.bg-active : Tokens.bg-base;
+                                    border-width: root.playback-quality == 0 ? 1.5px : 1px;
+                                    border-color: root.playback-quality == 0 ? Tokens.qc-ok : Tokens.border-hairline;
+                                    animate background, border-color { duration: 120ms; }
+                                    VerticalLayout {
+                                        alignment: center;
+                                        spacing: 3px;
+                                        Text {
+                                            text: root.is-persian ? "اقتصادی" : "Eco";
+                                            font-family: root.ui-font-family;
+                                            font-size: 12.5px;
+                                            font-weight: root.playback-quality == 0 ? 600 : 400;
+                                            color: root.playback-quality == 0 ? Tokens.text-primary : Tokens.text-secondary;
+                                            horizontal-alignment: center;
+                                        }
+                                        Text {
+                                            text: "480p · 20fps";
+                                            font-size: 10px;
+                                            color: root.playback-quality == 0 ? Tokens.qc-ok : Tokens.text-muted;
+                                            horizontal-alignment: center;
+                                        }
+                                    }
+                                    TouchArea { clicked => { root.set-playback-quality(0); } }
+                                }
+                                Rectangle {
+                                    height: 58px; horizontal-stretch: 1;
+                                    border-radius: Tokens.radius-lg;
+                                    background: root.playback-quality == 1 ? Tokens.bg-active : Tokens.bg-base;
+                                    border-width: root.playback-quality == 1 ? 1.5px : 1px;
+                                    border-color: root.playback-quality == 1 ? Tokens.qc-ok : Tokens.border-hairline;
+                                    animate background, border-color { duration: 120ms; }
+                                    VerticalLayout {
+                                        alignment: center;
+                                        spacing: 3px;
+                                        Text {
+                                            text: root.is-persian ? "HD (پیشنهادی)" : "HD";
+                                            font-family: root.ui-font-family;
+                                            font-size: 12.5px;
+                                            font-weight: root.playback-quality == 1 ? 600 : 400;
+                                            color: root.playback-quality == 1 ? Tokens.text-primary : Tokens.text-secondary;
+                                            horizontal-alignment: center;
+                                        }
+                                        Text {
+                                            text: "720p · 24fps";
+                                            font-size: 10px;
+                                            color: root.playback-quality == 1 ? Tokens.qc-ok : Tokens.text-muted;
+                                            horizontal-alignment: center;
+                                        }
+                                    }
+                                    TouchArea { clicked => { root.set-playback-quality(1); } }
+                                }
+                                Rectangle {
+                                    height: 58px; horizontal-stretch: 1;
+                                    border-radius: Tokens.radius-lg;
+                                    background: root.playback-quality == 2 ? Tokens.bg-active : Tokens.bg-base;
+                                    border-width: root.playback-quality == 2 ? 1.5px : 1px;
+                                    border-color: root.playback-quality == 2 ? Tokens.qc-ok : Tokens.border-hairline;
+                                    animate background, border-color { duration: 120ms; }
+                                    VerticalLayout {
+                                        alignment: center;
+                                        spacing: 3px;
+                                        Text {
+                                            text: root.is-persian ? "عالی" : "High";
+                                            font-family: root.ui-font-family;
+                                            font-size: 12.5px;
+                                            font-weight: root.playback-quality == 2 ? 600 : 400;
+                                            color: root.playback-quality == 2 ? Tokens.text-primary : Tokens.text-secondary;
+                                            horizontal-alignment: center;
+                                        }
+                                        Text {
+                                            text: "960p · 30fps";
+                                            font-size: 10px;
+                                            color: root.playback-quality == 2 ? Tokens.qc-ok : Tokens.text-muted;
+                                            horizontal-alignment: center;
+                                        }
+                                    }
+                                    TouchArea { clicked => { root.set-playback-quality(2); } }
+                                }
+                            }
+                        }
+
+                        // Group 2: Timeline sync & typing behavior
+                        VerticalLayout {
+                            spacing: 8px;
+                            SectionCaption {
+                                is-persian: root.is-persian;
+                                ui-font-family: root.ui-font-family;
+                                text: root.is-persian ? "همگام‌سازی و ویرایش" : "Sync & editing";
+                            }
+                            Rectangle {
+                                border-radius: Tokens.radius-lg;
+                                background: Tokens.bg-base;
+                                border-width: 1px;
+                                border-color: Tokens.border-hairline;
+                                height: behavior-group.preferred-height;
+                                clip: true;
+                                behavior-group := VerticalLayout {
+                                    SettingsToggleRow {
+                                        is-persian: root.is-persian;
+                                        ui-font-family: root.ui-font-family;
+                                        title: root.is-persian ? "حرکت خودکار لیست همراه با تایم‌لاین" : "Auto-follow timeline in subtitle list";
+                                        subtitle: root.is-persian
+                                            ? "با جابه‌جایی خط زمان، لیست مرور به خط فعال اسکرول می‌شود"
+                                            : "Scrolls the cue list to match the active waveform position";
+                                        checked: root.follow-timeline;
+                                        toggled => { root.toggle-follow-timeline(); }
+                                    }
+                                    Rectangle { height: 1px; background: Tokens.border-hairline; }
+                                    SettingsToggleRow {
+                                        is-persian: root.is-persian;
+                                        ui-font-family: root.ui-font-family;
+                                        title: root.is-persian ? "اصلاح خودکار غلط املایی کیبورد" : "Keyboard auto-correct in editor";
+                                        subtitle: root.is-persian
+                                            ? "در حالت خاموش، کیبورد هنگام ترجمه کلمات را تغییر نمی‌دهد"
+                                            : "Keep off to prevent unwanted word changes while translating";
+                                        checked: root.editor-auto-correct;
+                                        toggled => { root.toggle-editor-auto-correct(); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // ================================================================
+                    // TAB 3: Updates
+                    // ================================================================
+                    if root.active-tab == 3: VerticalLayout {
+                        spacing: 16px;
+
+                        // Version Status Hero Card
                         Rectangle {
-                            height: 44px;
-                            horizontal-stretch: 1;
-                            border-radius: Tokens.radius-md;
-                            background: Tokens.bg-raised;
+                            border-radius: Tokens.radius-lg;
+                            background: Tokens.bg-base;
+                            border-width: 1px;
+                            border-color: root.update-available ? Tokens.chip-ok-border : Tokens.border-hairline;
+                            height: upd-hero.preferred-height;
+                            clip: true;
+
+                            upd-hero := VerticalLayout {
+                                padding: 14px;
+                                spacing: 12px;
+
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    if root.is-persian: Rectangle {
+                                        height: 26px;
+                                        y: (parent.height - self.height) / 2;
+                                        border-radius: Tokens.radius-sm;
+                                        background: Tokens.bg-raised;
+                                        border-width: 1px;
+                                        border-color: Tokens.border-strong;
+                                        HorizontalLayout {
+                                            padding-left: 10px; padding-right: 10px;
+                                            Text {
+                                                text: root.current-version;
+                                                font-size: 11.5px;
+                                                font-weight: 600;
+                                                color: Tokens.text-primary;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                    }
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        spacing: 2px;
+                                        Text {
+                                            text: "Subs Editor";
+                                            font-size: 14px;
+                                            font-weight: 600;
+                                            color: Tokens.text-primary;
+                                            horizontal-alignment: root.is-persian ? right : left;
+                                        }
+                                        Text {
+                                            text: root.is-persian ? "نسخه نصب‌شده روی دستگاه" : "Installed version";
+                                            font-family: root.ui-font-family;
+                                            font-size: 11px;
+                                            color: Tokens.text-muted;
+                                            horizontal-alignment: root.is-persian ? right : left;
+                                        }
+                                    }
+                                    if !root.is-persian: Rectangle {
+                                        height: 26px;
+                                        y: (parent.height - self.height) / 2;
+                                        border-radius: Tokens.radius-sm;
+                                        background: Tokens.bg-raised;
+                                        border-width: 1px;
+                                        border-color: Tokens.border-strong;
+                                        HorizontalLayout {
+                                            padding-left: 10px; padding-right: 10px;
+                                            Text {
+                                                text: root.current-version;
+                                                font-size: 11.5px;
+                                                font-weight: 600;
+                                                color: Tokens.text-primary;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if root.update-status != "": Text {
+                                    text: root.update-status;
+                                    font-family: root.ui-font-family;
+                                    font-size: 12px;
+                                    color: root.update-is-error ? Tokens.qc-err-text :
+                                           (root.update-available ? Tokens.qc-ok : Tokens.text-secondary);
+                                    wrap: word-wrap;
+                                    horizontal-alignment: root.is-persian ? right : left;
+                                }
+
+                                if root.update-downloading: Rectangle {
+                                    height: 6px;
+                                    border-radius: 3px;
+                                    background: Tokens.bg-active;
+                                    clip: true;
+                                    Rectangle {
+                                        x: 0;
+                                        width: parent.width * Math.clamp(root.update-progress, 0, 100) / 100;
+                                        height: parent.height;
+                                        border-radius: 3px;
+                                        background: Tokens.qc-ok;
+                                    }
+                                }
+
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Rectangle {
+                                        height: 42px;
+                                        horizontal-stretch: 1;
+                                        border-radius: Tokens.radius-md;
+                                        background: Tokens.bg-raised;
+                                        border-width: 1px;
+                                        border-color: Tokens.border-strong;
+                                        Text {
+                                            text: root.is-persian ? "بررسی الان" : "Check now";
+                                            font-family: root.ui-font-family;
+                                            font-size: 12.5px;
+                                            font-weight: 500;
+                                            color: Tokens.text-primary;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                        }
+                                        TouchArea { clicked => { root.check-updates-now(); } }
+                                    }
+                                    if root.update-available: Rectangle {
+                                        height: 42px;
+                                        horizontal-stretch: 1;
+                                        border-radius: Tokens.radius-md;
+                                        background: Tokens.text-primary;
+                                        HorizontalLayout {
+                                            alignment: center;
+                                            spacing: 6px;
+                                            DownloadIcon {
+                                                width: 15px; height: 15px;
+                                                y: (parent.height - self.height) / 2;
+                                                icon-color: Tokens.text-on-primary;
+                                            }
+                                            Text {
+                                                text: root.update-downloading
+                                                    ? (root.update-progress + "%")
+                                                    : (root.is-persian ? "دانلود و نصب" : "Download & install");
+                                                font-family: root.ui-font-family;
+                                                font-size: 12.5px;
+                                                font-weight: 500;
+                                                color: Tokens.text-on-primary;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                        TouchArea {
+                                            enabled: !root.update-downloading;
+                                            clicked => { root.download-install-update(); }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Startup check toggle
+                        Rectangle {
+                            border-radius: Tokens.radius-lg;
+                            background: Tokens.bg-base;
                             border-width: 1px;
                             border-color: Tokens.border-hairline;
-                            Text {
-                                text: root.is-persian ? "بررسی الان" : "Check now";
-                                font-family: root.ui-font-family;
-                                font-size: 13px;
-                                color: Tokens.text-primary;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
-                            }
-                            TouchArea { clicked => { root.check-updates-now(); } }
-                        }
-                        if root.update-available: Rectangle {
-                            height: 44px;
-                            horizontal-stretch: 1;
-                            border-radius: Tokens.radius-md;
-                            background: Tokens.text-primary;
-                            HorizontalLayout {
-                                alignment: center;
-                                spacing: 6px;
-                                DownloadIcon {
-                                    y: (parent.height - self.height) / 2;
-                                    icon-color: Tokens.text-on-primary;
-                                }
-                                Text {
-                                    text: root.update-downloading
-                                        ? (root.update-progress + "%")
-                                        : (root.is-persian ? "دانلود و نصب" : "Download & Install");
-                                    font-family: root.ui-font-family;
-                                    font-size: 13px;
-                                    font-weight: 500;
-                                    color: Tokens.text-on-primary;
-                                    vertical-alignment: center;
+                            height: upd-auto-wrap.preferred-height;
+                            clip: true;
+                            upd-auto-wrap := VerticalLayout {
+                                SettingsToggleRow {
+                                    is-persian: root.is-persian;
+                                    ui-font-family: root.ui-font-family;
+                                    title: root.is-persian ? "بررسی خودکار هنگام باز شدن برنامه" : "Check for updates on startup";
+                                    subtitle: root.is-persian
+                                        ? "اطلاع‌رسانی نسخه‌های جدید از GitHub Releases"
+                                        : "Notifies you when a new release is published on GitHub";
+                                    checked: root.auto-check-updates;
+                                    toggled => { root.toggle-auto-update(); }
                                 }
                             }
-                            TouchArea {
-                                enabled: !root.update-downloading;
-                                clicked => { root.download-install-update(); }
+                        }
+
+                        // Advanced Feed Settings
+                        VerticalLayout {
+                            spacing: 8px;
+                            SectionCaption {
+                                is-persian: root.is-persian;
+                                ui-font-family: root.ui-font-family;
+                                text: root.is-persian ? "تنظیمات پیشرفته فید" : "Advanced feed";
                             }
-                        }
-                    }
+                            Rectangle {
+                                border-radius: Tokens.radius-lg;
+                                background: Tokens.bg-base;
+                                border-width: 1px;
+                                border-color: Tokens.border-hairline;
+                                height: feed-col.preferred-height;
+                                clip: true;
+                                feed-col := VerticalLayout {
+                                    padding: 14px;
+                                    spacing: 10px;
+                                    Text {
+                                        text: root.is-persian ? "آدرس فید انتشار (GitHub API / update.json)" : "Release feed URL";
+                                        font-family: root.ui-font-family;
+                                        font-size: 11px;
+                                        color: Tokens.text-muted;
+                                        horizontal-alignment: root.is-persian ? right : left;
+                                    }
+                                    Rectangle {
+                                        height: 38px;
+                                        border-radius: Tokens.radius-sm;
+                                        background: Tokens.bg-card;
+                                        border-width: 1px;
+                                        border-color: Tokens.border-hairline;
+                                        clip: true;
+                                        TextInput {
+                                            x: 10px; y: 0px;
+                                            width: parent.width - 20px;
+                                            height: parent.height;
+                                            text <=> root.update-url;
+                                            font-size: 11px;
+                                            color: Tokens.text-primary;
+                                            single-line: true;
+                                            horizontal-alignment: left;
+                                            vertical-alignment: center;
+                                            edited => { root.save-update-config(root.update-url, root.update-token); }
+                                        }
+                                    }
 
-                    Text {
-                        text: root.is-persian ? "آدرس فید انتشار (GitHub API / update.json)" : "Release feed URL";
-                        font-family: root.ui-font-family;
-                        font-size: 11px;
-                        color: Tokens.text-muted;
-                    }
-                    Rectangle {
-                        height: 38px;
-                        border-radius: Tokens.radius-sm;
-                        background: Tokens.bg-base;
-                        border-width: 1px;
-                        border-color: Tokens.border-hairline;
-                        clip: true;
-                        TextInput {
-                            x: 10px;
-                            y: 0px;
-                            width: parent.width - 20px;
-                            height: parent.height;
-                            text <=> root.update-url;
-                            font-size: 11px;
-                            color: Tokens.text-primary;
-                            single-line: true;
-                            vertical-alignment: center;
-                            edited => { root.save-update-config(root.update-url, root.update-token); }
-                        }
-                    }
-
-                    Text {
-                        text: root.is-persian
-                            ? "توکن اختیاری GitHub (فقط برای ریپازیتوری پرایوت)"
-                            : "Optional GitHub token (private repo only, stored locally)";
-                        font-family: root.ui-font-family;
-                        font-size: 11px;
-                        color: Tokens.text-muted;
-                    }
-                    Rectangle {
-                        height: 38px;
-                        border-radius: Tokens.radius-sm;
-                        background: Tokens.bg-base;
-                        border-width: 1px;
-                        border-color: Tokens.border-hairline;
-                        clip: true;
-                        TextInput {
-                            x: 10px;
-                            y: 0px;
-                            width: parent.width - 20px;
-                            height: parent.height;
-                            text <=> root.update-token;
-                            input-type: password;
-                            font-size: 11px;
-                            color: Tokens.text-primary;
-                            single-line: true;
-                            vertical-alignment: center;
-                            edited => { root.save-update-config(root.update-url, root.update-token); }
+                                    Text {
+                                        text: root.is-persian
+                                            ? "توکن اختیاری GitHub (فقط برای ریپازیتوری پرایوت)"
+                                            : "Optional GitHub token (private repo only)";
+                                        font-family: root.ui-font-family;
+                                        font-size: 11px;
+                                        color: Tokens.text-muted;
+                                        horizontal-alignment: root.is-persian ? right : left;
+                                    }
+                                    Rectangle {
+                                        height: 38px;
+                                        border-radius: Tokens.radius-sm;
+                                        background: Tokens.bg-card;
+                                        border-width: 1px;
+                                        border-color: Tokens.border-hairline;
+                                        clip: true;
+                                        TextInput {
+                                            x: 10px; y: 0px;
+                                            width: parent.width - 20px;
+                                            height: parent.height;
+                                            text <=> root.update-token;
+                                            input-type: password;
+                                            font-size: 11px;
+                                            color: Tokens.text-primary;
+                                            single-line: true;
+                                            horizontal-alignment: left;
+                                            vertical-alignment: center;
+                                            edited => { root.save-update-config(root.update-url, root.update-token); }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
