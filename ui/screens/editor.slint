@@ -363,86 +363,90 @@ component TranslateRefBlock inherits Rectangle {
     background: root.active-ref != "" ? Tokens.ref-bg : Tokens.prompt-bg;
     border-width: 1px;
     border-color: root.active-ref != "" ? Tokens.ref-border : Tokens.border-strong;
+    height: ref-stack.preferred-height;
+    clip: true;
 
-    if root.active-ref != "": VerticalLayout {
-        padding: 10px;
-        spacing: 6px;
-        HorizontalLayout {
+    ref-stack := VerticalLayout {
+        if root.active-ref != "": VerticalLayout {
+            padding: 10px;
             spacing: 6px;
+            HorizontalLayout {
+                spacing: 6px;
+                Text {
+                    text: root.is-persian ? "متن اصلی (مرجع)" : "Reference (Source)";
+                    font-family: root.ui-font-family;
+                    font-size: 10px * Tokens.fs;
+                    font-weight: 500;
+                    color: Tokens.ref-label;
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                Rectangle {
+                    height: 22px * Tokens.fs;
+                    border-radius: 6px;
+                    background: root.auto-inherit-ref-style ? Tokens.chip-ok-bg : Tokens.bg-raised;
+                    border-width: 1px;
+                    border-color: root.auto-inherit-ref-style ? Tokens.chip-ok-border : Tokens.border-hairline;
+                    HorizontalLayout {
+                        padding-left: 7px; padding-right: 7px;
+                        Text {
+                            text: root.auto-inherit-ref-style
+                                ? (root.is-persian ? "ارث‌بری استایل ✓" : "Inherit Style ✓")
+                                : (root.is-persian ? "ارث‌بری: خاموش" : "Inherit: Off");
+                            font-family: root.ui-font-family;
+                            font-size: 9.5px * Tokens.fs;
+                            font-weight: root.auto-inherit-ref-style ? 600 : 400;
+                            color: root.auto-inherit-ref-style ? Tokens.chip-ok-text : Tokens.text-muted;
+                            vertical-alignment: center;
+                        }
+                    }
+                    TouchArea { clicked => { root.toggle-auto-inherit-ref-style(); } }
+                }
+                Rectangle {
+                    height: 22px * Tokens.fs;
+                    border-radius: 6px;
+                    background: Tokens.bg-raised;
+                    HorizontalLayout {
+                        padding-left: 7px; padding-right: 7px;
+                        Text {
+                            text: root.is-persian ? "کپی در ترجمه" : "Copy";
+                            font-family: root.ui-font-family;
+                            font-size: 10px * Tokens.fs;
+                            color: Tokens.text-primary;
+                            vertical-alignment: center;
+                        }
+                    }
+                    TouchArea { clicked => { root.copy-ref-to-active(); } }
+                }
+            }
             Text {
-                text: root.is-persian ? "متن اصلی (مرجع)" : "Reference (Source)";
-                font-family: root.ui-font-family;
-                font-size: 10px * Tokens.fs;
-                font-weight: 500;
-                color: Tokens.ref-label;
-                horizontal-stretch: 1;
-                vertical-alignment: center;
-                overflow: elide;
-            }
-            Rectangle {
-                height: 22px * Tokens.fs;
-                border-radius: 6px;
-                background: root.auto-inherit-ref-style ? Tokens.chip-ok-bg : Tokens.bg-raised;
-                border-width: 1px;
-                border-color: root.auto-inherit-ref-style ? Tokens.chip-ok-border : Tokens.border-hairline;
-                HorizontalLayout {
-                    padding-left: 7px; padding-right: 7px;
-                    Text {
-                        text: root.auto-inherit-ref-style
-                            ? (root.is-persian ? "ارث‌بری استایل ✓" : "Inherit Style ✓")
-                            : (root.is-persian ? "ارث‌بری: خاموش" : "Inherit: Off");
-                        font-family: root.ui-font-family;
-                        font-size: 9.5px * Tokens.fs;
-                        font-weight: root.auto-inherit-ref-style ? 600 : 400;
-                        color: root.auto-inherit-ref-style ? Tokens.chip-ok-text : Tokens.text-muted;
-                        vertical-alignment: center;
-                    }
-                }
-                TouchArea { clicked => { root.toggle-auto-inherit-ref-style(); } }
-            }
-            Rectangle {
-                height: 22px * Tokens.fs;
-                border-radius: 6px;
-                background: Tokens.bg-raised;
-                HorizontalLayout {
-                    padding-left: 7px; padding-right: 7px;
-                    Text {
-                        text: root.is-persian ? "کپی در ترجمه" : "Copy";
-                        font-family: root.ui-font-family;
-                        font-size: 10px * Tokens.fs;
-                        color: Tokens.text-primary;
-                        vertical-alignment: center;
-                    }
-                }
-                TouchArea { clicked => { root.copy-ref-to-active(); } }
+                text: root.active-ref;
+                font-size: 13px * Tokens.fs;
+                color: Tokens.text-primary;
+                wrap: word-wrap;
             }
         }
-        Text {
-            text: root.active-ref;
-            font-size: 13px * Tokens.fs;
-            color: Tokens.text-primary;
-            wrap: word-wrap;
-        }
-    }
 
-    if root.active-ref == "": Rectangle {
-        height: Math.max(34px, 34px * Tokens.fs);
-        HorizontalLayout {
-            padding-left: 12px; padding-right: 12px;
-            Text {
-                text: root.is-persian
-                    ? "+ اتصال زیرنویس انگلیسی (مرجع) برای نمایش هم‌زمان دوزبانه"
-                    : "+ Attach English / Original reference for side-by-side translation";
-                font-family: root.ui-font-family;
-                font-size: 11px * Tokens.fs;
-                color: Tokens.text-secondary;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-                horizontal-stretch: 1;
-                overflow: elide;
+        if root.active-ref == "": Rectangle {
+            height: Math.max(38px, 38px * Tokens.fs);
+            HorizontalLayout {
+                padding-left: 12px; padding-right: 12px;
+                Text {
+                    text: root.is-persian
+                        ? "+ اتصال زیرنویس انگلیسی (مرجع) برای نمایش هم‌زمان دوزبانه"
+                        : "+ Attach English / Original reference for side-by-side translation";
+                    font-family: root.ui-font-family;
+                    font-size: 11px * Tokens.fs;
+                    color: Tokens.text-secondary;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                }
             }
+            TouchArea { clicked => { root.open-import(); } }
         }
-        TouchArea { clicked => { root.open-import(); } }
     }
 }
 
