@@ -5626,7 +5626,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                             s.txt_tool_source_path = Some(path);
                             s.txt_tool_sub = Some(report.subtitle);
                             s.txt_tool_range_from = 1;
-                            s.txt_tool_range_to = n.min(200).max(1);
+                            s.txt_tool_range_to = n.clamp(1, 200);
                             s.txt_tool_copied_until = None;
                             if let Some(u) = uw.upgrade() {
                                 u.set_browser_open(false);
@@ -6032,7 +6032,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             s.txt_tool_source_path = s.disk_sub_path.clone();
             s.txt_tool_sub = Some(s.ctrl.subtitle.clone());
             s.txt_tool_range_from = 1;
-            s.txt_tool_range_to = n.min(200).max(1);
+            s.txt_tool_range_to = n.clamp(1, 200);
             s.txt_tool_copied_until = None;
             if let Some(u) = uw.upgrade() {
                 u.set_txt_tool_copied(false);
