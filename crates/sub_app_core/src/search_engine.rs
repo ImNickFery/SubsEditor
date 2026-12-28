@@ -1,6 +1,7 @@
 //! Unicode- and tag-aware Search, Replace & Regex engine with live Before/After diff previews.
 
 use regex::RegexBuilder;
+use std::collections::BTreeSet;
 use subcore::model::Subtitle;
 use subcore::search::{SearchOptions, find_all};
 
@@ -208,8 +209,13 @@ pub fn preview_search(sub: &Subtitle, query: &SearchQuery) -> Result<SearchRepor
     })
 }
 
-/// Applies replacement across `sub`, returning `(occurrences_replaced, cues_modified)`.
-pub fn execute_replace_all(sub: &mut Subtitle, query: &SearchQuery) -> Result<(usize, usize), String> {
+/// Applies replacement across `sub`, skipping any cue IDs in `excluded_cue_ids`.
+/// Returns `(occurrences_replaced, cues_modified)`.
+pub fn execute_replace_selected(
+    sub: &mut Subtitle,
+    query: &SearchQuery,
+    excluded_cue_ids: &BTreeSet<u64>,
+) -> Result<(usize, usize), String> {
     let report = preview_search(sub, query)?;
     if report.hits.is_empty() {
         return Ok((0, 0));
@@ -217,6 +223,9 @@ pub fn execute_replace_all(sub: &mut Subtitle, query: &SearchQuery) -> Result<(u
     let mut cues_changed = 0usize;
     let mut total = 0usize;
     for hit in report.hits {
+        if excluded_cue_ids.contains(&hit.cue_id) {
+            continue;
+        }
         if let Some(cue) = sub.cues.iter_mut().find(|c| c.id == hit.cue_id)
             && cue.text != hit.after_text
         {
@@ -226,6 +235,12 @@ pub fn execute_replace_all(sub: &mut Subtitle, query: &SearchQuery) -> Result<(u
         }
     }
     Ok((total, cues_changed))
+}
+
+/// Applies replacement across all matching cues in `sub`, returning `(occurrences_replaced, cues_modified)`.
+pub fn execute_replace_all(sub: &mut Subtitle, query: &SearchQuery) -> Result<(usize, usize), String> {
+    let empty = BTreeSet::new();
+    execute_replace_selected(sub, query, &empty)
 }
 
 #[cfg(test)]
@@ -293,6 +308,27 @@ mod tests {
         let (occ2, _) = execute_replace_all(&mut sub, &q_zwnj).unwrap();
         assert_eq!(occ2, 2);
         assert_eq!(sub.cues[0].text, "من می‌روم و می‌آیم");
+    }
+
+    #[test]
+    fn selective_replace_skips_excluded_cues() {
+        let mut sub = Subtitle::new();
+        let id1 = sub.push_cue(Timestamp::from_millis(0), Timestamp::from_millis(1000), "ایت‌ها و سومانا");
+        let id2 = sub.push_cue(Timestamp::from_millis(1000), Timestamp::from_millis(2000), "خط ایت‌ها");
+        let q = SearchQuery {
+            pattern: "ایت‌ها".into(),
+            replacement: "او".into(),
+            use_regex: false,
+            case_sensitive: false,
+            whole_word: false,
+            ignore_tags: true,
+        };
+        let mut excluded = BTreeSet::new();
+        excluded.insert(id1);
+        let (occ, cues) = execute_replace_selected(&mut sub, &q, &excluded).unwrap();
+        assert_eq!((occ, cues), (1, 1));
+        assert_eq!(sub.cues.iter().find(|c| c.id == id1).unwrap().text, "ایت‌ها و سومانا");
+        assert_eq!(sub.cues.iter().find(|c| c.id == id2).unwrap().text, "خط او");
     }
 
     #[test]

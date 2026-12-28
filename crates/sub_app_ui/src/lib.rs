@@ -29,7 +29,7 @@ use online_stream::{
 use playback_engine::PlaybackEngine;
 use slint::{Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, VecModel, Weak};
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -196,6 +196,7 @@ struct UiState {
     txt_tool_copied_until: Option<std::time::Instant>,
     shift_scope: i32,
     search_query: SearchQuery,
+    search_excluded_ids: BTreeSet<u64>,
     selected_main_track: i32,
     selected_ref_track: i32,
     embedded_track_labels: Vec<String>,
@@ -316,6 +317,7 @@ impl UiState {
             txt_tool_copied_until: None,
             shift_scope: 0,
             search_query: SearchQuery::default(),
+            search_excluded_ids: BTreeSet::new(),
             selected_main_track: -1,
             selected_ref_track: -1,
             embedded_track_labels: Vec::new(),
@@ -2176,8 +2178,20 @@ fn refresh_search_ui(ui: &AppWindow, state: &UiState) {
     ui.set_search_ignore_tags(state.search_query.ignore_tags);
     match state.ctrl.search_preview(&state.search_query) {
         Ok(report) => {
+            let total_hit_cues = report.hits.len();
+            let mut selected_hit_cues = 0usize;
+            let mut selected_matches = 0usize;
+            for h in &report.hits {
+                if !state.search_excluded_ids.contains(&h.cue_id) {
+                    selected_hit_cues += 1;
+                    selected_matches += h.match_count;
+                }
+            }
             ui.set_search_is_error(false);
             ui.set_search_total_matches(report.total_matches as i32);
+            ui.set_search_total_hit_cues(total_hit_cues as i32);
+            ui.set_search_selected_hit_cues(selected_hit_cues as i32);
+            ui.set_search_selected_matches(selected_matches as i32);
             let rows: Vec<SearchHitData> = report
                 .hits
                 .into_iter()
@@ -2186,6 +2200,7 @@ fn refresh_search_ui(ui: &AppWindow, state: &UiState) {
                     let has_diff = h.before_text != h.after_text;
                     let is_rtl = state.settings.resolve_cue_rtl(&h.before_text);
                     let font = state.settings.resolve_cue_font(&h.before_text);
+                    let selected = !state.search_excluded_ids.contains(&h.cue_id);
                     SearchHitData {
                         cue_id: h.cue_id as i32,
                         cue_number: h.cue_number as i32,
@@ -2195,6 +2210,7 @@ fn refresh_search_ui(ui: &AppWindow, state: &UiState) {
                         has_diff,
                         is_rtl,
                         font_family: SharedString::from(font),
+                        selected,
                     }
                 })
                 .collect();
@@ -2203,6 +2219,9 @@ fn refresh_search_ui(ui: &AppWindow, state: &UiState) {
         Err(err) => {
             ui.set_search_is_error(true);
             ui.set_search_total_matches(0);
+            ui.set_search_total_hit_cues(0);
+            ui.set_search_selected_hit_cues(0);
+            ui.set_search_selected_matches(0);
             ui.set_search_status(SharedString::from(err));
             ui.set_search_hits(ModelRc::new(VecModel::from(Vec::<SearchHitData>::new())));
         }
@@ -4120,7 +4139,13 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         let uw = ui_weak.clone();
         ui.on_search_query_changed(move |find_s, repl_s| {
             let mut s = st.borrow_mut();
-            s.search_query.pattern = find_s.to_string();
+            let new_pat = find_s.to_string();
+            // Clear manual checkbox exclusions only when the search pattern itself changes,
+            // preserving user selections while they tweak the replacement wording!
+            if s.search_query.pattern != new_pat {
+                s.search_excluded_ids.clear();
+            }
+            s.search_query.pattern = new_pat;
             s.search_query.replacement = repl_s.to_string();
             if let Some(u) = uw.upgrade() {
                 u.set_search_status(SharedString::from(""));
@@ -4135,6 +4160,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             ui.$cb(move || {
                 let mut s = st.borrow_mut();
                 s.search_query.$field = !s.search_query.$field;
+                s.search_excluded_ids.clear();
                 if let Some(u) = uw.upgrade() {
                     u.set_search_status(SharedString::from(""));
                     refresh_search_ui(&u, &s);
@@ -4161,6 +4187,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             s.search_query.replacement = repl.to_string();
             s.search_query.use_regex = regex;
             s.search_query.ignore_tags = ignore_tags;
+            s.search_excluded_ids.clear();
             if let Some(u) = uw.upgrade() {
                 u.set_search_find_text(SharedString::from(pat));
                 u.set_search_replace_text(SharedString::from(repl));
@@ -4172,20 +4199,81 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
     {
         let st = Rc::clone(&state);
         let uw = ui_weak.clone();
+        ui.on_search_toggle_hit_selected(move |cue_id| {
+            let mut s = st.borrow_mut();
+            let id = cue_id.max(0) as u64;
+            if !s.search_excluded_ids.remove(&id) {
+                s.search_excluded_ids.insert(id);
+            }
+            if let Some(u) = uw.upgrade() {
+                refresh_search_ui(&u, &s);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_search_select_all_hits(move || {
+            let mut s = st.borrow_mut();
+            s.search_excluded_ids.clear();
+            if let Some(u) = uw.upgrade() {
+                refresh_search_ui(&u, &s);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_search_deselect_all_hits(move || {
+            let mut s = st.borrow_mut();
+            if let Ok(report) = s.ctrl.search_preview(&s.search_query) {
+                s.search_excluded_ids = report.hits.into_iter().map(|h| h.cue_id).collect();
+            }
+            if let Some(u) = uw.upgrade() {
+                refresh_search_ui(&u, &s);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_search_invert_hit_selection(move || {
+            let mut s = st.borrow_mut();
+            if let Ok(report) = s.ctrl.search_preview(&s.search_query) {
+                let mut next = BTreeSet::new();
+                for h in report.hits {
+                    if !s.search_excluded_ids.contains(&h.cue_id) {
+                        next.insert(h.cue_id);
+                    }
+                }
+                s.search_excluded_ids = next;
+            }
+            if let Some(u) = uw.upgrade() {
+                refresh_search_ui(&u, &s);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
         ui.on_search_replace_all(move || {
             let mut s = st.borrow_mut();
             let q = s.search_query.clone();
+            let excluded = s.search_excluded_ids.clone();
             let is_fa = s.settings.ui_persian;
-            match s.ctrl.replace_all_with_query(&q) {
+            match s.ctrl.replace_selected_with_query(&q, &excluded) {
                 Ok((occ, cues)) => {
                     if occ > 0 {
+                        s.search_excluded_ids.clear();
                         s.mark_dirty();
                     }
                     if let Some(u) = uw.upgrade() {
                         u.set_search_is_error(false);
-                        u.set_search_status(SharedString::from(format!(
-                            "Replaced {occ} occurrence(s) in {cues} cue(s) (Undo available)"
-                        )));
+                        u.set_search_status(SharedString::from(if is_fa {
+                            format!("{occ} مورد در {cues} خط جایگزین شد (Undo فعال است)")
+                        } else {
+                            format!("Replaced {occ} occurrence(s) in {cues} cue(s) (Undo available)")
+                        }));
                         sync_to_window(&u, &s);
                         refresh_search_ui(&u, &s);
                         if occ > 0 {

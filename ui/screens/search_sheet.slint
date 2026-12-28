@@ -1,5 +1,5 @@
 import { Tokens, SearchHitData } from "../tokens.slint";
-import { CloseIcon, SearchIcon } from "../components/icons.slint";
+import { CloseIcon, SearchIcon, CheckIcon } from "../components/icons.slint";
 
 export component SearchSheet inherits Rectangle {
     in property <bool> is-persian: false;
@@ -11,6 +11,9 @@ export component SearchSheet inherits Rectangle {
     in property <bool> whole-word: false;
     in property <bool> ignore-tags: true;
     in property <int> total-matches: 0;
+    in property <int> total-hit-cues: 0;
+    in property <int> selected-hit-cues: 0;
+    in property <int> selected-matches: 0;
     in property <string> search-status: "";
     in property <bool> search-is-error: false;
     in property <[SearchHitData]> hits;
@@ -22,6 +25,10 @@ export component SearchSheet inherits Rectangle {
     callback toggle-whole-word();
     callback toggle-ignore-tags();
     callback apply-preset(int); // 0=SDH, 1=StripTags, 2=PersianZWNJ, 3=MultiSpace
+    callback toggle-hit-selected(int);
+    callback select-all-hits();
+    callback deselect-all-hits();
+    callback invert-hit-selection();
     callback replace-all();
     callback jump-to-hit(int);
 
@@ -247,31 +254,89 @@ export component SearchSheet inherits Rectangle {
                     }
                 }
 
-                // Replace All Primary Action + Status
+                // Selective Replace Primary Action + Status
                 HorizontalLayout {
                     spacing: 8px;
                     Rectangle {
                         height: 38px;
                         horizontal-stretch: 1;
                         border-radius: Tokens.radius-sm;
-                        background: (root.total-matches > 0 && !root.search-is-error) ? Tokens.text-primary : Tokens.bg-raised;
-                        opacity: (root.total-matches > 0 && !root.search-is-error) ? 1.0 : 0.45;
+                        background: (root.selected-matches > 0 && !root.search-is-error) ? Tokens.text-primary : Tokens.bg-raised;
+                        opacity: (root.selected-matches > 0 && !root.search-is-error) ? 1.0 : 0.45;
                         animate background { duration: 140ms; }
                         Text {
-                            text: root.is-persian
-                                ? ("جایگزینی همه (" + root.total-matches + ")")
-                                : ("Replace All (" + root.total-matches + ")");
+                            text: root.selected-hit-cues == root.total-hit-cues
+                                ? (root.is-persian
+                                    ? ("جایگزینی همه (" + root.selected-matches + ")")
+                                    : ("Replace All (" + root.selected-matches + ")"))
+                                : (root.is-persian
+                                    ? ("جایگزینی انتخاب‌شده‌ها (" + root.selected-matches + ")")
+                                    : ("Replace Selected (" + root.selected-matches + ")"));
                             font-family: root.ui-font-family;
                             font-size: 12px;
                             font-weight: 500;
-                            color: (root.total-matches > 0 && !root.search-is-error) ? Tokens.text-on-primary : Tokens.text-muted;
+                            color: (root.selected-matches > 0 && !root.search-is-error) ? Tokens.text-on-primary : Tokens.text-muted;
                             horizontal-alignment: center;
                             vertical-alignment: center;
+                            overflow: elide;
                         }
                         TouchArea {
-                            enabled: root.total-matches > 0 && !root.search-is-error;
+                            enabled: root.selected-matches > 0 && !root.search-is-error;
                             clicked => { root.replace-all(); }
                         }
+                    }
+                }
+
+                // Selective Checkbox Toolbar (All / None / Invert + Selected counter)
+                if root.total-hit-cues > 0 && !root.search-is-error: HorizontalLayout {
+                    spacing: 5px;
+                    height: 26px;
+
+                    Text {
+                        text: root.is-persian
+                            ? (root.selected-hit-cues + " از " + root.total-hit-cues + " انتخاب شده")
+                            : (root.selected-hit-cues + " / " + root.total-hit-cues + " selected");
+                        font-family: root.ui-font-family;
+                        font-size: 10.5px;
+                        color: root.selected-hit-cues > 0 ? Tokens.qc-ok : Tokens.text-muted;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        horizontal-alignment: root.is-persian ? right : left;
+                        overflow: elide;
+                    }
+
+                    Rectangle {
+                        border-radius: Tokens.radius-xs;
+                        background: Tokens.bg-raised;
+                        border-width: 1px;
+                        border-color: Tokens.border-hairline;
+                        HorizontalLayout {
+                            padding-left: 7px; padding-right: 7px;
+                            Text { text: root.is-persian ? "همه" : "All"; font-family: root.ui-font-family; font-size: 10px; color: Tokens.text-primary; vertical-alignment: center; }
+                        }
+                        TouchArea { clicked => { root.select-all-hits(); } }
+                    }
+                    Rectangle {
+                        border-radius: Tokens.radius-xs;
+                        background: Tokens.bg-raised;
+                        border-width: 1px;
+                        border-color: Tokens.border-hairline;
+                        HorizontalLayout {
+                            padding-left: 7px; padding-right: 7px;
+                            Text { text: root.is-persian ? "هیچ‌کدام" : "None"; font-family: root.ui-font-family; font-size: 10px; color: Tokens.text-secondary; vertical-alignment: center; }
+                        }
+                        TouchArea { clicked => { root.deselect-all-hits(); } }
+                    }
+                    Rectangle {
+                        border-radius: Tokens.radius-xs;
+                        background: Tokens.bg-raised;
+                        border-width: 1px;
+                        border-color: Tokens.border-hairline;
+                        HorizontalLayout {
+                            padding-left: 7px; padding-right: 7px;
+                            Text { text: root.is-persian ? "معکوس" : "Invert"; font-family: root.ui-font-family; font-size: 10px; color: Tokens.text-secondary; vertical-alignment: center; }
+                        }
+                        TouchArea { clicked => { root.invert-hit-selection(); } }
                     }
                 }
 
@@ -311,36 +376,84 @@ export component SearchSheet inherits Rectangle {
                         border-radius: Tokens.radius-sm;
                         background: Tokens.bg-base;
                         border-width: 1px;
-                        border-color: Tokens.border-hairline;
+                        border-color: h.selected ? Tokens.chip-ok-border : Tokens.border-hairline;
+                        opacity: h.selected ? 1.0 : 0.62;
+                        animate opacity, border-color { duration: 120ms; }
 
-                        VerticalLayout {
-                            padding: 10px;
-                            spacing: 4px;
-                            HorizontalLayout {
-                                spacing: 8px;
-                                Text { text: "#" + h.cue-number; font-size: 11px; font-weight: 500; color: Tokens.qc-ok; }
-                                Text { text: h.start-tc; font-size: 11px; color: Tokens.text-muted; horizontal-stretch: 1; }
-                                Text { text: root.is-persian ? "پرش ←" : "Jump →"; font-family: root.ui-font-family; font-size: 10px; color: Tokens.text-secondary; }
+                        HorizontalLayout {
+                            padding-left: 4px;
+                            padding-right: 4px;
+                            spacing: 0px;
+
+                            // Dedicated generous checkbox tap target (toggles replace ON/OFF without jumping)
+                            Rectangle {
+                                width: 38px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    HorizontalLayout {
+                                        alignment: center;
+                                        Rectangle {
+                                            width: 20px;
+                                            height: 20px;
+                                            border-radius: 5px;
+                                            background: h.selected ? Tokens.chip-ok-bg : Tokens.bg-card;
+                                            border-width: 1.5px;
+                                            border-color: h.selected ? Tokens.qc-ok : Tokens.border-strong;
+                                            animate background, border-color { duration: 120ms; }
+                                            if h.selected: CheckIcon {
+                                                width: 13px; height: 13px;
+                                                x: (parent.width - self.width) / 2;
+                                                y: (parent.height - self.height) / 2;
+                                                icon-color: Tokens.chip-ok-text;
+                                            }
+                                        }
+                                    }
+                                }
+                                TouchArea { clicked => { root.toggle-hit-selected(h.cue-id); } }
                             }
-                            Text {
-                                text: h.before-text;
-                                font-family: h.font-family;
-                                font-size: 12px;
-                                color: h.has-diff ? Tokens.text-secondary : Tokens.text-primary;
-                                horizontal-alignment: h.is-rtl ? right : left;
-                                wrap: word-wrap;
-                            }
-                            if h.has-diff: Text {
-                                text: "→ " + h.after-text;
-                                font-family: h.font-family;
-                                font-size: 12px;
-                                color: Tokens.qc-ok;
-                                horizontal-alignment: h.is-rtl ? right : left;
-                                wrap: word-wrap;
+
+                            // Cue preview body (tap jumps directly to this cue in editor)
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                VerticalLayout {
+                                    padding-top: 9px;
+                                    padding-bottom: 9px;
+                                    padding-left: 4px;
+                                    padding-right: 8px;
+                                    spacing: 4px;
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        Text { text: "#" + h.cue-number; font-size: 11px; font-weight: 600; color: h.selected ? Tokens.qc-ok : Tokens.text-muted; }
+                                        Text { text: h.start-tc; font-size: 11px; color: Tokens.text-muted; horizontal-stretch: 1; }
+                                        Text { text: root.is-persian ? "پرش ←" : "Jump →"; font-family: root.ui-font-family; font-size: 10px; color: Tokens.text-secondary; }
+                                    }
+                                    Text {
+                                        text: h.before-text;
+                                        font-family: h.font-family;
+                                        font-size: 12px;
+                                        color: (h.selected && h.has-diff) ? Tokens.text-secondary : Tokens.text-primary;
+                                        horizontal-alignment: h.is-rtl ? right : left;
+                                        wrap: word-wrap;
+                                    }
+                                    if h.selected && h.has-diff: Text {
+                                        text: "→ " + h.after-text;
+                                        font-family: h.font-family;
+                                        font-size: 12px;
+                                        color: Tokens.qc-ok;
+                                        horizontal-alignment: h.is-rtl ? right : left;
+                                        wrap: word-wrap;
+                                    }
+                                    if !h.selected && h.has-diff: Text {
+                                        text: root.is-persian ? "بدون تغییر (رد می‌شود)" : "Skipped (kept unchanged)";
+                                        font-family: root.ui-font-family;
+                                        font-size: 10px;
+                                        color: Tokens.text-muted;
+                                        horizontal-alignment: root.is-persian ? right : left;
+                                    }
+                                }
+                                TouchArea { clicked => { root.jump-to-hit(h.cue-id); } }
                             }
                         }
-
-                        TouchArea { clicked => { root.jump-to-hit(h.cue-id); } }
                     }
                 }
             }

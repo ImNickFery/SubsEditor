@@ -16,7 +16,10 @@ pub use recent::{
     MAX_RECENT_PROJECTS, RecentProject, decode_recent_projects, encode_recent_projects,
     stable_autosave_filename, upsert_recent_project,
 };
-pub use search_engine::{SearchHit, SearchQuery, SearchReport, execute_replace_all, preview_search};
+pub use search_engine::{
+    SearchHit, SearchQuery, SearchReport, execute_replace_all, execute_replace_selected,
+    preview_search,
+};
 pub use settings::{
     AppSettings, FontChoice, LATIN_FONTS, PERSIAN_FONTS, PlaybackQuality, TextDirection,
     ThemeMode, UiScalePreset, contains_rtl_script, detect_bidi_direction, wrap_bidi_text,
@@ -712,18 +715,29 @@ impl AppController {
         preview_search(&self.subtitle, query)
     }
 
-    /// Replaces all matches in one atomic undoable transaction, returning `(occurrences, cues_modified)`.
-    pub fn replace_all_with_query(&mut self, query: &SearchQuery) -> Result<(usize, usize), String> {
+    /// Replaces only selected (non-excluded) matches in one atomic undoable transaction,
+    /// returning `(occurrences, cues_modified)`.
+    pub fn replace_selected_with_query(
+        &mut self,
+        query: &SearchQuery,
+        excluded_cue_ids: &std::collections::BTreeSet<u64>,
+    ) -> Result<(usize, usize), String> {
         let preview = preview_search(&self.subtitle, query)?;
         let would_change = preview
             .hits
             .iter()
-            .any(|h| h.before_text != h.after_text);
+            .any(|h| !excluded_cue_ids.contains(&h.cue_id) && h.before_text != h.after_text);
         if !would_change {
             return Ok((0, 0));
         }
         self.history.checkpoint("Search & Replace", &self.subtitle);
-        execute_replace_all(&mut self.subtitle, query)
+        execute_replace_selected(&mut self.subtitle, query, excluded_cue_ids)
+    }
+
+    /// Replaces all matches in one atomic undoable transaction, returning `(occurrences, cues_modified)`.
+    pub fn replace_all_with_query(&mut self, query: &SearchQuery) -> Result<(usize, usize), String> {
+        let empty = std::collections::BTreeSet::new();
+        self.replace_selected_with_query(query, &empty)
     }
 
     /// Converts subtitle frame rate using exact rational arithmetic.

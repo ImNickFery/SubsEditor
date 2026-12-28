@@ -202,6 +202,9 @@ export component AppWindow inherits Window {
     in property <bool> search-whole-word: false;
     in property <bool> search-ignore-tags: true;
     in property <int> search-total-matches: 0;
+    in property <int> search-total-hit-cues: 0;
+    in property <int> search-selected-hit-cues: 0;
+    in property <int> search-selected-matches: 0;
     in property <string> search-status: "";
     in property <bool> search-is-error: false;
     in property <[SearchHitData]> search-hits;
@@ -404,6 +407,10 @@ export component AppWindow inherits Window {
     callback search-toggle-whole-word();
     callback search-toggle-ignore-tags();
     callback search-apply-preset(int);
+    callback search-toggle-hit-selected(int);
+    callback search-select-all-hits();
+    callback search-deselect-all-hits();
+    callback search-invert-hit-selection();
     callback search-replace-all();
     callback search-jump-to-hit(int);
     callback nudge-start(int);
@@ -839,6 +846,9 @@ export component AppWindow inherits Window {
                 whole-word: root.search-whole-word;
                 ignore-tags: root.search-ignore-tags;
                 total-matches: root.search-total-matches;
+                total-hit-cues: root.search-total-hit-cues;
+                selected-hit-cues: root.search-selected-hit-cues;
+                selected-matches: root.search-selected-matches;
                 search-status: root.search-status;
                 search-is-error: root.search-is-error;
                 hits: root.search-hits;
@@ -849,6 +859,10 @@ export component AppWindow inherits Window {
                 toggle-whole-word => { root.search-toggle-whole-word(); }
                 toggle-ignore-tags => { root.search-toggle-ignore-tags(); }
                 apply-preset(p) => { root.search-apply-preset(p); }
+                toggle-hit-selected(id) => { root.search-toggle-hit-selected(id); }
+                select-all-hits => { root.search-select-all-hits(); }
+                deselect-all-hits => { root.search-deselect-all-hits(); }
+                invert-hit-selection => { root.search-invert-hit-selection(); }
                 replace-all => { root.search-replace-all(); }
                 jump-to-hit(id) => { root.search-jump-to-hit(id); }
             }
