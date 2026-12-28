@@ -730,11 +730,12 @@ mod ndk_mediacodec {
                 break;
             };
 
-            // Throttle excess source frame rate (e.g., 60fps source -> 24/30fps preview) BEFORE YUV conversion
+            // Throttle excess source frame rate (and keep high speeds 2x-5x cool by capping wall fps)
+            let eff_interval_us = (min_frame_interval_us as f64 * f64::from(speed.max(1.0))) as i64;
             if delivered_first
                 && !is_eos
                 && last_delivered_pts_us != i64::MIN
-                && pts_us - last_delivered_pts_us < min_frame_interval_us - 4_000
+                && pts_us - last_delivered_pts_us < eff_interval_us - 4_000
             {
                 unsafe {
                     AMediaCodec_releaseOutputBuffer(codec.ptr, out_idx as usize, false);
@@ -772,7 +773,9 @@ mod ndk_mediacodec {
 
                 // Drop stale late frames BEFORE YUV conversion so video catches right back up
                 let late_ms = clock.media_elapsed_ms(speed) - frame_rel_ms;
-                if late_ms > 80 && consecutive_skips < 6 && !is_eos {
+                let late_thresh_ms = (80.0 * speed.max(1.0)).round() as i64;
+                let max_skips = if speed >= 2.25 { 18 } else { 6 };
+                if late_ms > late_thresh_ms && consecutive_skips < max_skips && !is_eos {
                     consecutive_skips += 1;
                     unsafe {
                         AMediaCodec_releaseOutputBuffer(codec.ptr, out_idx as usize, false);

@@ -28,12 +28,19 @@ pub enum BrowsePurpose {
     VideoToolInputSub,
     /// Pick a destination folder for Video Tools output.
     VideoToolOutputFolder,
+    /// Pick a subtitle file for the Home Subtitle-to-TXT quick converter.
+    TxtToolInputSub,
+    /// Pick a destination folder for the Home Subtitle-to-TXT output file.
+    TxtToolOutputFolder,
 }
 
 impl BrowsePurpose {
     /// Returns `true` when the browser is selecting a directory rather than a file.
     pub fn is_folder_mode(self) -> bool {
-        matches!(self, Self::ExportFolder | Self::VideoToolOutputFolder)
+        matches!(
+            self,
+            Self::ExportFolder | Self::VideoToolOutputFolder | Self::TxtToolOutputFolder
+        )
     }
 }
 
@@ -162,8 +169,11 @@ pub fn list_directory(dir: &Path, purpose: BrowsePurpose) -> Result<Vec<DirEntry
                 BrowsePurpose::Video | BrowsePurpose::VideoToolInputVideo => is_video_ext(&ext),
                 BrowsePurpose::ReferenceSub
                 | BrowsePurpose::TranslatedSub
-                | BrowsePurpose::VideoToolInputSub => is_sub_ext(&ext),
-                BrowsePurpose::ExportFolder | BrowsePurpose::VideoToolOutputFolder => false,
+                | BrowsePurpose::VideoToolInputSub
+                | BrowsePurpose::TxtToolInputSub => is_sub_ext(&ext),
+                BrowsePurpose::ExportFolder
+                | BrowsePurpose::VideoToolOutputFolder
+                | BrowsePurpose::TxtToolOutputFolder => false,
             };
             if keep {
                 files.push(DirEntryItem {
@@ -370,8 +380,11 @@ fn matches_purpose(path: &Path, is_dir: bool, purpose: BrowsePurpose) -> bool {
         BrowsePurpose::Video | BrowsePurpose::VideoToolInputVideo => is_video_ext(&ext),
         BrowsePurpose::ReferenceSub
         | BrowsePurpose::TranslatedSub
-        | BrowsePurpose::VideoToolInputSub => is_sub_ext(&ext),
-        BrowsePurpose::ExportFolder | BrowsePurpose::VideoToolOutputFolder => false,
+        | BrowsePurpose::VideoToolInputSub
+        | BrowsePurpose::TxtToolInputSub => is_sub_ext(&ext),
+        BrowsePurpose::ExportFolder
+        | BrowsePurpose::VideoToolOutputFolder
+        | BrowsePurpose::TxtToolOutputFolder => false,
     }
 }
 
@@ -660,19 +673,30 @@ fn fmt_txt_timecode(ms: i64) -> String {
     format!("{h:02}:{m:02}:{s:02}.{millis:03}")
 }
 
-/// Formats a subtitle cleanly as plain UTF-8 text (with optional timecodes and BiDi markers).
-pub fn format_subtitle_as_txt(
+/// Formats a 1-based inclusive cue range (`start_1..=end_1`) as clean UTF-8 plain text.
+///
+/// Returns `(formatted_text, clamped_start, clamped_end, total_cues)`.
+pub fn format_subtitle_range_as_txt(
     subtitle: &Subtitle,
     include_timecodes: bool,
     rtl_mode_idx: i32,
-) -> String {
+    start_1: usize,
+    end_1: usize,
+) -> (String, usize, usize, usize) {
+    let total = subtitle.cues.len();
+    if total == 0 {
+        return (String::new(), 0, 0, 0);
+    }
+    let from = start_1.clamp(1, total);
+    let to = end_1.max(from).clamp(from, total);
     let bidi = match rtl_mode_idx {
         1 => BidiMode::PrefixRlm,
         2 => BidiMode::RlePdf,
         _ => BidiMode::Strip,
     };
-    let mut blocks: Vec<String> = Vec::with_capacity(subtitle.cues.len());
-    for cue in &subtitle.cues {
+    let slice = &subtitle.cues[(from - 1)..to];
+    let mut blocks: Vec<String> = Vec::with_capacity(slice.len());
+    for cue in slice {
         let stripped = strip_tags(&cue.text).replace("\\N", "\n").replace("\\n", "\n");
         let clean = apply_bidi_mode(stripped.trim(), bidi);
         if include_timecodes {
@@ -683,7 +707,16 @@ pub fn format_subtitle_as_txt(
             blocks.push(clean);
         }
     }
-    blocks.join("\n\n")
+    (blocks.join("\n\n"), from, to, total)
+}
+
+/// Formats an entire subtitle cleanly as plain UTF-8 text (with optional timecodes and BiDi markers).
+pub fn format_subtitle_as_txt(
+    subtitle: &Subtitle,
+    include_timecodes: bool,
+    rtl_mode_idx: i32,
+) -> String {
+    format_subtitle_range_as_txt(subtitle, include_timecodes, rtl_mode_idx, 1, usize::MAX).0
 }
 
 /// Exports `subtitle` to `folder / file_name` with the chosen format (`SRT`/`ASS`/`VTT`/`TXT`),
@@ -792,9 +825,25 @@ mod tests {
             Timestamp::from_millis(3500),
             "<i>سلام دنیا</i>",
         ));
+        sub.cues.push(Cue::new(
+            2,
+            Timestamp::from_millis(4000),
+            Timestamp::from_millis(6000),
+            "خط دوم",
+        ));
+        sub.cues.push(Cue::new(
+            3,
+            Timestamp::from_millis(7000),
+            Timestamp::from_millis(9000),
+            "خط سوم",
+        ));
         let plain = format_subtitle_as_txt(&sub, false, 0);
-        assert_eq!(plain, "سلام دنیا");
-        let timed = format_subtitle_as_txt(&sub, true, 0);
-        assert_eq!(timed, "[00:00:01.200 -> 00:00:03.500]\nسلام دنیا");
+        assert_eq!(plain, "سلام دنیا\n\nخط دوم\n\nخط سوم");
+        let (ranged, from, to, total) = format_subtitle_range_as_txt(&sub, true, 0, 2, 3);
+        assert_eq!((from, to, total), (2, 3, 3));
+        assert_eq!(
+            ranged,
+            "[00:00:04.000 -> 00:00:06.000]\nخط دوم\n\n[00:00:07.000 -> 00:00:09.000]\nخط سوم"
+        );
     }
 }

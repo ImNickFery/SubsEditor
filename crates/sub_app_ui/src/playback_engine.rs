@@ -112,6 +112,29 @@ impl Default for ClockState {
     }
 }
 
+/// Builds a pitch-preserving FFmpeg audio filter chain locked to `-ss <ss>` for `0.5x..=5.0x`.
+///
+/// Always keeps every `atempo` stage inside `[0.5, 2.0]` (compatible across FFmpeg versions)
+/// so voice pitch stays completely natural even at `3x`, `4x`, and `5x`.
+#[cfg(any(target_os = "android", test))]
+pub(crate) fn build_atempo_filter_chain(speed: f32) -> String {
+    let mut rem = speed.clamp(0.5, 5.0) as f64;
+    let mut stages = vec!["aresample=async=1000:first_pts=0".to_string()];
+    if (rem - 1.0).abs() <= 0.005 {
+        return stages.remove(0);
+    }
+    while rem > 2.0001 {
+        stages.push("atempo=2.0".to_string());
+        rem /= 2.0;
+    }
+    while rem < 0.4999 {
+        stages.push("atempo=0.5".to_string());
+        rem /= 0.5;
+    }
+    stages.push(format!("atempo={rem:.4}"));
+    stages.join(",")
+}
+
 /// Shared Audio-Master media clock (interpolated smoothly at 60 Hz, bounded against runaway drift).
 pub(crate) struct MediaClock {
     inner: Mutex<ClockState>,
@@ -175,7 +198,7 @@ impl MediaClock {
         if !g.active {
             return 0;
         }
-        let spd = speed.clamp(0.5, 2.0) as f64;
+        let spd = speed.clamp(0.5, 5.0) as f64;
         let wall_delta_ms = g.anchor_instant.elapsed().as_secs_f64() * 1000.0 * spd;
         let est = if g.video_only {
             g.anchor_media_ms + wall_delta_ms
@@ -292,7 +315,7 @@ impl PlaybackEngine {
         }
     }
 
-    /// Starts synchronized continuous video + audio streaming from `start_ms` at `speed` (`0.5..=2.0`).
+    /// Starts synchronized continuous video + audio streaming from `start_ms` at `speed` (`0.5..=5.0`).
     pub fn start(
         &self,
         video_path: PathBuf,
@@ -308,7 +331,7 @@ impl PlaybackEngine {
             return;
         }
         let my_gen = self.generation.load(Ordering::SeqCst);
-        let speed = speed.clamp(0.5, 2.0);
+        let speed = speed.clamp(0.5, 5.0);
         let max_width = quality.max_playback_width();
         let target_fps = quality.target_fps();
         let ss = format!("{:.3}", (start_ms.max(0) as f64) / 1000.0);
@@ -689,8 +712,10 @@ fn run_video_stream(
 
         let clock_ms = clock.media_elapsed_ms(speed);
         let late_ms = clock_ms - frame_pts_ms;
-        // Drop stale frames when behind audio so video catches right back up cleanly
-        if late_ms > 85 && consecutive_skips < 6 {
+        let late_thresh_ms = (85.0 * speed.max(1.0)).round() as i64;
+        let max_skips = if speed >= 2.25 { 18 } else { 6 };
+        // Drop stale frames when behind audio so video catches right back up cleanly (including 3x-5x)
+        if late_ms > late_thresh_ms && consecutive_skips < max_skips {
             consecutive_skips += 1;
             pool.recycle(buf);
         } else {
@@ -873,16 +898,9 @@ fn run_android_audio_stream(
             return Ok(());
         };
 
-        if (speed - 1.0).abs() > 0.01 {
-            let rate = ((SAMPLE_RATE as f32) * speed).round() as i32;
-            let _ = env.call_method(
-                &track,
-                jni_str!("setPlaybackRate"),
-                jni_sig!("(I)I"),
-                &[JValue::Int(rate)],
-            );
-            env.exception_clear();
-        }
+        // Keep AudioTrack locked at native 24kHz! Speed changes are performed via FFmpeg `atempo`
+        // so human voices keep their exact natural pitch at every speed from 0.5x up to 5.0x.
+        let audio_filter = build_atempo_filter_chain(speed);
 
         let Ok(global_track) = env.new_global_ref(&track) else {
             let _ = env.call_method(&track, jni_str!("release"), jni_sig!("()V"), &[]);
@@ -924,7 +942,7 @@ fn run_android_audio_stream(
                 "-sn",
                 "-dn",
                 "-af",
-                "aresample=async=1000:first_pts=0",
+                &audio_filter,
                 "-ac",
                 "1",
                 "-ar",
@@ -1033,9 +1051,13 @@ fn run_android_audio_stream(
                     }
                 }
 
-                // Sample authoritative hardware presentation timestamp for A/V + waveform master clock
+                // Sample authoritative hardware presentation timestamp for A/V + waveform master clock.
+                // Because FFmpeg `atempo=speed` already time-stretches PCM at native 24kHz, each output
+                // PCM second represents `speed` seconds of original media time.
+                let spd_f64 = speed as f64;
                 let written_frames = written_bytes / 2;
-                let written_media_ms = (written_frames as f64) * 1000.0 / (SAMPLE_RATE as f64);
+                let written_media_ms =
+                    (written_frames as f64) * 1000.0 / (SAMPLE_RATE as f64) * spd_f64;
                 let mut hw_ms: Option<f64> = None;
 
                 if let (Some(ts), Some(s_cls)) = (ts_obj.as_ref(), sys_cls.as_ref()) {
@@ -1066,9 +1088,10 @@ fn run_android_audio_stream(
                         if fp > 0 && ts_ns > 0 && now_ns > 0 {
                             let delta_wall_ms =
                                 ((now_ns - ts_ns) as f64 / 1_000_000.0).clamp(-100.0, 400.0);
-                            let est = ((fp as f64) * 1000.0 / (SAMPLE_RATE as f64))
-                                + delta_wall_ms * (speed as f64);
-                            if (0.0..=written_media_ms + 40.0).contains(&est) {
+                            let out_ms =
+                                (fp as f64) * 1000.0 / (SAMPLE_RATE as f64) + delta_wall_ms;
+                            let est = out_ms * spd_f64;
+                            if (0.0..=written_media_ms + 40.0 * spd_f64).contains(&est) {
                                 hw_ms = Some(est.min(written_media_ms));
                             }
                         }
@@ -1088,20 +1111,18 @@ fn run_android_audio_stream(
                     env.exception_clear();
                     let head_frames = (raw_head as u32) as u64;
                     if head_frames > 0 {
-                        let head_ms = (head_frames as f64) * 1000.0 / (SAMPLE_RATE as f64);
-                        // Conservative AudioFlinger HAL latency offset when AudioTimestamp is unavailable
-                        let est = (head_ms - 45.0 * (speed as f64))
-                            .max(0.0)
-                            .min(written_media_ms);
+                        let head_out_ms = (head_frames as f64) * 1000.0 / (SAMPLE_RATE as f64);
+                        // Subtract wall-time AudioFlinger HAL latency before mapping into media time
+                        let est = ((head_out_ms - 45.0).max(0.0) * spd_f64).min(written_media_ms);
                         hw_ms = Some(est);
                     }
                 }
 
                 if let Some(ms) = hw_ms {
                     clock.update_audio_anchor(ms);
-                } else if !clock.is_active() && written_media_ms >= 220.0 {
+                } else if !clock.is_active() && written_media_ms >= 220.0 * spd_f64 {
                     // Graceful fallback if an emulator audio HAL never reports playback head movement
-                    clock.update_audio_anchor((written_media_ms - 160.0).max(0.0));
+                    clock.update_audio_anchor((written_media_ms - 160.0 * spd_f64).max(0.0));
                 }
             }
         }
@@ -1143,9 +1164,45 @@ mod tests {
         let t2 = clock.media_elapsed_ms(1.0);
         assert!(t2 >= t1);
 
-        // Speed 1.5x keeps anchor monotonic and bounded
+        // Speed 5.0x keeps anchor monotonic and bounded
         clock.update_audio_anchor(500.0);
-        let t3 = clock.media_elapsed_ms(1.5);
-        assert!((500..=630).contains(&t3));
+        let t3 = clock.media_elapsed_ms(5.0);
+        assert!((500..=950).contains(&t3));
+    }
+
+    #[test]
+    fn atempo_filter_chain_preserves_pitch_up_to_5x() {
+        assert_eq!(
+            build_atempo_filter_chain(1.0),
+            "aresample=async=1000:first_pts=0"
+        );
+        assert_eq!(
+            build_atempo_filter_chain(0.5),
+            "aresample=async=1000:first_pts=0,atempo=0.5000"
+        );
+        assert_eq!(
+            build_atempo_filter_chain(1.25),
+            "aresample=async=1000:first_pts=0,atempo=1.2500"
+        );
+        assert_eq!(
+            build_atempo_filter_chain(1.75),
+            "aresample=async=1000:first_pts=0,atempo=1.7500"
+        );
+        assert_eq!(
+            build_atempo_filter_chain(2.5),
+            "aresample=async=1000:first_pts=0,atempo=2.0,atempo=1.2500"
+        );
+        assert_eq!(
+            build_atempo_filter_chain(3.25),
+            "aresample=async=1000:first_pts=0,atempo=2.0,atempo=1.6250"
+        );
+        assert_eq!(
+            build_atempo_filter_chain(4.0),
+            "aresample=async=1000:first_pts=0,atempo=2.0,atempo=2.0000"
+        );
+        assert_eq!(
+            build_atempo_filter_chain(5.0),
+            "aresample=async=1000:first_pts=0,atempo=2.0,atempo=2.0,atempo=1.2500"
+        );
     }
 }

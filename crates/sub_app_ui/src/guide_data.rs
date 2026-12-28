@@ -142,7 +142,7 @@ const CHAPTERS_FA: &[ChapterSpec] = &[
                 steps: &[
                     "دکمه پخش (Play) ویدیو و صدا را با ساعت سخت‌افزاری صدا (AudioTimestamp) هماهنگ پخش می‌کند؛ در صورت نیاز برای کدک‌ها یا ویدیوهای خاص، برنامه خودکار روی FFmpeg 9.1 سوییچ می‌کند.",
                     "در «تنظیمات» می‌توانید کیفیت پخش ویدیو را بین اقتصادی (480p · 20fps)، HD پیشنهادی (720p · 24fps) و عالی (960p · 30fps) انتخاب کنید و نام موتور فعال (سخت‌افزاری یا نرم‌افزاری) را زنده ببینید.",
-                    "دکمه 2s شما را دقیقاً ۲ ثانیه به عقب برمی‌گرداند، Play Cue فقط بازه خط فعال را پخش می‌کند و دکمه سرعت (1.0x) سرعت را بین 0.5x تا 1.5x تغییر می‌دهد.",
+                    "دکمه 2s شما را دقیقاً ۲ ثانیه به عقب برمی‌گرداند، Play Cue فقط بازه خط فعال را پخش می‌کند و با زدن دکمه سرعت (1.0x) پنل انتخاب سرعت از 0.5x تا 5x (با پله‌های دقیق 0.25x و حفظ خودکار تُن اصلی صدا بدون تغییر زیر و بمی) باز می‌شود.",
                     "هنگام قفل شدن یا خاموش و روشن شدن صفحه گوشی، پخش به‌طور ایمن متوقف و کل رابط کاربری و تصویر پس از بازگشت صفحه بدون به‌هم‌ریختگی بازیابی می‌شوند.",
                 ],
                 tip: "در تب ترجمه که ویوفورم دیده نمی‌شود، رندر ویوفورم خودکار متوقف می‌ماند تا مصرف CPU و باتری گوشی به حداقل برسد.",
@@ -465,7 +465,7 @@ const CHAPTERS_EN: &[ChapterSpec] = &[
                 steps: &[
                     "Tap Play for synchronized video and audio locked to Android's hardware AudioTimestamp clock; exotic or rotated streams fall back transparently to optimized FFmpeg 9.1.",
                     "Open Settings to pick Playback Quality: Eco (480p · 20fps), HD Balanced (720p · 24fps, recommended), or High (960p · 30fps), and check the live active decoder badge.",
-                    "Tap 2s to rewind two seconds, Play Cue to play only the active subtitle range, or 1.0x to cycle playback speed from 0.5x to 1.5x.",
+                    "Tap 2s to rewind two seconds, Play Cue to play only the active subtitle range, or tap 1.0x to open the 0.5x–5x speed selector (fine 0.25x steps with natural voice pitch preserved via FFmpeg atempo).",
                     "Locking or turning off your phone screen cleanly pauses playback and automatically restores the video frame, waveform, and layout when you unlock.",
                 ],
                 tip: "While you work in the Translate tab where the waveform is hidden, waveform rendering pauses automatically to save CPU and battery.",

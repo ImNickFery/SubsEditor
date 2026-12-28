@@ -1,0 +1,247 @@
+import { Tokens } from "../tokens.slint";
+import { CloseIcon } from "../components/icons.slint";
+
+// Compact 4x4 pitch-preserved playback speed selector (0.5x up to 5x).
+export component SpeedPickerSheet inherits Rectangle {
+    in property <bool> is-persian: false;
+    in property <string> ui-font-family: "";
+    in property <int> active-speed-idx: 2; // index into 16-speed ladder (2 = 1.0x)
+    in property <string> active-speed-label: "1.0x";
+
+    callback close();
+    callback select-speed(int);
+
+    background: Tokens.scrim-bg;
+    TouchArea { clicked => { root.close(); } }
+
+    Rectangle {
+        width: Math.min(parent.width - 28px, 348px);
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: Tokens.radius-xl;
+        background: Tokens.bg-card;
+        border-width: 1px;
+        border-color: Tokens.border-strong;
+        clip: true;
+
+        TouchArea {}
+
+        VerticalLayout {
+            // Header
+            Rectangle {
+                height: 46px;
+                background: Tokens.bg-deep;
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 4px;
+                    Text {
+                        text: root.is-persian ? "سرعت پخش ویدیو" : "Playback Speed";
+                        font-family: root.ui-font-family;
+                        font-size: 13.5px * Math.min(1.12, Tokens.fs);
+                        font-weight: 600;
+                        color: Tokens.text-primary;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        horizontal-alignment: root.is-persian ? right : left;
+                    }
+                    Rectangle {
+                        width: 42px; height: 42px; y: 2px;
+                        CloseIcon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; }
+                        TouchArea { clicked => { root.close(); } }
+                    }
+                }
+            }
+
+            Rectangle { height: 1px; background: Tokens.border-hairline; }
+
+            VerticalLayout {
+                padding: 12px;
+                spacing: 10px;
+
+                // Top Stepper Strip: [-] [Current Speed] [1.0x Reset] [+]
+                HorizontalLayout {
+                    spacing: 6px;
+                    height: 38px * Math.min(1.12, Tokens.fs);
+
+                    Rectangle {
+                        width: 44px;
+                        border-radius: Tokens.radius-sm;
+                        background: root.active-speed-idx > 0 ? Tokens.bg-raised : Tokens.bg-base;
+                        border-width: 1px;
+                        border-color: Tokens.border-hairline;
+                        opacity: root.active-speed-idx > 0 ? 1.0 : 0.4;
+                        Text { text: "−"; font-size: 18px; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; }
+                        TouchArea {
+                            enabled: root.active-speed-idx > 0;
+                            clicked => { root.select-speed(root.active-speed-idx - 1); }
+                        }
+                    }
+
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        border-radius: Tokens.radius-sm;
+                        background: Tokens.chip-ok-bg;
+                        border-width: 1px;
+                        border-color: Tokens.chip-ok-border;
+                        Text {
+                            text: root.active-speed-label;
+                            font-size: 15px * Math.min(1.12, Tokens.fs);
+                            font-weight: 700;
+                            color: Tokens.chip-ok-text;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    if root.active-speed-idx != 2: Rectangle {
+                        width: 58px;
+                        border-radius: Tokens.radius-sm;
+                        background: Tokens.bg-raised;
+                        border-width: 1px;
+                        border-color: Tokens.border-strong;
+                        Text {
+                            text: "1.0x";
+                            font-size: 11.5px;
+                            font-weight: 600;
+                            color: Tokens.text-primary;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        TouchArea { clicked => { root.select-speed(2); } }
+                    }
+
+                    Rectangle {
+                        width: 44px;
+                        border-radius: Tokens.radius-sm;
+                        background: root.active-speed-idx < 15 ? Tokens.bg-raised : Tokens.bg-base;
+                        border-width: 1px;
+                        border-color: Tokens.border-hairline;
+                        opacity: root.active-speed-idx < 15 ? 1.0 : 0.4;
+                        Text { text: "+"; font-size: 17px; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; }
+                        TouchArea {
+                            enabled: root.active-speed-idx < 15;
+                            clicked => { root.select-speed(root.active-speed-idx + 1); }
+                        }
+                    }
+                }
+
+                // 4x4 Speed Grid (0.5x -> 5x, includes every requested intermediate step)
+                VerticalLayout {
+                    spacing: 6px;
+
+                    HorizontalLayout {
+                        spacing: 6px;
+                        height: 36px * Math.min(1.12, Tokens.fs);
+                        for item in [
+                            { lbl: "0.5x", idx: 0 },
+                            { lbl: "0.75x", idx: 1 },
+                            { lbl: "1.0x", idx: 2 },
+                            { lbl: "1.25x", idx: 3 }
+                        ]: Rectangle {
+                            horizontal-stretch: 1;
+                            border-radius: Tokens.radius-sm;
+                            background: root.active-speed-idx == item.idx ? Tokens.chip-ok-bg : Tokens.bg-base;
+                            border-width: 1px;
+                            border-color: root.active-speed-idx == item.idx ? Tokens.chip-ok-border : Tokens.border-hairline;
+                            Text {
+                                text: item.lbl;
+                                font-size: 12px * Math.min(1.12, Tokens.fs);
+                                font-weight: root.active-speed-idx == item.idx ? 700 : 500;
+                                color: root.active-speed-idx == item.idx ? Tokens.chip-ok-text : Tokens.text-primary;
+                                horizontal-alignment: center; vertical-alignment: center;
+                            }
+                            TouchArea { clicked => { root.select-speed(item.idx); } }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 6px;
+                        height: 36px * Math.min(1.12, Tokens.fs);
+                        for item in [
+                            { lbl: "1.5x", idx: 4 },
+                            { lbl: "1.75x", idx: 5 },
+                            { lbl: "2x", idx: 6 },
+                            { lbl: "2.25x", idx: 7 }
+                        ]: Rectangle {
+                            horizontal-stretch: 1;
+                            border-radius: Tokens.radius-sm;
+                            background: root.active-speed-idx == item.idx ? Tokens.chip-ok-bg : Tokens.bg-base;
+                            border-width: 1px;
+                            border-color: root.active-speed-idx == item.idx ? Tokens.chip-ok-border : Tokens.border-hairline;
+                            Text {
+                                text: item.lbl;
+                                font-size: 12px * Math.min(1.12, Tokens.fs);
+                                font-weight: root.active-speed-idx == item.idx ? 700 : 500;
+                                color: root.active-speed-idx == item.idx ? Tokens.chip-ok-text : Tokens.text-primary;
+                                horizontal-alignment: center; vertical-alignment: center;
+                            }
+                            TouchArea { clicked => { root.select-speed(item.idx); } }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 6px;
+                        height: 36px * Math.min(1.12, Tokens.fs);
+                        for item in [
+                            { lbl: "2.5x", idx: 8 },
+                            { lbl: "2.75x", idx: 9 },
+                            { lbl: "3x", idx: 10 },
+                            { lbl: "3.25x", idx: 11 }
+                        ]: Rectangle {
+                            horizontal-stretch: 1;
+                            border-radius: Tokens.radius-sm;
+                            background: root.active-speed-idx == item.idx ? Tokens.chip-ok-bg : Tokens.bg-base;
+                            border-width: 1px;
+                            border-color: root.active-speed-idx == item.idx ? Tokens.chip-ok-border : Tokens.border-hairline;
+                            Text {
+                                text: item.lbl;
+                                font-size: 12px * Math.min(1.12, Tokens.fs);
+                                font-weight: root.active-speed-idx == item.idx ? 700 : 500;
+                                color: root.active-speed-idx == item.idx ? Tokens.chip-ok-text : Tokens.text-primary;
+                                horizontal-alignment: center; vertical-alignment: center;
+                            }
+                            TouchArea { clicked => { root.select-speed(item.idx); } }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 6px;
+                        height: 36px * Math.min(1.12, Tokens.fs);
+                        for item in [
+                            { lbl: "3.5x", idx: 12 },
+                            { lbl: "3.75x", idx: 13 },
+                            { lbl: "4x", idx: 14 },
+                            { lbl: "5x", idx: 15 }
+                        ]: Rectangle {
+                            horizontal-stretch: 1;
+                            border-radius: Tokens.radius-sm;
+                            background: root.active-speed-idx == item.idx ? Tokens.chip-ok-bg : Tokens.bg-base;
+                            border-width: 1px;
+                            border-color: root.active-speed-idx == item.idx ? Tokens.chip-ok-border : Tokens.border-hairline;
+                            Text {
+                                text: item.lbl;
+                                font-size: 12px * Math.min(1.12, Tokens.fs);
+                                font-weight: root.active-speed-idx == item.idx ? 700 : 500;
+                                color: root.active-speed-idx == item.idx ? Tokens.chip-ok-text : Tokens.text-primary;
+                                horizontal-alignment: center; vertical-alignment: center;
+                            }
+                            TouchArea { clicked => { root.select-speed(item.idx); } }
+                        }
+                    }
+                }
+
+                // Pitch-preservation note
+                Text {
+                    text: root.is-persian
+                        ? "حفظ خودکار تُن اصلی صدا در همه سرعت‌ها (بدون تغییر زیر و بمی)"
+                        : "Natural voice pitch preserved across all speeds via FFmpeg atempo";
+                    font-family: root.ui-font-family;
+                    font-size: 10px;
+                    color: Tokens.text-muted;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+}

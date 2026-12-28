@@ -220,7 +220,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: crates/sub_app_ui/runtime_libs/${{ matrix.abi }}/libffmpeg_bin.so
-          key: ffmpeg-${{ env.FFMPEG_VERSION }}-net-v8-${{ matrix.abi }}
+          key: ffmpeg-${{ env.FFMPEG_VERSION }}-net-v9-${{ matrix.abi }}
 
       - name: Cross-compile ultra-lightweight FFmpeg (${{ matrix.abi }})
         if: steps.ff-bin-cache.outputs.cache-hit != 'true'
@@ -256,11 +256,12 @@ jobs:
             --enable-encoder=rawvideo,pcm_s16le,srt,subrip,ass,ssa,webvtt,movtext \
             --enable-decoder=h264,hevc,vp8,vp9,av1,mpeg4,mpeg2video,aac,mp3,opus,vorbis,flac,ac3,eac3,pcm_s16le,pcm_f32le,srt,subrip,ass,ssa,webvtt,movtext,text \
             --enable-parser=h264,hevc,vp8,vp9,av1,mpeg4video,aac,mpegaudio,opus,vorbis,flac,ac3 \
-            --enable-filter=scale,format,aresample,aformat,null,anull \
+            --enable-filter=scale,format,aresample,aformat,atempo,null,anull \
             --enable-bsf=h264_mp4toannexb,hevc_mp4toannexb,aac_adtstoasc,extract_extradata,null
           make -j"$(nproc)" ffmpeg
           strings ffmpeg | grep -F -q "mov_text" || { echo "ERROR: mov_text encoder missing from FFmpeg!"; exit 1; }
           strings ffmpeg | grep -F -q "hls" || { echo "ERROR: hls demuxer missing from FFmpeg!"; exit 1; }
+          strings ffmpeg | grep -F -q "atempo" || { echo "ERROR: atempo filter missing from FFmpeg!"; exit 1; }
           "$TOOLCHAIN/bin/llvm-strip" ffmpeg
           cp ffmpeg "$GITHUB_WORKSPACE/crates/sub_app_ui/runtime_libs/${{ matrix.abi }}/libffmpeg_bin.so"
           chmod 755 "$GITHUB_WORKSPACE/crates/sub_app_ui/runtime_libs/${{ matrix.abi }}/libffmpeg_bin.so"

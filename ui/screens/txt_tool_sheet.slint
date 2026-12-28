@@ -1,0 +1,530 @@
+import { Tokens, TxtRangeChipData } from "../tokens.slint";
+import { CloseIcon, FolderIcon, CopyIcon, CheckIcon, ExportIcon } from "../components/icons.slint";
+
+// Standalone Home Subtitle-to-TXT converter:
+// Pick any subtitle (with smart fuzzy search), choose custom or 200-line chunk ranges
+// (default: timed output), inspect/copy cleanly via GitHub-style Copy icon, or save .txt.
+export component TxtToolSheet inherits Rectangle {
+    in property <bool> is-persian: false;
+    in property <string> ui-font-family: "";
+    in property <string> source-name: "";
+    in property <string> source-meta: "";
+    in property <int> total-cues: 0;
+    in property <bool> has-project-sub: false;
+    in property <bool> include-timecodes: true;
+    in-out property <string> range-from: "1";
+    in-out property <string> range-to: "200";
+    in property <[TxtRangeChipData]> chunk-chips;
+    in property <string> txt-preview: "";
+    in property <string> txt-stats: "";
+    in property <bool> txt-is-rtl: false;
+    in property <bool> txt-truncated: false;
+    in property <bool> txt-copied: false;
+    in property <string> output-folder: "";
+    in property <string> status-text: "";
+    in property <bool> status-ok: false;
+
+    callback close();
+    callback pick-sub-file();
+    callback use-project-sub();
+    callback set-include-timecodes(bool);
+    callback range-changed(string, string);
+    callback apply-range(int, int);
+    callback next-chunk();
+    callback copy-txt();
+    callback pick-output-folder();
+    callback save-txt();
+
+    background: Tokens.scrim-bg;
+    TouchArea { clicked => { root.close(); } }
+
+    Rectangle {
+        width: Math.min(parent.width - 20px, 540px);
+        height: Math.min(parent.height - 28px, 680px);
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: Tokens.radius-xl;
+        background: Tokens.bg-card;
+        border-width: 1px;
+        border-color: Tokens.border-strong;
+        clip: true;
+
+        TouchArea {}
+
+        VerticalLayout {
+            // Header
+            Rectangle {
+                height: 50px;
+                background: Tokens.bg-deep;
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 4px;
+                    Text {
+                        text: root.is-persian ? "تبدیل سریع زیرنویس به TXT" : "Subtitle to TXT Converter";
+                        font-family: root.ui-font-family;
+                        font-size: 14.5px * Math.min(1.12, Tokens.fs);
+                        font-weight: 600;
+                        color: Tokens.text-primary;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        horizontal-alignment: root.is-persian ? right : left;
+                        overflow: elide;
+                    }
+                    Rectangle {
+                        width: 46px; height: 46px; y: 2px;
+                        CloseIcon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; }
+                        TouchArea { clicked => { root.close(); } }
+                    }
+                }
+            }
+
+            Rectangle { height: 1px; background: Tokens.border-hairline; }
+
+            Flickable {
+                vertical-stretch: 1;
+                content-width: self.width;
+                VerticalLayout {
+                    alignment: start;
+                    padding: 14px;
+                    spacing: 11px;
+
+                    // 1. Subtitle Source Card
+                    Rectangle {
+                        border-radius: Tokens.radius-md;
+                        background: Tokens.bg-base;
+                        border-width: 1px;
+                        border-color: root.total-cues > 0 ? Tokens.qc-ok : Tokens.border-hairline;
+                        clip: true;
+                        VerticalLayout {
+                            padding: 11px;
+                            spacing: 7px;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                FolderIcon { y: (parent.height - self.height) / 2; icon-color: root.total-cues > 0 ? Tokens.qc-ok : Tokens.text-secondary; }
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    alignment: center;
+                                    spacing: 1px;
+                                    Text {
+                                        text: root.source-name != ""
+                                            ? root.source-name
+                                            : (root.is-persian ? "انتخاب فایل زیرنویس (SRT / ASS / VTT / ...)" : "Pick subtitle file (SRT / ASS / VTT / ...)");
+                                        font-family: root.ui-font-family;
+                                        font-size: 12.5px;
+                                        font-weight: 500;
+                                        color: Tokens.text-primary;
+                                        overflow: elide;
+                                        horizontal-alignment: root.is-persian ? right : left;
+                                    }
+                                    if root.source-meta != "": Text {
+                                        text: root.source-meta;
+                                        font-family: root.ui-font-family;
+                                        font-size: 10px;
+                                        color: Tokens.text-muted;
+                                        overflow: elide;
+                                        horizontal-alignment: root.is-persian ? right : left;
+                                    }
+                                }
+                                Rectangle {
+                                    height: 28px;
+                                    y: (parent.height - self.height) / 2;
+                                    border-radius: Tokens.radius-xs;
+                                    background: Tokens.bg-raised;
+                                    border-width: 1px;
+                                    border-color: Tokens.border-strong;
+                                    HorizontalLayout {
+                                        padding-left: 9px; padding-right: 9px;
+                                        Text {
+                                            text: root.is-persian ? "انتخاب" : "Browse";
+                                            font-family: root.ui-font-family;
+                                            font-size: 11px;
+                                            font-weight: 500;
+                                            color: Tokens.qc-ok;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                    TouchArea { clicked => { root.pick-sub-file(); } }
+                                }
+                            }
+
+                            if root.has-project-sub: Rectangle {
+                                height: 28px;
+                                border-radius: Tokens.radius-xs;
+                                background: Tokens.bg-raised;
+                                border-width: 1px;
+                                border-color: Tokens.border-hairline;
+                                Text {
+                                    text: root.is-persian ? "استفاده از زیرنویس پروژه فعلی" : "Use currently open project subtitle";
+                                    font-family: root.ui-font-family;
+                                    font-size: 10.5px;
+                                    color: Tokens.text-secondary;
+                                    horizontal-alignment: center; vertical-alignment: center;
+                                }
+                                TouchArea { clicked => { root.use-project-sub(); } }
+                            }
+                        }
+                    }
+
+                    // 2. Output Mode (Default: With Timecodes)
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Rectangle {
+                            height: 36px; horizontal-stretch: 1;
+                            border-radius: Tokens.radius-sm;
+                            background: root.include-timecodes ? Tokens.bg-active : Tokens.bg-base;
+                            border-width: 1px;
+                            border-color: root.include-timecodes ? Tokens.focus-ring : Tokens.border-hairline;
+                            Text {
+                                text: root.is-persian ? "متن + زمان‌بندی (پیش‌فرض)" : "With timecodes (Default)";
+                                font-family: root.ui-font-family;
+                                font-size: 11px;
+                                font-weight: root.include-timecodes ? 600 : 400;
+                                color: root.include-timecodes ? Tokens.text-primary : Tokens.text-secondary;
+                                horizontal-alignment: center; vertical-alignment: center;
+                                overflow: elide;
+                            }
+                            TouchArea { clicked => { root.set-include-timecodes(true); } }
+                        }
+                        Rectangle {
+                            height: 36px; horizontal-stretch: 1;
+                            border-radius: Tokens.radius-sm;
+                            background: !root.include-timecodes ? Tokens.bg-active : Tokens.bg-base;
+                            border-width: 1px;
+                            border-color: !root.include-timecodes ? Tokens.focus-ring : Tokens.border-hairline;
+                            Text {
+                                text: root.is-persian ? "فقط متن (ساده)" : "Text only";
+                                font-family: root.ui-font-family;
+                                font-size: 11px;
+                                font-weight: !root.include-timecodes ? 600 : 400;
+                                color: !root.include-timecodes ? Tokens.text-primary : Tokens.text-secondary;
+                                horizontal-alignment: center; vertical-alignment: center;
+                                overflow: elide;
+                            }
+                            TouchArea { clicked => { root.set-include-timecodes(false); } }
+                        }
+                    }
+
+                    // 3. Custom Line Range (e.g., 1..200, 201..400, All)
+                    if root.total-cues > 0: VerticalLayout {
+                        spacing: 7px;
+                        Text {
+                            text: root.is-persian ? "بازه خطوط برای کپی و خروجی" : "Line range to copy & export";
+                            font-family: root.ui-font-family;
+                            font-size: 11.5px;
+                            color: Tokens.text-muted;
+                            horizontal-alignment: root.is-persian ? right : left;
+                        }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            height: 36px;
+                            Text {
+                                text: root.is-persian ? "از:" : "From:";
+                                font-family: root.ui-font-family;
+                                font-size: 11.5px;
+                                color: Tokens.text-secondary;
+                                vertical-alignment: center;
+                            }
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                min-width: 52px;
+                                border-radius: Tokens.radius-xs;
+                                background: Tokens.bg-base;
+                                border-width: 1px;
+                                border-color: Tokens.border-strong;
+                                clip: true;
+                                TextInput {
+                                    x: 8px; width: parent.width - 16px; height: parent.height;
+                                    text <=> root.range-from;
+                                    input-type: InputType.number;
+                                    font-size: 12.5px;
+                                    font-weight: 600;
+                                    color: Tokens.text-primary;
+                                    single-line: true;
+                                    vertical-alignment: center;
+                                    horizontal-alignment: center;
+                                    edited => { root.range-changed(self.text, root.range-to); }
+                                }
+                            }
+                            Text {
+                                text: root.is-persian ? "تا:" : "To:";
+                                font-family: root.ui-font-family;
+                                font-size: 11.5px;
+                                color: Tokens.text-secondary;
+                                vertical-alignment: center;
+                            }
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                min-width: 52px;
+                                border-radius: Tokens.radius-xs;
+                                background: Tokens.bg-base;
+                                border-width: 1px;
+                                border-color: Tokens.border-strong;
+                                clip: true;
+                                TextInput {
+                                    x: 8px; width: parent.width - 16px; height: parent.height;
+                                    text <=> root.range-to;
+                                    input-type: InputType.number;
+                                    font-size: 12.5px;
+                                    font-weight: 600;
+                                    color: Tokens.text-primary;
+                                    single-line: true;
+                                    vertical-alignment: center;
+                                    horizontal-alignment: center;
+                                    edited => { root.range-changed(root.range-from, self.text); }
+                                }
+                            }
+                            Rectangle {
+                                border-radius: Tokens.radius-xs;
+                                background: Tokens.bg-raised;
+                                border-width: 1px;
+                                border-color: Tokens.border-hairline;
+                                HorizontalLayout {
+                                    padding-left: 9px; padding-right: 9px;
+                                    Text {
+                                        text: root.is-persian ? "همه" : "All";
+                                        font-family: root.ui-font-family;
+                                        font-size: 11px;
+                                        color: Tokens.text-primary;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                                TouchArea { clicked => { root.apply-range(1, root.total-cues); } }
+                            }
+                            Rectangle {
+                                border-radius: Tokens.radius-xs;
+                                background: Tokens.chip-ok-bg;
+                                border-width: 1px;
+                                border-color: Tokens.chip-ok-border;
+                                HorizontalLayout {
+                                    padding-left: 8px; padding-right: 8px;
+                                    Text {
+                                        text: root.is-persian ? "بعدی ←" : "Next →";
+                                        font-family: root.ui-font-family;
+                                        font-size: 10.5px;
+                                        font-weight: 600;
+                                        color: Tokens.chip-ok-text;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                                TouchArea { clicked => { root.next-chunk(); } }
+                            }
+                        }
+
+                        // Quick 200-line chunk chips (1-200, 201-400, 401-600, ...)
+                        if root.chunk-chips.length > 1: Flickable {
+                            height: 30px;
+                            content-width: chunk-row.preferred-width;
+                            chunk-row := HorizontalLayout {
+                                spacing: 5px;
+                                for ch in root.chunk-chips: Rectangle {
+                                    height: 28px;
+                                    border-radius: Tokens.radius-xs;
+                                    background: ch.active ? Tokens.chip-ok-bg : Tokens.bg-base;
+                                    border-width: 1px;
+                                    border-color: ch.active ? Tokens.chip-ok-border : Tokens.border-hairline;
+                                    HorizontalLayout {
+                                        padding-left: 9px; padding-right: 9px;
+                                        Text {
+                                            text: ch.label;
+                                            font-size: 10.5px;
+                                            font-weight: ch.active ? 700 : 400;
+                                            color: ch.active ? Tokens.chip-ok-text : Tokens.text-secondary;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                    TouchArea { clicked => { root.apply-range(ch.start, ch.end); } }
+                                }
+                            }
+                        }
+                    }
+
+                    // 4. GitHub-style Copyable Code Box Preview
+                    Rectangle {
+                        border-radius: Tokens.radius-md;
+                        background: Tokens.bg-base;
+                        border-width: 1px;
+                        border-color: root.txt-copied ? Tokens.chip-ok-border : Tokens.border-strong;
+                        clip: true;
+
+                        VerticalLayout {
+                            Rectangle {
+                                height: 38px;
+                                background: Tokens.bg-deep;
+                                HorizontalLayout {
+                                    padding-left: 10px;
+                                    padding-right: 6px;
+                                    spacing: 8px;
+                                    Text {
+                                        text: root.txt-stats != "" ? root.txt-stats : "TXT";
+                                        font-family: root.ui-font-family;
+                                        font-size: 10.5px;
+                                        color: Tokens.text-muted;
+                                        horizontal-stretch: 1;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                    }
+                                    Rectangle {
+                                        height: 28px;
+                                        y: 5px;
+                                        border-radius: Tokens.radius-xs;
+                                        background: root.txt-copied
+                                            ? Tokens.chip-ok-bg
+                                            : (cp-ta.pressed ? Tokens.bg-active : Tokens.bg-raised);
+                                        border-width: 1px;
+                                        border-color: root.txt-copied ? Tokens.chip-ok-border : Tokens.border-strong;
+                                        opacity: root.total-cues > 0 ? 1.0 : 0.45;
+                                        HorizontalLayout {
+                                            padding-left: 9px; padding-right: 9px; spacing: 5px;
+                                            if !root.txt-copied: CopyIcon {
+                                                width: 13px; height: 13px;
+                                                y: (parent.height - self.height) / 2;
+                                                icon-color: Tokens.text-primary;
+                                            }
+                                            if root.txt-copied: CheckIcon {
+                                                width: 13px; height: 13px;
+                                                y: (parent.height - self.height) / 2;
+                                                icon-color: Tokens.chip-ok-text;
+                                            }
+                                            Text {
+                                                text: root.txt-copied
+                                                    ? (root.is-persian ? "کپی شد" : "Copied")
+                                                    : (root.is-persian ? "کپی بازه" : "Copy");
+                                                font-family: root.ui-font-family;
+                                                font-size: 11px;
+                                                font-weight: 600;
+                                                color: root.txt-copied ? Tokens.chip-ok-text : Tokens.text-primary;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                        cp-ta := TouchArea {
+                                            enabled: root.total-cues > 0;
+                                            clicked => { root.copy-txt(); }
+                                        }
+                                    }
+                                }
+                            }
+
+                            Rectangle { height: 1px; background: Tokens.border-hairline; }
+
+                            Flickable {
+                                height: 190px;
+                                content-width: self.width;
+                                VerticalLayout {
+                                    padding: 10px;
+                                    Text {
+                                        text: root.total-cues > 0
+                                            ? root.txt-preview
+                                            : (root.is-persian
+                                                ? "یک فایل زیرنویس انتخاب کنید تا پیش‌نمایش و کپی فوری TXT فعال شود."
+                                                : "Pick a subtitle file above to preview, copy ranges, or save as .txt.");
+                                        font-family: root.ui-font-family;
+                                        font-size: 11.5px;
+                                        color: root.total-cues > 0 ? Tokens.text-primary : Tokens.text-muted;
+                                        horizontal-alignment: root.total-cues > 0
+                                            ? (root.txt-is-rtl ? right : left)
+                                            : center;
+                                        wrap: word-wrap;
+                                    }
+                                }
+                            }
+
+                            if root.txt-truncated: Rectangle {
+                                background: Tokens.bg-deep;
+                                HorizontalLayout {
+                                    padding-left: 10px; padding-right: 10px; padding-top: 5px; padding-bottom: 5px;
+                                    Text {
+                                        text: root.is-persian
+                                            ? "پیش‌نمایش خلاصه شده — دکمه کپی و ذخیره، کل بازه را کامل منتقل می‌کنند."
+                                            : "Preview shortened — Copy & Save always include the entire selected range.";
+                                        font-family: root.ui-font-family;
+                                        font-size: 9.5px;
+                                        color: Tokens.text-muted;
+                                        horizontal-alignment: root.is-persian ? right : left;
+                                        wrap: word-wrap;
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 5. Destination Folder
+                    if root.total-cues > 0: Rectangle {
+                        height: 40px;
+                        border-radius: Tokens.radius-sm;
+                        background: Tokens.bg-base;
+                        border-width: 1px;
+                        border-color: Tokens.border-hairline;
+                        HorizontalLayout {
+                            padding-left: 10px; padding-right: 10px; spacing: 7px;
+                            FolderIcon { width: 15px; height: 15px; y: (parent.height - self.height) / 2; icon-color: Tokens.text-secondary; }
+                            Text {
+                                text: root.output-folder;
+                                font-size: 11px;
+                                color: Tokens.text-secondary;
+                                horizontal-stretch: 1;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: root.is-persian ? "پوشه" : "Folder";
+                                font-family: root.ui-font-family;
+                                font-size: 11px;
+                                color: Tokens.qc-ok;
+                                vertical-alignment: center;
+                            }
+                        }
+                        TouchArea { clicked => { root.pick-output-folder(); } }
+                    }
+
+                    if root.status-text != "": Text {
+                        text: root.status-text;
+                        font-family: root.ui-font-family;
+                        font-size: 11px;
+                        color: root.status-ok ? Tokens.qc-ok : Tokens.qc-err-text;
+                        wrap: word-wrap;
+                        horizontal-alignment: root.is-persian ? right : left;
+                    }
+                }
+            }
+
+            Rectangle { height: 1px; background: Tokens.border-hairline; }
+
+            // Bottom Save TXT File Bar
+            Rectangle {
+                height: 60px;
+                background: Tokens.bg-deep;
+                HorizontalLayout {
+                    padding: 10px;
+                    spacing: 8px;
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        border-radius: Tokens.radius-md;
+                        background: root.total-cues > 0 ? Tokens.text-primary : Tokens.bg-raised;
+                        opacity: root.total-cues > 0 ? 1.0 : 0.45;
+                        HorizontalLayout {
+                            alignment: center;
+                            spacing: 7px;
+                            ExportIcon {
+                                width: 16px; height: 16px;
+                                y: (parent.height - self.height) / 2;
+                                icon-color: root.total-cues > 0 ? Tokens.text-on-primary : Tokens.text-muted;
+                            }
+                            Text {
+                                text: root.is-persian ? "ذخیره فایل TXT" : "Save TXT File";
+                                font-family: root.ui-font-family;
+                                font-size: 13.5px;
+                                font-weight: 600;
+                                color: root.total-cues > 0 ? Tokens.text-on-primary : Tokens.text-muted;
+                                vertical-alignment: center;
+                            }
+                        }
+                        TouchArea {
+                            enabled: root.total-cues > 0;
+                            clicked => { root.save-txt(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

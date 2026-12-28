@@ -306,8 +306,20 @@ component MobileVideoBlock inherits VerticalLayout {
                 TouchArea { clicked => { root.play-active-cue(); } }
             }
             Rectangle {
-                width: 38px; height: 24px; y: 4px; border-radius: Tokens.radius-xs; background: Tokens.bg-raised;
-                Text { text: root.playback-speed-label; font-size: 10px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
+                min-width: 42px; height: 24px; y: 4px; border-radius: Tokens.radius-xs;
+                background: root.playback-speed-label != "1.0x" ? Tokens.chip-ok-bg : Tokens.bg-raised;
+                border-width: root.playback-speed-label != "1.0x" ? 1px : 0px;
+                border-color: Tokens.chip-ok-border;
+                HorizontalLayout {
+                    padding-left: 6px; padding-right: 6px;
+                    Text {
+                        text: root.playback-speed-label;
+                        font-size: 10px;
+                        font-weight: root.playback-speed-label != "1.0x" ? 600 : 400;
+                        color: root.playback-speed-label != "1.0x" ? Tokens.chip-ok-text : Tokens.text-secondary;
+                        horizontal-alignment: center; vertical-alignment: center;
+                    }
+                }
                 TouchArea { clicked => { root.cycle-speed(); } }
             }
             Text {

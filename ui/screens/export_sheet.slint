@@ -15,6 +15,7 @@ export component ExportSheet inherits Rectangle {
     in property <string> export-folder: "";
     in property <string> export-status: "";
     in property <bool> export-ok: false;
+    in property <bool> txt-include-timecodes: true;
     in property <string> txt-preview: "";
     in property <string> txt-stats: "";
     in property <bool> txt-is-rtl: false;
@@ -26,6 +27,7 @@ export component ExportSheet inherits Rectangle {
     callback set-encoding(int);
     callback set-rtl-mode(int);
     callback toggle-strip-styles();
+    callback set-txt-include-timecodes(bool);
     callback copy-txt();
     callback pick-folder();
     callback perform-export(string);
@@ -185,34 +187,36 @@ export component ExportSheet inherits Rectangle {
                             Rectangle {
                                 height: 34px; horizontal-stretch: 1;
                                 border-radius: Tokens.radius-sm;
-                                background: !root.strip-styles ? Tokens.bg-active : Tokens.bg-base;
+                                background: root.txt-include-timecodes ? Tokens.bg-active : Tokens.bg-base;
                                 border-width: 1px;
-                                border-color: !root.strip-styles ? Tokens.focus-ring : Tokens.border-hairline;
+                                border-color: root.txt-include-timecodes ? Tokens.focus-ring : Tokens.border-hairline;
                                 Text {
-                                    text: root.is-persian ? "فقط متن (ساده)" : "Text only";
+                                    text: root.is-persian ? "متن + زمان‌بندی (پیش‌فرض)" : "With timecodes (Default)";
                                     font-family: root.ui-font-family;
-                                    font-size: 11.5px;
-                                    font-weight: !root.strip-styles ? 600 : 400;
-                                    color: !root.strip-styles ? Tokens.text-primary : Tokens.text-secondary;
+                                    font-size: 11px;
+                                    font-weight: root.txt-include-timecodes ? 600 : 400;
+                                    color: root.txt-include-timecodes ? Tokens.text-primary : Tokens.text-secondary;
                                     horizontal-alignment: center; vertical-alignment: center;
+                                    overflow: elide;
                                 }
-                                TouchArea { clicked => { if (root.strip-styles) { root.toggle-strip-styles(); } } }
+                                TouchArea { clicked => { root.set-txt-include-timecodes(true); } }
                             }
                             Rectangle {
                                 height: 34px; horizontal-stretch: 1;
                                 border-radius: Tokens.radius-sm;
-                                background: root.strip-styles ? Tokens.bg-active : Tokens.bg-base;
+                                background: !root.txt-include-timecodes ? Tokens.bg-active : Tokens.bg-base;
                                 border-width: 1px;
-                                border-color: root.strip-styles ? Tokens.focus-ring : Tokens.border-hairline;
+                                border-color: !root.txt-include-timecodes ? Tokens.focus-ring : Tokens.border-hairline;
                                 Text {
-                                    text: root.is-persian ? "متن + زمان‌بندی" : "With timecodes";
+                                    text: root.is-persian ? "فقط متن (ساده)" : "Text only";
                                     font-family: root.ui-font-family;
-                                    font-size: 11.5px;
-                                    font-weight: root.strip-styles ? 600 : 400;
-                                    color: root.strip-styles ? Tokens.text-primary : Tokens.text-secondary;
+                                    font-size: 11px;
+                                    font-weight: !root.txt-include-timecodes ? 600 : 400;
+                                    color: !root.txt-include-timecodes ? Tokens.text-primary : Tokens.text-secondary;
                                     horizontal-alignment: center; vertical-alignment: center;
+                                    overflow: elide;
                                 }
-                                TouchArea { clicked => { if (!root.strip-styles) { root.toggle-strip-styles(); } } }
+                                TouchArea { clicked => { root.set-txt-include-timecodes(false); } }
                             }
                         }
 

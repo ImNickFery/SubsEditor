@@ -11,7 +11,7 @@ import "./fonts/Ravi-Regular.ttf";
 import "./fonts/Ravi-Bold.ttf";
 import "./fonts/FarKhodkar-Regular.ttf";
 
-import { Tokens, CueRowData, ProjectItemData, QcIssueItemData, FontOptionData, DirEntryData, ShortcutData, SubTrackData, SearchHitData, AttachedSubData, RulerTickData, WaveformBlockLabel, OverlaySpanData, OverlayLineData, OverlayCueData, AssStyleItemData, GuideLessonData, GuideChapterData } from "tokens.slint";
+import { Tokens, CueRowData, ProjectItemData, QcIssueItemData, FontOptionData, DirEntryData, ShortcutData, TxtRangeChipData, SubTrackData, SearchHitData, AttachedSubData, RulerTickData, WaveformBlockLabel, OverlaySpanData, OverlayLineData, OverlayCueData, AssStyleItemData, GuideLessonData, GuideChapterData } from "tokens.slint";
 import { ProjectHubScreen } from "screens/project_hub.slint";
 import { EditorScreen } from "screens/editor.slint";
 import { SettingsSheet } from "screens/settings_sheet.slint";
@@ -25,8 +25,10 @@ import { VideoToolsSheet } from "screens/video_tools_sheet.slint";
 import { StylesSheet } from "screens/styles_sheet.slint";
 import { GuideSheet } from "screens/guide_view.slint";
 import { AboutSheet } from "screens/about_sheet.slint";
+import { SpeedPickerSheet } from "screens/speed_sheet.slint";
+import { TxtToolSheet } from "screens/txt_tool_sheet.slint";
 
-export { Tokens, CueRowData, ProjectItemData, QcIssueItemData, FontOptionData, DirEntryData, ShortcutData, SubTrackData, SearchHitData, AttachedSubData, RulerTickData, WaveformBlockLabel, OverlaySpanData, OverlayLineData, OverlayCueData, AssStyleItemData, GuideLessonData, GuideChapterData }
+export { Tokens, CueRowData, ProjectItemData, QcIssueItemData, FontOptionData, DirEntryData, ShortcutData, TxtRangeChipData, SubTrackData, SearchHitData, AttachedSubData, RulerTickData, WaveformBlockLabel, OverlaySpanData, OverlayLineData, OverlayCueData, AssStyleItemData, GuideLessonData, GuideChapterData }
 
 export component AppWindow inherits Window {
     title: "Subs Editor";
@@ -58,6 +60,8 @@ export component AppWindow inherits Window {
     in-out property <bool> sync-open: false;
     in-out property <bool> search-open: false;
     in-out property <bool> goto-open: false;
+    in-out property <bool> speed-picker-open: false;
+    in-out property <bool> txt-tool-open: false;
     in-out property <bool> video-tools-open: false;
     in-out property <bool> styles-open: false;
     in-out property <bool> guide-open: false;
@@ -76,6 +80,8 @@ export component AppWindow inherits Window {
     changed sync-open => { if (!root.sync-open) { root-focus.focus(); } }
     changed search-open => { if (!root.search-open) { root-focus.focus(); } }
     changed goto-open => { if (!root.goto-open) { root-focus.focus(); } }
+    changed speed-picker-open => { if (!root.speed-picker-open) { root-focus.focus(); } }
+    changed txt-tool-open => { if (!root.txt-tool-open) { root-focus.focus(); } }
     changed video-tools-open => { if (!root.video-tools-open) { root-focus.focus(); } }
     changed styles-open => { if (!root.styles-open) { root-focus.focus(); } }
     changed guide-open => { if (!root.guide-open) { root-focus.focus(); } }
@@ -96,7 +102,7 @@ export component AppWindow inherits Window {
     in property <int> sub-font-en-idx: 0;
 
     // Auto-update state
-    in property <string> current-version: "V0.1.0";
+    in property <string> current-version: "V0.1.1";
     in property <bool> follow-timeline: true;
     in property <bool> editor-auto-correct: false;
     in property <int> playback-quality: 1;
@@ -163,11 +169,30 @@ export component AppWindow inherits Window {
     in property <string> export-folder: "";
     in property <string> export-status: "";
     in property <bool> export-ok: false;
+    in property <bool> export-txt-include-timecodes: true;
     in property <string> export-txt-preview: "";
     in property <string> export-txt-stats: "";
     in property <bool> export-txt-is-rtl: false;
     in property <bool> export-txt-truncated: false;
     in property <bool> export-txt-copied: false;
+
+    // Standalone Home Subtitle-to-TXT converter state
+    in property <string> txt-tool-source-name: "";
+    in property <string> txt-tool-source-meta: "";
+    in property <int> txt-tool-total-cues: 0;
+    in property <bool> txt-tool-has-project-sub: false;
+    in property <bool> txt-tool-include-timecodes: true;
+    in-out property <string> txt-tool-range-from: "1";
+    in-out property <string> txt-tool-range-to: "200";
+    in property <[TxtRangeChipData]> txt-tool-chunk-chips;
+    in property <string> txt-tool-preview: "";
+    in property <string> txt-tool-stats: "";
+    in property <bool> txt-tool-is-rtl: false;
+    in property <bool> txt-tool-truncated: false;
+    in property <bool> txt-tool-copied: false;
+    in property <string> txt-tool-output-folder: "";
+    in property <string> txt-tool-status-text: "";
+    in property <bool> txt-tool-status-ok: false;
 
     // Search & Replace / Regex state
     in-out property <string> search-find-text: "";
@@ -289,6 +314,7 @@ export component AppWindow inherits Window {
     in property <bool> has-video-frame: false;
     in property <bool> is-playing: false;
     in property <string> playback-speed-label: "1.0x";
+    in property <int> playback-speed-idx: 2;
     in property <string> playhead-tc: "00:00.000";
     in property <float> playhead-ratio: 0.5;
     in property <float> waveform-scroll-ratio: 0.0;
@@ -346,9 +372,21 @@ export component AppWindow inherits Window {
     callback export-set-encoding(int);
     callback export-set-rtl-mode(int);
     callback export-toggle-strip-styles();
+    callback export-set-txt-include-timecodes(bool);
     callback export-copy-txt();
     callback export-pick-folder();
     callback perform-export(string);
+    callback open-txt-tool();
+    callback close-txt-tool();
+    callback txt-tool-pick-sub();
+    callback txt-tool-use-project-sub();
+    callback txt-tool-set-include-timecodes(bool);
+    callback txt-tool-range-changed(string, string);
+    callback txt-tool-apply-range(int, int);
+    callback txt-tool-next-chunk();
+    callback txt-tool-copy();
+    callback txt-tool-pick-output-folder();
+    callback txt-tool-save();
     callback open-sync();
     callback close-sync();
     callback sync-set-scope(int);
@@ -376,6 +414,8 @@ export component AppWindow inherits Window {
     callback rewind-2s();
     callback play-active-cue();
     callback cycle-speed();
+    callback set-playback-speed(int);
+    callback close-speed-picker();
     callback back-to-hub();
     callback toggle-language();
     callback open-settings();
@@ -525,6 +565,7 @@ export component AppWindow inherits Window {
                 create-new-project => { root.create-new-project(); }
                 open-import => { root.open-import(); }
                 open-video-tools => { root.open-video-tools(); }
+                open-txt-tool => { root.open-txt-tool(); }
                 toggle-language => { root.toggle-language(); }
                 open-settings => { root.open-settings(); }
                 download-install-update => { root.download-install-update(); }
@@ -730,6 +771,7 @@ export component AppWindow inherits Window {
                 export-folder: root.export-folder;
                 export-status: root.export-status;
                 export-ok: root.export-ok;
+                txt-include-timecodes: root.export-txt-include-timecodes;
                 txt-preview: root.export-txt-preview;
                 txt-stats: root.export-txt-stats;
                 txt-is-rtl: root.export-txt-is-rtl;
@@ -740,6 +782,7 @@ export component AppWindow inherits Window {
                 set-encoding(i) => { root.export-set-encoding(i); }
                 set-rtl-mode(i) => { root.export-set-rtl-mode(i); }
                 toggle-strip-styles => { root.export-toggle-strip-styles(); }
+                set-txt-include-timecodes(v) => { root.export-set-txt-include-timecodes(v); }
                 copy-txt => { root.export-copy-txt(); }
                 pick-folder => { root.export-pick-folder(); }
                 perform-export(name) => { root.perform-export(name); }
@@ -965,6 +1008,48 @@ export component AppWindow inherits Window {
                 jump-first => { root.goto-first(); }
                 jump-last => { root.goto-last(); }
                 jump-first-untranslated => { root.goto-first-untranslated(); }
+            }
+
+            if root.speed-picker-open: SpeedPickerSheet {
+                width: 100%; height: 100%;
+                is-persian: root.is-persian;
+                ui-font-family: root.ui-font-family;
+                active-speed-idx: root.playback-speed-idx;
+                active-speed-label: root.playback-speed-label;
+                close => { root.close-speed-picker(); }
+                select-speed(idx) => { root.set-playback-speed(idx); }
+            }
+
+            if root.txt-tool-open: TxtToolSheet {
+                width: 100%; height: 100%;
+                is-persian: root.is-persian;
+                ui-font-family: root.ui-font-family;
+                source-name: root.txt-tool-source-name;
+                source-meta: root.txt-tool-source-meta;
+                total-cues: root.txt-tool-total-cues;
+                has-project-sub: root.txt-tool-has-project-sub;
+                include-timecodes: root.txt-tool-include-timecodes;
+                range-from <=> root.txt-tool-range-from;
+                range-to <=> root.txt-tool-range-to;
+                chunk-chips: root.txt-tool-chunk-chips;
+                txt-preview: root.txt-tool-preview;
+                txt-stats: root.txt-tool-stats;
+                txt-is-rtl: root.txt-tool-is-rtl;
+                txt-truncated: root.txt-tool-truncated;
+                txt-copied: root.txt-tool-copied;
+                output-folder: root.txt-tool-output-folder;
+                status-text: root.txt-tool-status-text;
+                status-ok: root.txt-tool-status-ok;
+                close => { root.close-txt-tool(); }
+                pick-sub-file => { root.txt-tool-pick-sub(); }
+                use-project-sub => { root.txt-tool-use-project-sub(); }
+                set-include-timecodes(v) => { root.txt-tool-set-include-timecodes(v); }
+                range-changed(f, t) => { root.txt-tool-range-changed(f, t); }
+                apply-range(f, t) => { root.txt-tool-apply-range(f, t); }
+                next-chunk => { root.txt-tool-next-chunk(); }
+                copy-txt => { root.txt-tool-copy(); }
+                pick-output-folder => { root.txt-tool-pick-output-folder(); }
+                save-txt => { root.txt-tool-save(); }
             }
 
             // Global Floating Toast Bar (crisp studio 8px radius, uniform offset above 44px docked bottom bar)

@@ -14,8 +14,9 @@ mod video_tools;
 
 use file_io::{
     BrowsePurpose, DirEntryItem, FileSearchResult, align_reference_texts, default_start_dir,
-    export_subtitle_file, format_subtitle_as_txt, import_subtitle_bytes, import_subtitle_file,
-    list_directory, quick_folders, search_files_in_dir, search_files_on_device,
+    export_subtitle_file, format_subtitle_as_txt, format_subtitle_range_as_txt,
+    import_subtitle_bytes, import_subtitle_file, list_directory, quick_folders,
+    search_files_in_dir, search_files_on_device,
 };
 use media_engine::{
     FrameFetcher, VideoProbe, extract_audio_waveform_window, extract_embedded_subtitle,
@@ -68,6 +69,35 @@ mod ui_generated {
     slint::include_modules!();
 }
 pub use ui_generated::*;
+
+const PLAYBACK_SPEEDS: [f32; 16] = [
+    0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5, 2.75, 3.0, 3.25, 3.5, 3.75, 4.0, 5.0,
+];
+
+fn nearest_speed_index(speed: f32) -> i32 {
+    let mut best_i = 2usize;
+    let mut best_diff = f32::MAX;
+    for (i, &s) in PLAYBACK_SPEEDS.iter().enumerate() {
+        let d = (s - speed).abs();
+        if d < best_diff {
+            best_diff = d;
+            best_i = i;
+        }
+    }
+    best_i as i32
+}
+
+fn fmt_speed_label(speed: f32) -> String {
+    if (speed - 1.0).abs() < 0.005 {
+        "1.0x".to_string()
+    } else if (speed - speed.round()).abs() < 0.005 {
+        format!("{:.0}x", speed.round())
+    } else if ((speed * 10.0) - (speed * 10.0).round()).abs() < 0.005 {
+        format!("{speed:.1}x")
+    } else {
+        format!("{speed:.2}x")
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum WaveformDragMode {
@@ -150,7 +180,20 @@ struct UiState {
     export_encoding_idx: i32,
     export_rtl_mode_idx: i32,
     export_strip_styles: bool,
+    export_txt_include_timecodes: bool,
     export_txt_copied_until: Option<std::time::Instant>,
+    import_picked_ref: bool,
+    import_picked_trans: bool,
+    // Standalone Home Subtitle-to-TXT converter state
+    txt_tool_sub: Option<Subtitle>,
+    txt_tool_source_path: Option<PathBuf>,
+    txt_tool_source_name: String,
+    txt_tool_source_meta: String,
+    txt_tool_include_timecodes: bool,
+    txt_tool_range_from: usize,
+    txt_tool_range_to: usize,
+    txt_tool_output_folder: PathBuf,
+    txt_tool_copied_until: Option<std::time::Instant>,
     shift_scope: i32,
     search_query: SearchQuery,
     selected_main_track: i32,
@@ -258,7 +301,19 @@ impl UiState {
             export_encoding_idx: 0,
             export_rtl_mode_idx: 0,
             export_strip_styles: false,
+            export_txt_include_timecodes: true,
             export_txt_copied_until: None,
+            import_picked_ref: false,
+            import_picked_trans: false,
+            txt_tool_sub: None,
+            txt_tool_source_path: None,
+            txt_tool_source_name: String::new(),
+            txt_tool_source_meta: String::new(),
+            txt_tool_include_timecodes: true,
+            txt_tool_range_from: 1,
+            txt_tool_range_to: 200,
+            txt_tool_output_folder: start_dir.clone(),
+            txt_tool_copied_until: None,
             shift_scope: 0,
             search_query: SearchQuery::default(),
             selected_main_track: -1,
@@ -1950,19 +2005,9 @@ fn format_browser_search_status(res: &FileSearchResult, is_persian: bool) -> Str
     }
 }
 
-fn refresh_export_txt_preview(ui: &AppWindow, state: &UiState) {
-    if state.export_format_idx != 3 {
-        return;
-    }
-    let full = format_subtitle_as_txt(
-        &state.ctrl.subtitle,
-        state.export_strip_styles,
-        state.export_rtl_mode_idx,
-    );
-    let total_chars = full.chars().count();
-    let cue_count = state.ctrl.subtitle.cues.len();
+fn truncate_txt_preview(full: &str) -> (String, bool) {
     const MAX_PREVIEW_CHARS: usize = 24_000;
-    let (preview, truncated) = if total_chars > MAX_PREVIEW_CHARS {
+    if full.chars().count() > MAX_PREVIEW_CHARS {
         let cut_byte = full
             .char_indices()
             .nth(MAX_PREVIEW_CHARS)
@@ -1970,18 +2015,101 @@ fn refresh_export_txt_preview(ui: &AppWindow, state: &UiState) {
             .unwrap_or(full.len());
         (full[..cut_byte].to_string(), true)
     } else {
-        (full, false)
-    };
+        (full.to_string(), false)
+    }
+}
+
+fn refresh_export_txt_preview(ui: &AppWindow, state: &UiState) {
+    if state.export_format_idx != 3 {
+        return;
+    }
+    let full = format_subtitle_as_txt(
+        &state.ctrl.subtitle,
+        state.export_txt_include_timecodes,
+        state.export_rtl_mode_idx,
+    );
+    let total_chars = full.chars().count();
+    let cue_count = state.ctrl.subtitle.cues.len();
+    let (preview, truncated) = truncate_txt_preview(&full);
     let stats = if state.settings.ui_persian {
         format!("{cue_count} خط · {total_chars} کاراکتر")
     } else {
         format!("{cue_count} cues · {total_chars} chars")
     };
     let is_rtl = state.settings.resolve_cue_rtl(&preview);
+    ui.set_export_txt_include_timecodes(state.export_txt_include_timecodes);
     ui.set_export_txt_preview(SharedString::from(preview));
     ui.set_export_txt_stats(SharedString::from(stats));
     ui.set_export_txt_is_rtl(is_rtl);
     ui.set_export_txt_truncated(truncated);
+}
+
+fn refresh_txt_tool_ui(ui: &AppWindow, state: &UiState) {
+    ui.set_txt_tool_source_name(SharedString::from(state.txt_tool_source_name.as_str()));
+    ui.set_txt_tool_source_meta(SharedString::from(state.txt_tool_source_meta.as_str()));
+    ui.set_txt_tool_has_project_sub(!state.ctrl.subtitle.cues.is_empty());
+    ui.set_txt_tool_include_timecodes(state.txt_tool_include_timecodes);
+    ui.set_txt_tool_output_folder(SharedString::from(
+        state.txt_tool_output_folder.to_string_lossy().as_ref(),
+    ));
+    let Some(ref sub) = state.txt_tool_sub else {
+        ui.set_txt_tool_total_cues(0);
+        ui.set_txt_tool_chunk_chips(ModelRc::new(VecModel::from(Vec::<TxtRangeChipData>::new())));
+        ui.set_txt_tool_preview(SharedString::from(""));
+        ui.set_txt_tool_stats(SharedString::from(""));
+        ui.set_txt_tool_truncated(false);
+        return;
+    };
+    let (full, from, to, total) = format_subtitle_range_as_txt(
+        sub,
+        state.txt_tool_include_timecodes,
+        0,
+        state.txt_tool_range_from,
+        state.txt_tool_range_to,
+    );
+    let total_chars = full.chars().count();
+    let count = if total == 0 { 0 } else { to.saturating_sub(from) + 1 };
+    let (preview, truncated) = truncate_txt_preview(&full);
+    let stats = if state.settings.ui_persian {
+        format!("{count} خط ({from}–{to} از {total}) · {total_chars} کاراکتر")
+    } else {
+        format!("{count} cues ({from}–{to} of {total}) · {total_chars} chars")
+    };
+    let mut chips = Vec::new();
+    const CHUNK: usize = 200;
+    let mut start = 1usize;
+    while start <= total && chips.len() < 40 {
+        let end = (start + CHUNK - 1).min(total);
+        chips.push(TxtRangeChipData {
+            label: SharedString::from(format!("{start}–{end}")),
+            start: start as i32,
+            end: end as i32,
+            active: from == start && to == end,
+        });
+        start += CHUNK;
+    }
+    ui.set_txt_tool_total_cues(total as i32);
+    ui.set_txt_tool_range_from(SharedString::from(from.to_string()));
+    ui.set_txt_tool_range_to(SharedString::from(to.to_string()));
+    ui.set_txt_tool_chunk_chips(ModelRc::new(VecModel::from(chips)));
+    ui.set_txt_tool_preview(SharedString::from(preview.as_str()));
+    ui.set_txt_tool_stats(SharedString::from(stats));
+    ui.set_txt_tool_is_rtl(state.settings.resolve_cue_rtl(&preview));
+    ui.set_txt_tool_truncated(truncated);
+}
+
+fn parse_range_input(raw: &str, fallback: usize) -> usize {
+    let mut digits = String::new();
+    for ch in raw.chars() {
+        let mapped = match ch {
+            '۰'..='۹' => char::from(b'0' + (ch as u32 - '۰' as u32) as u8),
+            '٠'..='٩' => char::from(b'0' + (ch as u32 - '٠' as u32) as u8),
+            c if c.is_ascii_digit() => c,
+            _ => continue,
+        };
+        digits.push(mapped);
+    }
+    digits.parse::<usize>().ok().filter(|&v| v > 0).unwrap_or(fallback)
 }
 
 fn refresh_browser_ui(ui: &AppWindow, state: &UiState) {
@@ -2006,6 +2134,12 @@ fn refresh_browser_ui(ui: &AppWindow, state: &UiState) {
         }
         BrowsePurpose::VideoToolOutputFolder => {
             if state.settings.ui_persian { "انتخاب پوشه ذخیره خروجی ویدیو" } else { "Select video output folder" }
+        }
+        BrowsePurpose::TxtToolInputSub => {
+            if state.settings.ui_persian { "انتخاب زیرنویس برای تبدیل به TXT" } else { "Select subtitle to convert to TXT" }
+        }
+        BrowsePurpose::TxtToolOutputFolder => {
+            if state.settings.ui_persian { "انتخاب پوشه ذخیره فایل TXT" } else { "Select TXT destination folder" }
         }
     };
     ui.set_browser_title(SharedString::from(title));
@@ -2303,6 +2437,7 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
     ui.set_export_encoding_idx(state.export_encoding_idx);
     ui.set_export_rtl_mode_idx(state.export_rtl_mode_idx);
     ui.set_export_strip_styles(state.export_strip_styles);
+    ui.set_export_txt_include_timecodes(state.export_txt_include_timecodes);
     ui.set_auto_inherit_ref_style(state.settings.auto_inherit_ref_style);
     if ui.get_styles_open() {
         sync_styles_sheet_data(ui, state);
@@ -2521,7 +2656,8 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
     let scroll_ratio = (state.playhead_ms as f32 / total_dur_ms as f32).clamp(0.0, 1.0);
     let thumb_ratio = (span_ms as f32 / total_dur_ms as f32).clamp(0.05, 1.0);
     ui.set_is_playing(state.is_playing);
-    ui.set_playback_speed_label(SharedString::from(format!("{:.2}x", state.playback_speed).replace(".00x", ".0x")));
+    ui.set_playback_speed_label(SharedString::from(fmt_speed_label(state.playback_speed)));
+    ui.set_playback_speed_idx(nearest_speed_index(state.playback_speed));
     ui.set_playhead_ratio(0.5);
     ui.set_waveform_scroll_ratio(scroll_ratio);
     ui.set_waveform_thumb_ratio(thumb_ratio);
@@ -2993,12 +3129,21 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 // Clear temporary TXT "Copied" checkmark state after ~2 seconds
                 {
                     let mut s = st.borrow_mut();
+                    let now = std::time::Instant::now();
                     if let Some(until) = s.export_txt_copied_until
-                        && std::time::Instant::now() >= until
+                        && now >= until
                     {
                         s.export_txt_copied_until = None;
                         if let Some(u) = uw.upgrade() {
                             u.set_export_txt_copied(false);
+                        }
+                    }
+                    if let Some(until) = s.txt_tool_copied_until
+                        && now >= until
+                    {
+                        s.txt_tool_copied_until = None;
+                        if let Some(u) = uw.upgrade() {
+                            u.set_txt_tool_copied(false);
                         }
                     }
                 }
@@ -3726,37 +3871,74 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
     }
     {
         let st = Rc::clone(&state);
-        let pb = Rc::clone(&playback);
         let uw = ui_weak.clone();
         ui.on_cycle_speed(move || {
+            let s = st.borrow();
+            if let Some(u) = uw.upgrade() {
+                u.set_playback_speed_idx(nearest_speed_index(s.playback_speed));
+                u.set_playback_speed_label(SharedString::from(fmt_speed_label(s.playback_speed)));
+                u.set_speed_picker_open(true);
+            }
+        });
+    }
+    {
+        let uw = ui_weak.clone();
+        ui.on_close_speed_picker(move || {
+            if let Some(u) = uw.upgrade() {
+                u.set_speed_picker_open(false);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let pb = Rc::clone(&playback);
+        let uw = ui_weak.clone();
+        ui.on_set_playback_speed(move |idx| {
             let mut s = st.borrow_mut();
-            s.playback_speed = if s.playback_speed < 0.9 {
-                1.0
-            } else if s.playback_speed < 1.15 {
-                1.25
-            } else if s.playback_speed < 1.4 {
-                1.5
-            } else {
-                0.75
-            };
-            if s.is_playing
+            let clamped = idx.clamp(0, (PLAYBACK_SPEEDS.len() - 1) as i32) as usize;
+            let new_speed = PLAYBACK_SPEEDS[clamped];
+            let changed = (s.playback_speed - new_speed).abs() > 0.005;
+            s.playback_speed = new_speed;
+            if changed
+                && s.is_playing
                 && let Some(vp) = s.video_path.clone()
             {
                 let ph = s.playhead_ms;
                 let stop_at = s.play_stop_at_ms;
                 start_playback_session(&mut s, &pb, vp, ph, stop_at);
             }
+            let lbl = fmt_speed_label(new_speed);
+            let is_fa = s.settings.ui_persian;
             if let Some(u) = uw.upgrade() {
-                u.set_playback_speed_label(SharedString::from(
-                    format!("{:.2}x", s.playback_speed).replace(".00x", ".0x"),
-                ));
+                u.set_playback_speed_idx(clamped as i32);
+                u.set_playback_speed_label(SharedString::from(lbl.as_str()));
+                u.set_speed_picker_open(false);
+                if changed {
+                    show_toast(
+                        &u,
+                        if is_fa {
+                            format!("سرعت پخش: {lbl} (تُن صدا ثابت)")
+                        } else {
+                            format!("Playback speed: {lbl} (pitch preserved)")
+                        },
+                        TOAST_OK,
+                    );
+                }
             }
         });
     }
     {
+        let st = Rc::clone(&state);
         let uw = ui_weak.clone();
         ui.on_open_import(move || {
             if let Some(u) = uw.upgrade() {
+                if !u.get_in_editor() {
+                    let mut s = st.borrow_mut();
+                    s.import_picked_ref = false;
+                    s.import_picked_trans = false;
+                    u.set_import_status(SharedString::from(""));
+                    u.set_import_status_error(false);
+                }
                 u.set_ffmpeg_status(SharedString::from(ffmpeg_status_label()));
                 u.set_import_open(true);
             }
@@ -4418,11 +4600,22 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         });
     }
     {
+        let st = Rc::clone(&state);
         let uw = ui_weak.clone();
         ui.on_open_imported_project(move || {
+            let mut s = st.borrow_mut();
+            let ref_only = s.import_picked_ref && !s.import_picked_trans;
+            if ref_only && s.ref_sub.is_some() {
+                s.mobile_tab = 1; // Jump straight into Translate with Reference card visible!
+                s.browse_filter = 0;
+            }
             if let Some(u) = uw.upgrade() {
                 u.set_import_open(false);
                 u.set_in_editor(true);
+                sync_to_window(&u, &s);
+                if !ref_only {
+                    request_browse_scroll_to_active(&u, &mut s);
+                }
             }
         });
     }
@@ -4566,6 +4759,8 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
     open_browser_for!(on_vt_pick_video, BrowsePurpose::VideoToolInputVideo);
     open_browser_for!(on_vt_add_sub_file, BrowsePurpose::VideoToolInputSub);
     open_browser_for!(on_vt_pick_output_folder, BrowsePurpose::VideoToolOutputFolder);
+    open_browser_for!(on_txt_tool_pick_sub, BrowsePurpose::TxtToolInputSub);
+    open_browser_for!(on_txt_tool_pick_output_folder, BrowsePurpose::TxtToolOutputFolder);
 
     // Video Tools (FFmpeg Remux, Multi-Softsub & Combined) handlers
     {
@@ -5121,12 +5316,18 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 BrowsePurpose::VideoToolOutputFolder => {
                     s.vt_output_folder = PathBuf::from(folder.as_str());
                 }
+                BrowsePurpose::TxtToolOutputFolder => {
+                    s.txt_tool_output_folder = PathBuf::from(folder.as_str());
+                }
                 _ => {
                     s.export_folder = PathBuf::from(folder.as_str());
                 }
             }
             if let Some(u) = uw.upgrade() {
                 u.set_browser_open(false);
+                if s.browse_purpose == BrowsePurpose::TxtToolOutputFolder {
+                    refresh_txt_tool_ui(&u, &s);
+                }
                 sync_to_window(&u, &s);
             }
         });
@@ -5228,10 +5429,19 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 BrowsePurpose::ReferenceSub => {
                     let mut s = st.borrow_mut();
                     let is_fa = s.settings.ui_persian;
+                    let in_editor = uw.upgrade().is_some_and(|u| u.get_in_editor());
                     match import_subtitle_file(&path) {
                         Ok(report) => {
                             let n = report.subtitle.cues.len();
-                            let seeded = s.ctrl.subtitle.cues.is_empty();
+                            let is_blank_or_fresh = s.ctrl.subtitle.cues.is_empty()
+                                || (s.ctrl.subtitle.cues.len() == 1
+                                    && s.ctrl.subtitle.cues[0].text.trim().is_empty()
+                                    && s.disk_sub_path.is_none());
+                            // When importing from Home without picking a translated subtitle,
+                            // ALWAYS seed a fresh bilingual draft from this reference file so
+                            // translators can import ONLY an English subtitle and translate line by line!
+                            let seeded = is_blank_or_fresh || (!in_editor && !s.import_picked_trans);
+                            s.import_picked_ref = true;
                             s.disk_ref_path = Some(path.clone());
                             s.ref_sub_path = path.to_string_lossy().to_string();
                             s.selected_ref_track = -1;
@@ -5242,6 +5452,13 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                                 }
                                 s.ctrl.subtitle = blank;
                                 s.ctrl.history.clear();
+                                s.disk_sub_path = None;
+                                s.trans_sub_path.clear();
+                                s.selected_main_track = -1;
+                                s.browse_filter = 0;
+                                s.raw_markup_mode = false;
+                                s.pending_style = None;
+                                s.cached_sev_map.borrow_mut().clear();
                                 s.active_cue_id = s.ctrl.subtitle.cues.first().map(|c| c.id).unwrap_or(0);
                                 s.playhead_ms = s
                                     .ctrl
@@ -5267,8 +5484,15 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                             s.ref_sub = Some(report.subtitle);
                             if let Some(u) = uw.upgrade() {
                                 u.set_browser_open(false);
+                                u.set_import_status_error(false);
                                 u.set_import_status(SharedString::from(if seeded {
-                                    format!("Bilingual ready: {n} reference cues loaded (translate line by line)")
+                                    if is_fa {
+                                        format!("آماده ترجمه دوزبانه: {n} خط از فایل مرجع ساخته شد")
+                                    } else {
+                                        format!("Bilingual ready: {n} reference cues loaded (translate line by line)")
+                                    }
+                                } else if is_fa {
+                                    format!("فایل مرجع بارگذاری شد: {n} خط")
                                 } else {
                                     format!(
                                         "Reference loaded: {n} cues ({} · {})",
@@ -5308,6 +5532,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                                 .and_then(|f| f.to_str())
                                 .unwrap_or("subtitle.srt")
                                 .to_string();
+                            s.import_picked_trans = true;
                             s.ctrl.subtitle = report.subtitle;
                             s.active_cue_id = s.ctrl.subtitle.cues.first().map(|c| c.id).unwrap_or(1);
                             s.playhead_ms = s
@@ -5380,7 +5605,50 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                         sync_to_window(&u, &s);
                     }
                 }
-                BrowsePurpose::ExportFolder | BrowsePurpose::VideoToolOutputFolder => {}
+                BrowsePurpose::TxtToolInputSub => {
+                    let mut s = st.borrow_mut();
+                    let is_fa = s.settings.ui_persian;
+                    match import_subtitle_file(&path) {
+                        Ok(report) => {
+                            let n = report.subtitle.cues.len();
+                            let name = path
+                                .file_name()
+                                .and_then(|f| f.to_str())
+                                .unwrap_or("subtitle.srt")
+                                .to_string();
+                            s.txt_tool_source_meta = format!(
+                                "{} · {} · {n} {}",
+                                report.format_id.to_ascii_uppercase(),
+                                report.encoding.name(),
+                                if is_fa { "خط" } else { "cues" }
+                            );
+                            s.txt_tool_source_name = name;
+                            s.txt_tool_source_path = Some(path);
+                            s.txt_tool_sub = Some(report.subtitle);
+                            s.txt_tool_range_from = 1;
+                            s.txt_tool_range_to = n.min(200).max(1);
+                            s.txt_tool_copied_until = None;
+                            if let Some(u) = uw.upgrade() {
+                                u.set_browser_open(false);
+                                u.set_txt_tool_copied(false);
+                                u.set_txt_tool_status_text(SharedString::from(""));
+                                u.set_txt_tool_status_ok(false);
+                                refresh_txt_tool_ui(&u, &s);
+                            }
+                        }
+                        Err(e) => {
+                            if let Some(u) = uw.upgrade() {
+                                u.set_browser_open(false);
+                                u.set_txt_tool_status_ok(false);
+                                u.set_txt_tool_status_text(SharedString::from(e.as_str()));
+                                show_toast(&u, e, TOAST_ERR);
+                            }
+                        }
+                    }
+                }
+                BrowsePurpose::ExportFolder
+                | BrowsePurpose::VideoToolOutputFolder
+                | BrowsePurpose::TxtToolOutputFolder => {}
             }
         });
     }
@@ -5423,6 +5691,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                         .cloned()
                         .unwrap_or_else(|| format!("Embedded track #{}", sub_idx + 1));
                     s.selected_main_track = sub_idx;
+                    s.import_picked_trans = true;
                     s.record_recent_project(&name, "SRT", n);
                     let is_fa = s.settings.ui_persian;
                     spawn_video_frame_fetch(uw.clone(), vpath, s.playhead_ms, s.video_w, s.video_h);
@@ -5468,8 +5737,14 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             {
                 Ok(report) => {
                     let n = report.subtitle.cues.len();
-                    let seeded = s.ctrl.subtitle.cues.is_empty();
+                    let in_editor = uw.upgrade().is_some_and(|u| u.get_in_editor());
+                    let is_blank_or_fresh = s.ctrl.subtitle.cues.is_empty()
+                        || (s.ctrl.subtitle.cues.len() == 1
+                            && s.ctrl.subtitle.cues[0].text.trim().is_empty()
+                            && s.disk_sub_path.is_none());
+                    let seeded = is_blank_or_fresh || (!in_editor && !s.import_picked_trans);
                     let is_fa = s.settings.ui_persian;
+                    s.import_picked_ref = true;
                     s.disk_ref_path = None;
                     s.selected_ref_track = sub_idx;
                     s.ref_sub_path = s
@@ -5484,6 +5759,13 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                         }
                         s.ctrl.subtitle = blank;
                         s.ctrl.history.clear();
+                        s.disk_sub_path = None;
+                        s.trans_sub_path.clear();
+                        s.selected_main_track = -1;
+                        s.browse_filter = 0;
+                        s.raw_markup_mode = false;
+                        s.pending_style = None;
+                        s.cached_sev_map.borrow_mut().clear();
                         s.active_cue_id = s.ctrl.subtitle.cues.first().map(|c| c.id).unwrap_or(0);
                         s.playhead_ms = s
                             .ctrl
@@ -5586,12 +5868,26 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
     {
         let st = Rc::clone(&state);
         let uw = ui_weak.clone();
+        ui.on_export_set_txt_include_timecodes(move |val| {
+            let mut s = st.borrow_mut();
+            s.export_txt_include_timecodes = val;
+            s.export_txt_copied_until = None;
+            if let Some(u) = uw.upgrade() {
+                u.set_export_txt_copied(false);
+                sync_to_window(&u, &s);
+                refresh_export_txt_preview(&u, &s);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
         ui.on_export_copy_txt(move || {
             let mut s = st.borrow_mut();
             let is_fa = s.settings.ui_persian;
             let full = format_subtitle_as_txt(
                 &s.ctrl.subtitle,
-                s.export_strip_styles,
+                s.export_txt_include_timecodes,
                 s.export_rtl_mode_idx,
             );
             if full.is_empty() {
@@ -5635,6 +5931,11 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         ui.on_perform_export(move |file_name| {
             let mut s = st.borrow_mut();
             let is_fa = s.settings.ui_persian;
+            let style_or_timed = if s.export_format_idx == 3 {
+                s.export_txt_include_timecodes
+            } else {
+                s.export_strip_styles
+            };
             let res = export_subtitle_file(
                 &s.ctrl.subtitle,
                 &s.export_folder,
@@ -5642,7 +5943,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 s.export_format_idx,
                 s.export_encoding_idx,
                 s.export_rtl_mode_idx,
-                s.export_strip_styles,
+                style_or_timed,
                 &s.settings.sub_font_fa,
             );
             match res {
@@ -5678,6 +5979,250 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                         u.set_export_ok(false);
                         u.set_export_status(SharedString::from(e.as_str()));
                         show_toast(&u, e, TOAST_ERR);
+                    }
+                }
+            }
+        });
+    }
+
+    // Standalone Home Subtitle-to-TXT Converter callbacks
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_open_txt_tool(move || {
+            let mut s = st.borrow_mut();
+            s.txt_tool_copied_until = None;
+            if let Some(u) = uw.upgrade() {
+                u.set_txt_tool_copied(false);
+                u.set_txt_tool_status_text(SharedString::from(""));
+                refresh_txt_tool_ui(&u, &s);
+                u.set_txt_tool_open(true);
+            }
+        });
+    }
+    {
+        let uw = ui_weak.clone();
+        ui.on_close_txt_tool(move || {
+            if let Some(u) = uw.upgrade() {
+                u.set_txt_tool_open(false);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_txt_tool_use_project_sub(move || {
+            let mut s = st.borrow_mut();
+            let is_fa = s.settings.ui_persian;
+            if s.ctrl.subtitle.cues.is_empty() {
+                return;
+            }
+            let n = s.ctrl.subtitle.cues.len();
+            let name = if s.file_name.is_empty() {
+                "subtitle.srt".to_string()
+            } else {
+                s.file_name.clone()
+            };
+            s.txt_tool_source_meta = format!(
+                "{} · {n} {}",
+                s.project_format,
+                if is_fa { "خط" } else { "cues" }
+            );
+            s.txt_tool_source_name = name;
+            s.txt_tool_source_path = s.disk_sub_path.clone();
+            s.txt_tool_sub = Some(s.ctrl.subtitle.clone());
+            s.txt_tool_range_from = 1;
+            s.txt_tool_range_to = n.min(200).max(1);
+            s.txt_tool_copied_until = None;
+            if let Some(u) = uw.upgrade() {
+                u.set_txt_tool_copied(false);
+                u.set_txt_tool_status_text(SharedString::from(""));
+                refresh_txt_tool_ui(&u, &s);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_txt_tool_set_include_timecodes(move |val| {
+            let mut s = st.borrow_mut();
+            s.txt_tool_include_timecodes = val;
+            s.txt_tool_copied_until = None;
+            if let Some(u) = uw.upgrade() {
+                u.set_txt_tool_copied(false);
+                refresh_txt_tool_ui(&u, &s);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_txt_tool_range_changed(move |f_str, t_str| {
+            let mut s = st.borrow_mut();
+            let total = s.txt_tool_sub.as_ref().map(|x| x.cues.len()).unwrap_or(0);
+            if total == 0 {
+                return;
+            }
+            if f_str.trim().is_empty() || t_str.trim().is_empty() {
+                return;
+            }
+            let from = parse_range_input(f_str.as_str(), s.txt_tool_range_from).clamp(1, total);
+            let to = parse_range_input(t_str.as_str(), s.txt_tool_range_to)
+                .max(from)
+                .clamp(from, total);
+            s.txt_tool_range_from = from;
+            s.txt_tool_range_to = to;
+            s.txt_tool_copied_until = None;
+            if let Some(u) = uw.upgrade() {
+                u.set_txt_tool_copied(false);
+                refresh_txt_tool_ui(&u, &s);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_txt_tool_apply_range(move |from, to| {
+            let mut s = st.borrow_mut();
+            let total = s.txt_tool_sub.as_ref().map(|x| x.cues.len()).unwrap_or(0);
+            if total == 0 {
+                return;
+            }
+            let f = (from.max(1) as usize).clamp(1, total);
+            let t = (to.max(from) as usize).clamp(f, total);
+            s.txt_tool_range_from = f;
+            s.txt_tool_range_to = t;
+            s.txt_tool_copied_until = None;
+            if let Some(u) = uw.upgrade() {
+                u.set_txt_tool_copied(false);
+                refresh_txt_tool_ui(&u, &s);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_txt_tool_next_chunk(move || {
+            let mut s = st.borrow_mut();
+            let total = s.txt_tool_sub.as_ref().map(|x| x.cues.len()).unwrap_or(0);
+            if total == 0 {
+                return;
+            }
+            let span = s.txt_tool_range_to.saturating_sub(s.txt_tool_range_from) + 1;
+            let step = span.max(1);
+            let next_from = if s.txt_tool_range_to >= total {
+                1
+            } else {
+                s.txt_tool_range_to + 1
+            };
+            let next_to = (next_from + step - 1).min(total);
+            s.txt_tool_range_from = next_from;
+            s.txt_tool_range_to = next_to;
+            s.txt_tool_copied_until = None;
+            if let Some(u) = uw.upgrade() {
+                u.set_txt_tool_copied(false);
+                refresh_txt_tool_ui(&u, &s);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_txt_tool_copy(move || {
+            let mut s = st.borrow_mut();
+            let is_fa = s.settings.ui_persian;
+            let Some(ref sub) = s.txt_tool_sub else {
+                return;
+            };
+            let (full, from, to, _) = format_subtitle_range_as_txt(
+                sub,
+                s.txt_tool_include_timecodes,
+                0,
+                s.txt_tool_range_from,
+                s.txt_tool_range_to,
+            );
+            if full.is_empty() {
+                return;
+            }
+            match copy_text_to_clipboard(&full) {
+                Ok(()) => {
+                    s.txt_tool_copied_until =
+                        Some(std::time::Instant::now() + std::time::Duration::from_secs(2));
+                    if let Some(u) = uw.upgrade() {
+                        u.set_txt_tool_copied(true);
+                        show_toast(
+                            &u,
+                            if is_fa {
+                                format!("خطوط {from} تا {to} در کلیپ‌بورد کپی شد")
+                            } else {
+                                format!("Copied lines {from}–{to} to clipboard")
+                            },
+                            TOAST_OK,
+                        );
+                    }
+                }
+                Err(e) => {
+                    if let Some(u) = uw.upgrade() {
+                        show_toast(&u, e, TOAST_ERR);
+                    }
+                }
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_txt_tool_save(move || {
+            let s = st.borrow();
+            let is_fa = s.settings.ui_persian;
+            let Some(ref sub) = s.txt_tool_sub else {
+                return;
+            };
+            let (full, from, to, total) = format_subtitle_range_as_txt(
+                sub,
+                s.txt_tool_include_timecodes,
+                0,
+                s.txt_tool_range_from,
+                s.txt_tool_range_to,
+            );
+            let stem = s
+                .txt_tool_source_path
+                .as_ref()
+                .and_then(|p| p.file_stem())
+                .and_then(|f| f.to_str())
+                .unwrap_or("subtitle");
+            let file_name = if from == 1 && to == total {
+                format!("{stem}.txt")
+            } else {
+                format!("{stem}.{from}-{to}.txt")
+            };
+            let _ = std::fs::create_dir_all(&s.txt_tool_output_folder);
+            let dest = s.txt_tool_output_folder.join(&file_name);
+            match std::fs::write(&dest, full.as_bytes()) {
+                Ok(()) => {
+                    if let Some(u) = uw.upgrade() {
+                        u.set_txt_tool_status_ok(true);
+                        u.set_txt_tool_status_text(SharedString::from(if is_fa {
+                            format!("ذخیره شد: {} ({} بایت)", dest.display(), full.len())
+                        } else {
+                            format!("Saved: {} ({} bytes)", dest.display(), full.len())
+                        }));
+                        show_toast(
+                            &u,
+                            if is_fa {
+                                format!("فایل {file_name} ذخیره شد")
+                            } else {
+                                format!("Saved {file_name}")
+                            },
+                            TOAST_OK,
+                        );
+                    }
+                }
+                Err(e) => {
+                    if let Some(u) = uw.upgrade() {
+                        u.set_txt_tool_status_ok(false);
+                        u.set_txt_tool_status_text(SharedString::from(format!("Save failed: {e}")));
+                        show_toast(&u, format!("Save failed: {e}"), TOAST_ERR);
                     }
                 }
             }
@@ -5758,6 +6303,12 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             }
 
             // Layer 2: Any open modal sheet
+            if u.get_txt_tool_open() {
+                s.last_home_back = None;
+                u.set_txt_tool_open(false);
+                u.invoke_focus_root();
+                return true;
+            }
             if u.get_about_open() {
                 s.last_home_back = None;
                 u.set_about_open(false);
@@ -5785,6 +6336,12 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             if u.get_video_tools_open() {
                 s.last_home_back = None;
                 u.set_video_tools_open(false);
+                u.invoke_focus_root();
+                return true;
+            }
+            if u.get_speed_picker_open() {
+                s.last_home_back = None;
+                u.set_speed_picker_open(false);
                 u.invoke_focus_root();
                 return true;
             }
