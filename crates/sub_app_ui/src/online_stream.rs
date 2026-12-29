@@ -15,9 +15,11 @@ use std::hash::{BuildHasher, Hasher};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::Duration;
 use sub_app_core::PlaybackQuality;
+
+const DEFAULT_USER_AGENT: &str = "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
 
 const BLOCK_SIZE: usize = 256 * 1024;
 const MAX_CACHE_BYTES: usize = 32 * 1024 * 1024;
@@ -33,28 +35,41 @@ pub fn is_remote_url(s: &str) -> bool {
     t.starts_with("http://") || t.starts_with("https://")
 }
 
-/// Optional custom HTTP headers supplied by the translator for protected video hosts/CDNs.
+/// Optional custom HTTP headers & in-memory Basic Auth credentials for protected video hosts.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct OnlineStreamHeaders {
     /// Optional `Referer` header.
     pub referer: String,
     /// Optional `Cookie` header.
     pub cookie: String,
-    /// Optional custom `User-Agent` (empty = default Subs Editor UA).
+    /// Optional custom `User-Agent` (empty = browser-compatible default UA).
     pub user_agent: String,
+    /// Optional HTTP Basic Auth username (kept strictly in memory, never saved to disk).
+    pub username: String,
+    /// Optional HTTP Basic Auth password (kept strictly in memory, never saved to disk).
+    pub password: String,
 }
 
 impl OnlineStreamHeaders {
     fn effective_user_agent(&self) -> String {
         let ua = self.user_agent.trim();
         if ua.is_empty() {
-            format!(
-                "Mozilla/5.0 (compatible; SubsEditor/{})",
-                crate::updater_client::current_version()
-            )
+            DEFAULT_USER_AGENT.to_string()
         } else {
             ua.to_string()
         }
+    }
+
+    fn has_credentials(&self) -> bool {
+        !self.username.is_empty() || !self.password.is_empty()
+    }
+
+    fn basic_auth_header(&self) -> Option<String> {
+        if !self.has_credentials() {
+            return None;
+        }
+        let raw = format!("{}:{}", self.username, self.password);
+        Some(format!("Basic {}", base64_std_encode(raw.as_bytes())))
     }
 }
 
@@ -67,7 +82,16 @@ pub enum OnlineErrorKind {
     HtmlWebpage,
     /// DASH (`.mpd`) manifest is not yet supported by the minimal FFmpeg build.
     DashUnsupported,
-    /// Server denied access (`401` / `403`).
+    /// Server demanded HTTP Authentication (`401 Unauthorized`).
+    AuthChallenge {
+        /// Optional server-supplied `realm` label.
+        realm: String,
+        /// True when server explicitly requires `Digest` (not `Basic`).
+        digest_only: bool,
+        /// True when user already supplied username/password and server still rejected them.
+        had_credentials: bool,
+    },
+    /// Server denied access (`403`).
     AuthRequired(u16),
     /// Remote file not found (`404` / `410`).
     NotFound(u16),
@@ -102,6 +126,35 @@ impl OnlineErrorKind {
                     "پخش مستقیم مانیفست DASH (.mpd) هنوز فعال نیست؛ لطفاً لینک مستقیم MP4/MKV یا HLS (.m3u8) وارد کنید.".to_string()
                 } else {
                     "DASH (.mpd) manifests are not supported yet; please use a direct MP4/MKV link or an HLS (.m3u8) stream.".to_string()
+                }
+            }
+            Self::AuthChallenge {
+                realm,
+                digest_only,
+                had_credentials,
+            } => {
+                if *digest_only {
+                    if is_persian {
+                        "این لینک از احراز هویت Digest استفاده می‌کند که فعلاً پشتیبانی نمی‌شود؛ فقط HTTP Basic پشتیبانی می‌شود.".to_string()
+                    } else {
+                        "This server requires HTTP Digest authentication, which is not yet supported (HTTP Basic is supported).".to_string()
+                    }
+                } else if *had_credentials {
+                    if is_persian {
+                        "نام کاربری یا رمز عبور اشتباه است (HTTP 401). دوباره بررسی کنید.".to_string()
+                    } else {
+                        "Invalid username or password (HTTP 401). Please try again.".to_string()
+                    }
+                } else if !realm.is_empty() {
+                    if is_persian {
+                        format!("این لینک نیاز به نام کاربری و رمز عبور دارد ({realm}).")
+                    } else {
+                        format!("This link requires a username and password ({realm}).")
+                    }
+                } else if is_persian {
+                    "این لینک نیاز به نام کاربری و رمز عبور دارد.".to_string()
+                } else {
+                    "This link requires a username and password.".to_string()
                 }
             }
             Self::AuthRequired(code) => {
@@ -166,9 +219,113 @@ pub struct ResolvedOnlineMedia {
     pub is_hls: bool,
 }
 
-/// Cleans user-pasted URLs and normalizes common cloud-storage share links to direct downloads.
+/// Strips invisible Unicode BiDi/zero-width characters commonly carried over when copying links
+/// from Telegram, WhatsApp, or Persian chat messages.
+fn strip_invisible_url_chars(raw: &str) -> String {
+    raw.chars()
+        .filter(|&c| {
+            !matches!(
+                c,
+                '\u{200b}'..='\u{200f}'
+                    | '\u{202a}'..='\u{202e}'
+                    | '\u{2060}'
+                    | '\u{2066}'..='\u{2069}'
+                    | '\u{feff}'
+            )
+        })
+        .collect()
+}
+
+/// Extracts optional inline `user:pass@` authority credentials from an HTTP(S) URL, returning
+/// `(clean_url_without_userinfo, Option<(username, password)>)` so secrets never stay in URLs.
+pub fn extract_url_credentials(url: &str) -> (String, Option<(String, String)>) {
+    let Some((scheme, rest)) = url.split_once("://") else {
+        return (url.to_string(), None);
+    };
+    let split_idx = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let authority = &rest[..split_idx];
+    let suffix = &rest[split_idx..];
+    let Some((userinfo, hostport)) = authority.rsplit_once('@') else {
+        return (url.to_string(), None);
+    };
+    if hostport.is_empty() {
+        return (url.to_string(), None);
+    }
+    let (user_enc, pass_enc) = userinfo.split_once(':').unwrap_or((userinfo, ""));
+    let user = percent_decode(user_enc);
+    let pass = percent_decode(pass_enc);
+    (format!("{scheme}://{hostport}{suffix}"), Some((user, pass)))
+}
+
+/// Computes normalized origin `(scheme, host, effective_port)` to prevent forwarding
+/// `Authorization` headers across cross-origin redirects.
+fn url_origin(url: &str) -> Option<(String, String, u16)> {
+    let (scheme, rest) = url.split_once("://")?;
+    let scheme_l = scheme.to_ascii_lowercase();
+    let default_port = match scheme_l.as_str() {
+        "http" => 80,
+        "https" => 443,
+        _ => return None,
+    };
+    let authority = rest.split(['/', '?', '#']).next()?;
+    let hostport = authority
+        .rsplit_once('@')
+        .map(|x| x.1)
+        .unwrap_or(authority);
+    if hostport.is_empty() {
+        return None;
+    }
+    if hostport.starts_with('[') {
+        let end = hostport.find(']')?;
+        let host = hostport[..=end].to_ascii_lowercase();
+        let port = hostport[end + 1..]
+            .strip_prefix(':')
+            .and_then(|p| p.parse::<u16>().ok())
+            .unwrap_or(default_port);
+        return Some((scheme_l, host, port));
+    }
+    let (host, port) = if let Some((h, p)) = hostport.rsplit_once(':') {
+        (h.to_ascii_lowercase(), p.parse::<u16>().ok().unwrap_or(default_port))
+    } else {
+        (hostport.to_ascii_lowercase(), default_port)
+    };
+    Some((scheme_l, host, port))
+}
+
+fn same_origin(a: &str, b: &str) -> bool {
+    match (url_origin(a), url_origin(b)) {
+        (Some(x), Some(y)) => x == y,
+        _ => false,
+    }
+}
+
+/// Parses `WWW-Authenticate` header into `(realm, digest_only)`.
+fn parse_www_authenticate(header_val: &str) -> (String, bool) {
+    let lower = header_val.to_ascii_lowercase();
+    let digest_only = lower.contains("digest") && !lower.contains("basic");
+    let mut realm = String::new();
+    if let Some(pos) = lower.find("realm=") {
+        let after = header_val[pos + 6..].trim_start();
+        if let Some(q) = after.strip_prefix('"') {
+            if let Some(end) = q.find('"') {
+                realm = q[..end].trim().to_string();
+            }
+        } else {
+            realm = after
+                .split([',', ';'])
+                .next()
+                .unwrap_or("")
+                .trim()
+                .to_string();
+        }
+    }
+    (realm, digest_only)
+}
+
+/// Cleans user-pasted URLs (including invisible Telegram/BiDi chars) and normalizes common
+/// cloud-storage share links to direct downloads.
 pub fn normalize_online_url(raw: &str) -> Result<String, OnlineErrorKind> {
-    let mut s = raw.trim().to_string();
+    let mut s = strip_invisible_url_chars(raw).trim().to_string();
     // Strip wrapping quotes or angle brackets commonly copied from chat apps
     if s.len() >= 2
         && ((s.starts_with('"') && s.ends_with('"'))
@@ -187,10 +344,11 @@ pub fn normalize_online_url(raw: &str) -> Result<String, OnlineErrorKind> {
         return Err(OnlineErrorKind::InvalidUrl);
     }
     let after_scheme = s.split_once("://").map(|x| x.1).unwrap_or("");
-    let host = after_scheme
-        .split(['/', '?', '#'])
-        .next()
-        .unwrap_or("")
+    let authority = after_scheme.split(['/', '?', '#']).next().unwrap_or("");
+    let host = authority
+        .rsplit_once('@')
+        .map(|x| x.1)
+        .unwrap_or(authority)
         .to_ascii_lowercase();
     if host.is_empty() || !host.contains('.') && !host.starts_with("localhost") && !host.starts_with("127.") {
         return Err(OnlineErrorKind::InvalidUrl);
@@ -380,6 +538,35 @@ pub fn format_stream_bytes(bytes: u64) -> String {
     } else {
         format!("{bytes} B")
     }
+}
+
+const B64_STD_ALPHA: &[u8; 64] =
+    b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+/// Standard RFC 4648 base64 encoder with `=` padding (used for HTTP `Authorization: Basic`).
+fn base64_std_encode(input: &[u8]) -> String {
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    let mut i = 0;
+    while i < input.len() {
+        let b0 = input[i] as u32;
+        let b1 = input.get(i + 1).copied().unwrap_or(0) as u32;
+        let b2 = input.get(i + 2).copied().unwrap_or(0) as u32;
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        out.push(B64_STD_ALPHA[((triple >> 18) & 0x3f) as usize] as char);
+        out.push(B64_STD_ALPHA[((triple >> 12) & 0x3f) as usize] as char);
+        if i + 1 < input.len() {
+            out.push(B64_STD_ALPHA[((triple >> 6) & 0x3f) as usize] as char);
+        } else {
+            out.push('=');
+        }
+        if i + 2 < input.len() {
+            out.push(B64_STD_ALPHA[(triple & 0x3f) as usize] as char);
+        } else {
+            out.push('=');
+        }
+        i += 3;
+    }
+    out
 }
 
 const B64_ALPHA: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
@@ -748,6 +935,7 @@ struct ActiveStream {
     session_id: u64,
     token: String,
     upstream_url: String,
+    auth_origin_url: String,
     content_type: String,
     total_size: u64,
     supports_seek: bool,
@@ -755,12 +943,15 @@ struct ActiveStream {
     headers: OnlineStreamHeaders,
 }
 
+type SharedInFlightBlocks = Arc<(Mutex<HashSet<(u64, u64)>>, Condvar)>;
+
 /// Shared process-wide loopback HTTP Range & HLS proxy backed by `ureq 3` + `rustls`.
 pub struct OnlineStreamProxy {
     port: u16,
     agent: ureq::Agent,
     active: Arc<Mutex<Option<ActiveStream>>>,
     cache: Arc<Mutex<BlockCache>>,
+    in_flight_blocks: SharedInFlightBlocks,
     bytes_downloaded: Arc<AtomicU64>,
     in_flight_reads: Arc<AtomicU64>,
     next_session_id: AtomicU64,
@@ -804,11 +995,13 @@ impl OnlineStreamProxy {
 
         let active = Arc::new(Mutex::new(None));
         let cache = Arc::new(Mutex::new(BlockCache::new()));
+        let in_flight_blocks: SharedInFlightBlocks = Arc::new((Mutex::new(HashSet::new()), Condvar::new()));
         let bytes_downloaded = Arc::new(AtomicU64::new(0));
         let in_flight_reads = Arc::new(AtomicU64::new(0));
 
         let active_bg = Arc::clone(&active);
         let cache_bg = Arc::clone(&cache);
+        let ifb_bg = Arc::clone(&in_flight_blocks);
         let dl_bg = Arc::clone(&bytes_downloaded);
         let flight_bg = Arc::clone(&in_flight_reads);
         let agent_bg = agent.clone();
@@ -824,11 +1017,12 @@ impl OnlineStreamProxy {
 
                 let act = Arc::clone(&active_bg);
                 let cch = Arc::clone(&cache_bg);
+                let ifb = Arc::clone(&ifb_bg);
                 let dl = Arc::clone(&dl_bg);
                 let fl = Arc::clone(&flight_bg);
                 let ag = agent_bg.clone();
                 std::thread::spawn(move || {
-                    handle_client_conn(stream, ag, act, cch, dl, fl);
+                    handle_client_conn(stream, ag, act, cch, ifb, dl, fl);
                 });
             }
         });
@@ -838,6 +1032,7 @@ impl OnlineStreamProxy {
             agent,
             active,
             cache,
+            in_flight_blocks,
             bytes_downloaded,
             in_flight_reads,
             next_session_id: AtomicU64::new(1),
@@ -858,10 +1053,19 @@ impl OnlineStreamProxy {
     pub fn open_url(
         &self,
         raw_url: &str,
-        headers: OnlineStreamHeaders,
+        mut headers: OnlineStreamHeaders,
         quality: PlaybackQuality,
     ) -> Result<ResolvedOnlineMedia, OnlineErrorKind> {
-        let mut target_url = normalize_online_url(raw_url)?;
+        let normalized = normalize_online_url(raw_url)?;
+        let (clean_url, inline_creds) = extract_url_credentials(&normalized);
+        if let Some((u, p)) = inline_creds
+            && !headers.has_credentials()
+        {
+            headers.username = u;
+            headers.password = p;
+        }
+        let mut target_url = clean_url.clone();
+        let auth_origin_url = clean_url.clone();
         let ua = headers.effective_user_agent();
         let pref_h = match quality {
             PlaybackQuality::Eco => 480,
@@ -871,8 +1075,14 @@ impl OnlineStreamProxy {
 
         // Probe first 16 bytes via Range GET (more reliable than HEAD across CDNs & lets us sniff
         // `#EXTM3U` / accidental HTML even on 206 Partial Content responses).
-        let (final_url, mut status, mut resp) =
-            fetch_following_redirects(&self.agent, &target_url, &headers, &ua, Some("bytes=0-15"))?;
+        let (final_url, mut status, mut resp) = fetch_following_redirects(
+            &self.agent,
+            &target_url,
+            &auth_origin_url,
+            &headers,
+            &ua,
+            Some("bytes=0-15"),
+        )?;
 
         // Some Google Drive links (>100 MB) return a small virus-scan HTML confirm form.
         if status == 200
@@ -894,6 +1104,7 @@ impl OnlineStreamProxy {
                 let next = fetch_following_redirects(
                     &self.agent,
                     &confirm_url,
+                    &auth_origin_url,
                     &headers,
                     &ua,
                     Some("bytes=0-15"),
@@ -908,9 +1119,16 @@ impl OnlineStreamProxy {
             target_url = final_url;
         }
 
-        // If a server rejects `Range: bytes=0-0` with 400/405/416/501, retry without Range.
-        if matches!(status, 400 | 405 | 416 | 501) {
-            let next = fetch_following_redirects(&self.agent, &target_url, &headers, &ua, None)?;
+        // Some hosts reject tiny `Range: bytes=0-15` probes (400/403/405/416/500/501) — retry without Range.
+        if matches!(status, 400 | 403 | 405 | 416 | 500 | 501) {
+            let next = fetch_following_redirects(
+                &self.agent,
+                &target_url,
+                &auth_origin_url,
+                &headers,
+                &ua,
+                None,
+            )?;
             target_url = next.0;
             status = next.1;
             resp = next.2;
@@ -918,7 +1136,20 @@ impl OnlineStreamProxy {
 
         match status {
             200 | 206 => {}
-            401 | 403 => return Err(OnlineErrorKind::AuthRequired(status)),
+            401 => {
+                let www_auth = resp
+                    .headers()
+                    .get("www-authenticate")
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or("");
+                let (realm, digest_only) = parse_www_authenticate(www_auth);
+                return Err(OnlineErrorKind::AuthChallenge {
+                    realm,
+                    digest_only,
+                    had_credentials: headers.has_credentials(),
+                });
+            }
+            403 => return Err(OnlineErrorKind::AuthRequired(status)),
             404 | 410 => return Err(OnlineErrorKind::NotFound(status)),
             other => return Err(OnlineErrorKind::HttpStatus(other)),
         }
@@ -983,14 +1214,19 @@ impl OnlineStreamProxy {
         }
         drop(resp);
 
-        let supports_seek = is_hls || status == 206 || accept_ranges.contains("bytes");
+        // Never fall back to the tiny 16-byte probe Content-Length when upstream returns
+        // `206 Partial Content` with `Content-Range: bytes 0-15/*` (unknown total length).
         let total_size = if is_hls {
             0
         } else if let Some(ref cr) = content_range {
-            parse_content_range_total(cr).unwrap_or(content_length)
+            parse_content_range_total(cr).unwrap_or(0)
+        } else if status == 206 {
+            0
         } else {
             content_length
         };
+        let supports_seek =
+            is_hls || ((status == 206 || accept_ranges.contains("bytes")) && total_size > 0);
 
         let display_name = extract_display_name(&target_url, cd.as_deref());
         let safe_file_ext = safe_proxy_filename(&display_name, is_hls);
@@ -1016,6 +1252,7 @@ impl OnlineStreamProxy {
                 session_id,
                 token,
                 upstream_url: target_url.clone(),
+                auth_origin_url,
                 content_type: ct.clone(),
                 total_size,
                 supports_seek,
@@ -1024,8 +1261,9 @@ impl OnlineStreamProxy {
             });
         }
 
+        // Persist strictly the credential-free URL in Recent Projects / UI.
         Ok(ResolvedOnlineMedia {
-            original_url: raw_url.trim().to_string(),
+            original_url: clean_url,
             resolved_url: target_url,
             proxy_url,
             display_name,
@@ -1066,7 +1304,12 @@ fn safe_proxy_filename(display_name: &str, is_hls: bool) -> String {
 fn map_ureq_err(err: ureq::Error) -> OnlineErrorKind {
     match err {
         ureq::Error::Timeout(_) => OnlineErrorKind::Timeout,
-        ureq::Error::StatusCode(c @ (401 | 403)) => OnlineErrorKind::AuthRequired(c),
+        ureq::Error::StatusCode(401) => OnlineErrorKind::AuthChallenge {
+            realm: String::new(),
+            digest_only: false,
+            had_credentials: false,
+        },
+        ureq::Error::StatusCode(403) => OnlineErrorKind::AuthRequired(403),
         ureq::Error::StatusCode(c @ (404 | 410)) => OnlineErrorKind::NotFound(c),
         ureq::Error::StatusCode(c) => OnlineErrorKind::HttpStatus(c),
         other => OnlineErrorKind::Network(other.to_string()),
@@ -1076,16 +1319,24 @@ fn map_ureq_err(err: ureq::Error) -> OnlineErrorKind {
 fn fetch_following_redirects(
     agent: &ureq::Agent,
     start_url: &str,
+    auth_origin_url: &str,
     headers: &OnlineStreamHeaders,
     ua: &str,
     range: Option<&str>,
 ) -> Result<(String, u16, ureq::http::Response<ureq::Body>), OnlineErrorKind> {
+    let basic_auth = headers.basic_auth_header();
     let mut cur_url = start_url.to_string();
     for _ in 0..MAX_REDIRECTS {
         let mut req = agent
             .get(&cur_url)
             .header("User-Agent", ua)
             .header("Accept-Encoding", "identity");
+        // Security & S3/R2 compatibility: only attach Authorization on the exact original origin.
+        if let Some(ref auth) = basic_auth
+            && same_origin(&cur_url, auth_origin_url)
+        {
+            req = req.header("Authorization", auth.as_str());
+        }
         if !headers.referer.trim().is_empty() {
             req = req.header("Referer", headers.referer.trim());
         }
@@ -1126,6 +1377,7 @@ fn handle_client_conn(
     agent: ureq::Agent,
     active_slot: Arc<Mutex<Option<ActiveStream>>>,
     cache: Arc<Mutex<BlockCache>>,
+    in_flight_blocks: SharedInFlightBlocks,
     bytes_dl: Arc<AtomicU64>,
     in_flight: Arc<AtomicU64>,
 ) {
@@ -1175,6 +1427,7 @@ fn handle_client_conn(
         session_id,
         expected_token,
         upstream_url,
+        auth_origin_url,
         content_type,
         total_size,
         supports_seek,
@@ -1192,6 +1445,7 @@ fn handle_client_conn(
             st.session_id,
             st.token.clone(),
             st.upstream_url.clone(),
+            st.auth_origin_url.clone(),
             st.content_type.clone(),
             st.total_size,
             st.supports_seek,
@@ -1226,6 +1480,7 @@ fn handle_client_conn(
             method == "HEAD",
             &agent,
             &hls_url,
+            &auth_origin_url,
             &headers,
             &ua,
             &proxy_origin,
@@ -1253,6 +1508,7 @@ fn handle_client_conn(
             method == "HEAD",
             &agent,
             &seg_url,
+            &auth_origin_url,
             &headers,
             &ua,
             range_hdr.as_deref(),
@@ -1262,7 +1518,7 @@ fn handle_client_conn(
         return;
     }
 
-    // Route 3: Direct video file Range proxy with 24 MB chunk cache & mid-stream reconnect
+    // Route 3: Direct video file Range proxy with 32 MB chunk cache & single-flight dedup
     if sub_path.starts_with("media/") {
         serve_direct_cached(
             &mut stream,
@@ -1270,6 +1526,7 @@ fn handle_client_conn(
             session_id,
             &agent,
             &upstream_url,
+            &auth_origin_url,
             &content_type,
             total_size,
             supports_seek,
@@ -1277,6 +1534,7 @@ fn handle_client_conn(
             &ua,
             range_hdr.as_deref(),
             &cache,
+            &in_flight_blocks,
             &bytes_dl,
             &in_flight,
         );
@@ -1305,6 +1563,7 @@ fn serve_hls_playlist(
     head_only: bool,
     agent: &ureq::Agent,
     hls_url: &str,
+    auth_origin_url: &str,
     headers: &OnlineStreamHeaders,
     ua: &str,
     proxy_origin: &str,
@@ -1315,7 +1574,7 @@ fn serve_hls_playlist(
 ) {
     let _g = InFlightGuard::enter(in_flight);
     let Ok((final_url, status, mut resp)) =
-        fetch_following_redirects(agent, hls_url, headers, ua, None)
+        fetch_following_redirects(agent, hls_url, auth_origin_url, headers, ua, None)
     else {
         send_simple_status(stream, 502, "Bad Gateway", "failed to fetch playlist");
         return;
@@ -1342,7 +1601,7 @@ fn serve_hls_playlist(
             {
                 (filtered_master, final_url)
             } else {
-                match fetch_following_redirects(agent, &variant_url, headers, ua, None) {
+                match fetch_following_redirects(agent, &variant_url, auth_origin_url, headers, ua, None) {
                     Ok((v_final, 200, mut v_resp)) => {
                         let mut v_body = String::new();
                         let _ = v_resp
@@ -1377,6 +1636,7 @@ fn serve_passthrough_stream(
     head_only: bool,
     agent: &ureq::Agent,
     url: &str,
+    auth_origin_url: &str,
     headers: &OnlineStreamHeaders,
     ua: &str,
     range_hdr: Option<&str>,
@@ -1385,7 +1645,7 @@ fn serve_passthrough_stream(
 ) {
     let _g = InFlightGuard::enter(in_flight);
     let Ok((_final_url, status, mut resp)) =
-        fetch_following_redirects(agent, url, headers, ua, range_hdr)
+        fetch_following_redirects(agent, url, auth_origin_url, headers, ua, range_hdr)
     else {
         send_simple_status(stream, 502, "Bad Gateway", "segment fetch failed");
         return;
@@ -1438,6 +1698,7 @@ fn serve_direct_cached(
     session_id: u64,
     agent: &ureq::Agent,
     upstream_url: &str,
+    auth_origin_url: &str,
     content_type: &str,
     total_size: u64,
     supports_seek: bool,
@@ -1445,6 +1706,7 @@ fn serve_direct_cached(
     ua: &str,
     range_hdr: Option<&str>,
     cache: &Arc<Mutex<BlockCache>>,
+    in_flight_blocks: &SharedInFlightBlocks,
     bytes_dl: &Arc<AtomicU64>,
     in_flight: &Arc<AtomicU64>,
 ) {
@@ -1505,9 +1767,11 @@ fn serve_direct_cached(
                 total,
                 agent,
                 upstream_url,
+                auth_origin_url,
                 headers,
                 ua,
                 cache,
+                in_flight_blocks,
                 bytes_dl,
             ) else {
                 break;
@@ -1538,15 +1802,21 @@ fn serve_direct_cached(
         None
     };
     let Ok((_f, status, mut resp)) =
-        fetch_following_redirects(agent, upstream_url, headers, ua, r_opt.as_deref())
+        fetch_following_redirects(agent, upstream_url, auth_origin_url, headers, ua, r_opt.as_deref())
     else {
         send_simple_status(stream, 502, "Bad Gateway", "upstream failed");
         return;
     };
     let ar = if supports_seek { "bytes" } else { "none" };
+    let reason = if status == 206 { "Partial Content" } else { "OK" };
     let mut hdr = format!(
-        "HTTP/1.1 {status} OK\r\nContent-Type: {content_type}\r\nAccept-Ranges: {ar}\r\n"
+        "HTTP/1.1 {status} {reason}\r\nContent-Type: {content_type}\r\nAccept-Ranges: {ar}\r\n"
     );
+    if status == 206
+        && let Some(cr) = resp.headers().get("content-range").and_then(|v| v.to_str().ok())
+    {
+        hdr.push_str(&format!("Content-Range: {cr}\r\n"));
+    }
     if total_size > 0 && status == 200 {
         hdr.push_str(&format!("Content-Length: {total_size}\r\n"));
     } else if let Some(cl) = resp.headers().get("content-length").and_then(|v| v.to_str().ok()) {
@@ -1572,6 +1842,21 @@ fn serve_direct_cached(
     }
 }
 
+struct BlockFlightGuard {
+    in_flight: SharedInFlightBlocks,
+    key: (u64, u64),
+}
+
+impl Drop for BlockFlightGuard {
+    fn drop(&mut self) {
+        let (lock, cvar) = &*self.in_flight;
+        if let Ok(mut set) = lock.lock() {
+            set.remove(&self.key);
+            cvar.notify_all();
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn fetch_cached_block(
     session_id: u64,
@@ -1579,37 +1864,82 @@ fn fetch_cached_block(
     total_size: u64,
     agent: &ureq::Agent,
     upstream_url: &str,
+    auth_origin_url: &str,
     headers: &OnlineStreamHeaders,
     ua: &str,
     cache: &Arc<Mutex<BlockCache>>,
+    in_flight_blocks: &SharedInFlightBlocks,
     bytes_dl: &Arc<AtomicU64>,
 ) -> Option<Vec<u8>> {
-    if let Ok(mut c) = cache.lock()
-        && let Some(hit) = c.get((session_id, blk_idx))
-    {
-        return Some(hit);
-    }
+    let key = (session_id, blk_idx);
     let blk_start = blk_idx * (BLOCK_SIZE as u64);
     if blk_start >= total_size {
         return None;
     }
+
+    // Single-flight deduplication: wait if another stream thread (frame grab, waveform, audio,
+    // video) is already fetching this exact 256 KB block instead of hitting the server twice.
+    let _guard = {
+        let (lock, cvar) = &**in_flight_blocks;
+        let mut set = lock.lock().ok()?;
+        loop {
+            if let Ok(mut c) = cache.lock()
+                && let Some(hit) = c.get(key)
+            {
+                return Some(hit);
+            }
+            if !set.contains(&key) {
+                set.insert(key);
+                break BlockFlightGuard {
+                    in_flight: Arc::clone(in_flight_blocks),
+                    key,
+                };
+            }
+            let (next_set, timed_out) = cvar.wait_timeout(set, Duration::from_secs(20)).ok()?;
+            set = next_set;
+            if timed_out.timed_out() {
+                return None;
+            }
+        }
+    };
+
     let blk_end = (blk_start + BLOCK_SIZE as u64 - 1).min(total_size - 1);
     let range_str = format!("bytes={blk_start}-{blk_end}");
     let expected = (blk_end - blk_start + 1) as usize;
+    let expected_cr_prefix = format!("bytes {blk_start}-");
     let mut data = Vec::with_capacity(expected);
     for attempt in 0..=MAX_STREAM_RETRIES {
-        let resp = match fetch_following_redirects(agent, upstream_url, headers, ua, Some(&range_str)) {
-            Ok((_, 200 | 206, r)) => r,
+        let (status, resp) = match fetch_following_redirects(
+            agent,
+            upstream_url,
+            auth_origin_url,
+            headers,
+            ua,
+            Some(&range_str),
+        ) {
+            Ok((_, 206, r)) => (206u16, r),
+            // Only accept 200 OK for block 0 — never cache bytes 0..256KB into block > 0!
+            Ok((_, 200, r)) if blk_start == 0 => (200u16, r),
+            Ok((_, 200, _)) => return None,
             _ if attempt < MAX_STREAM_RETRIES => {
                 std::thread::sleep(Duration::from_millis(200 * (attempt as u64 + 1)));
                 continue;
             }
             _ => return None,
         };
+        if status == 206
+            && let Some(cr) = resp.headers().get("content-range").and_then(|v| v.to_str().ok())
+            && !cr.trim_start().starts_with(&expected_cr_prefix)
+        {
+            return None;
+        }
         data.clear();
         let mut r = resp;
         let _ = r.body_mut().as_reader().take(expected as u64).read_to_end(&mut data);
-        if !data.is_empty() {
+        if data.len() == expected {
+            break;
+        }
+        if !data.is_empty() && blk_end + 1 >= total_size {
             break;
         }
         if attempt < MAX_STREAM_RETRIES {
@@ -1619,11 +1949,15 @@ fn fetch_cached_block(
     if data.is_empty() {
         return None;
     }
+    // Never cache a truncated non-final block (avoid poisoning future reads).
+    if data.len() < expected && blk_end + 1 < total_size {
+        return Some(data);
+    }
     bytes_dl.fetch_add(data.len() as u64, Ordering::Relaxed);
     let is_header_or_tail =
         blk_start < 4 * 1024 * 1024 || blk_end + 2 * 1024 * 1024 >= total_size;
     if let Ok(mut c) = cache.lock() {
-        c.insert((session_id, blk_idx), data.clone(), is_header_or_tail);
+        c.insert(key, data.clone(), is_header_or_tail);
     }
     Some(data)
 }
@@ -1831,5 +2165,159 @@ mod tests {
         let mut got = Vec::new();
         resp.body_mut().as_reader().read_to_end(&mut got).unwrap();
         assert_eq!(got, payload[100..200]);
+    }
+
+    #[test]
+    fn strips_bidi_marks_extracts_credentials_and_checks_origin() {
+        let dirty = "\u{200e}\u{200f}https://alice:p%40ss@cdn.example.com:8443/ep1.mkv?a=1\u{200b}\u{feff}";
+        let norm = normalize_online_url(dirty).unwrap();
+        assert_eq!(norm, "https://alice:p%40ss@cdn.example.com:8443/ep1.mkv?a=1");
+        let (clean, creds) = extract_url_credentials(&norm);
+        assert_eq!(clean, "https://cdn.example.com:8443/ep1.mkv?a=1");
+        assert_eq!(creds, Some(("alice".to_string(), "p@ss".to_string())));
+
+        assert_eq!(base64_std_encode(b"Aladdin:open sesame"), "QWxhZGRpbjpvcGVuIHNlc2FtZQ==");
+        assert!(same_origin("https://cdn.example.com/a", "https://cdn.example.com:443/b"));
+        assert!(!same_origin("https://cdn.example.com/a", "https://s3.amazonaws.com/b"));
+        assert!(!same_origin("http://cdn.example.com/a", "https://cdn.example.com/a"));
+
+        let (realm, digest) = parse_www_authenticate("Basic realm=\"Private Series\"");
+        assert_eq!(realm, "Private Series");
+        assert!(!digest);
+        let (_, digest2) = parse_www_authenticate("Digest realm=\"API\"");
+        assert!(digest2);
+    }
+
+    #[test]
+    fn basic_auth_401_challenge_and_unknown_total_size_handled_cleanly() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let payload: Vec<u8> = (0u32..4_096).map(|i| (i % 199) as u8).collect();
+        let payload_bg = payload.clone();
+        let expected_auth = format!("Basic {}", base64_std_encode(b"sara:secret123"));
+        std::thread::spawn(move || {
+            for conn in listener.incoming().take(10) {
+                let Ok(mut sock) = conn else { break };
+                let mut reader = BufReader::new(sock.try_clone().unwrap());
+                let mut req = String::new();
+                if reader.read_line(&mut req).unwrap_or(0) == 0 {
+                    continue;
+                }
+                let path = req.split_whitespace().nth(1).unwrap_or("");
+                let mut auth_h = String::new();
+                let mut range_h = None;
+                loop {
+                    let mut l = String::new();
+                    if reader.read_line(&mut l).unwrap_or(0) == 0 {
+                        break;
+                    }
+                    let t = l.trim();
+                    if t.is_empty() {
+                        break;
+                    }
+                    if let Some((k, v)) = t.split_once(':') {
+                        if k.trim().eq_ignore_ascii_case("authorization") {
+                            auth_h = v.trim().to_string();
+                        } else if k.trim().eq_ignore_ascii_case("range") {
+                            range_h = Some(v.trim().to_string());
+                        }
+                    }
+                }
+                if path == "/private.mp4" && auth_h != expected_auth {
+                    let h = "HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"SeriesVault\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                    let _ = sock.write_all(h.as_bytes());
+                } else if path == "/wildcard.mp4" {
+                    let slice = &payload_bg[..16];
+                    let h = format!(
+                        "HTTP/1.1 206 Partial Content\r\nContent-Type: video/mp4\r\nContent-Range: bytes 0-15/*\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        slice.len()
+                    );
+                    let _ = sock.write_all(h.as_bytes());
+                    let _ = sock.write_all(slice);
+                } else if let Some((s, e_opt)) =
+                    range_h.as_deref().and_then(|r| parse_range_header(r, Some(payload_bg.len() as u64)))
+                {
+                    let e = e_opt.unwrap_or(payload_bg.len() as u64 - 1);
+                    let slice = &payload_bg[s as usize..=e as usize];
+                    let h = format!(
+                        "HTTP/1.1 206 Partial Content\r\nContent-Type: video/mp4\r\nAccept-Ranges: bytes\r\nContent-Range: bytes {s}-{e}/{}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        payload_bg.len(),
+                        slice.len()
+                    );
+                    let _ = sock.write_all(h.as_bytes());
+                    let _ = sock.write_all(slice);
+                }
+            }
+        });
+
+        let proxy = OnlineStreamProxy::global().expect("proxy");
+        // 1. No credentials -> clean 401 AuthChallenge with realm
+        let err = proxy
+            .open_url(
+                &format!("http://127.0.0.1:{port}/private.mp4"),
+                OnlineStreamHeaders::default(),
+                PlaybackQuality::Balanced,
+            )
+            .unwrap_err();
+        assert_eq!(
+            err,
+            OnlineErrorKind::AuthChallenge {
+                realm: "SeriesVault".to_string(),
+                digest_only: false,
+                had_credentials: false,
+            }
+        );
+
+        // 2. Wrong password -> AuthChallenge with had_credentials = true
+        let err_bad = proxy
+            .open_url(
+                &format!("http://127.0.0.1:{port}/private.mp4"),
+                OnlineStreamHeaders {
+                    username: "sara".into(),
+                    password: "wrong".into(),
+                    ..Default::default()
+                },
+                PlaybackQuality::Balanced,
+            )
+            .unwrap_err();
+        assert_eq!(
+            err_bad,
+            OnlineErrorKind::AuthChallenge {
+                realm: "SeriesVault".to_string(),
+                digest_only: false,
+                had_credentials: true,
+            }
+        );
+
+        // 3. Valid credentials -> connects & serves exact slice; password not left in original_url
+        let ok = proxy
+            .open_url(
+                &format!("http://sara:secret123@127.0.0.1:{port}/private.mp4"),
+                OnlineStreamHeaders::default(),
+                PlaybackQuality::Balanced,
+            )
+            .expect("authenticated open");
+        assert!(!ok.original_url.contains("secret123"));
+        let mut resp = proxy
+            .agent
+            .get(&ok.proxy_url)
+            .header("Range", "bytes=32-95")
+            .call()
+            .expect("auth range get");
+        assert_eq!(resp.status().as_u16(), 206);
+        let mut got = Vec::new();
+        resp.body_mut().as_reader().read_to_end(&mut got).unwrap();
+        assert_eq!(got, payload[32..96]);
+
+        // 4. `Content-Range: bytes 0-15/*` must NOT truncate total_size to 16 bytes
+        let wild = proxy
+            .open_url(
+                &format!("http://127.0.0.1:{port}/wildcard.mp4"),
+                OnlineStreamHeaders::default(),
+                PlaybackQuality::Balanced,
+            )
+            .expect("wildcard open");
+        assert_eq!(wild.total_size, 0);
+        assert!(!wild.supports_seek);
     }
 }

@@ -1,5 +1,5 @@
 import { Tokens, SubTrackData } from "../tokens.slint";
-import { CloseIcon, FolderIcon, GlobeIcon, ChevronIcon } from "../components/icons.slint";
+import { CloseIcon, FolderIcon, GlobeIcon, ChevronIcon, LockIcon } from "../components/icons.slint";
 
 // Clean 3-slot translator import sheet:
 // 1. Video source: Local File (MP4/MKV/AVI/MOV/WebM) OR Online Stream URL (Direct HTTP/HTTPS, HLS .m3u8, GDrive/Dropbox/Pixeldrain)
@@ -19,16 +19,22 @@ export component ImportSheet inherits Rectangle {
     in-out property <string> online-referer-input: "";
     in-out property <string> online-cookie-input: "";
     in-out property <string> online-ua-input: "";
+    in-out property <string> online-username-input: "";
+    in-out property <string> online-password-input: "";
+    in property <bool> online-auth-required: false;
+    in property <string> online-auth-realm: "";
     in property <bool> online-connecting: false;
     in property <bool> online-connected: false;
     in property <[SubTrackData]> embedded-tracks;
     in property <int> selected-main-track: -1;
     in property <int> selected-ref-track: -1;
     property <bool> show-advanced-headers: false;
+    property <bool> show-auth-password: false;
 
     callback close();
     callback pick-video();
-    callback connect-online-video(string, string, string, string);
+    callback connect-online-video(string, string, string, string, string, string);
+    callback cancel-online-auth();
     callback pick-ref-sub();
     callback pick-trans-sub();
     callback use-embedded-track-main(int);
@@ -260,7 +266,9 @@ export component ImportSheet inherits Rectangle {
                                                             root.online-url-input,
                                                             root.online-referer-input,
                                                             root.online-cookie-input,
-                                                            root.online-ua-input
+                                                            root.online-ua-input,
+                                                            root.online-username-input,
+                                                            root.online-password-input
                                                         );
                                                     }
                                                 }
@@ -301,7 +309,9 @@ export component ImportSheet inherits Rectangle {
                                                     root.online-url-input,
                                                     root.online-referer-input,
                                                     root.online-cookie-input,
-                                                    root.online-ua-input
+                                                    root.online-ua-input,
+                                                    root.online-username-input,
+                                                    root.online-password-input
                                                 );
                                             }
                                         }
@@ -336,6 +346,194 @@ export component ImportSheet inherits Rectangle {
                                     color: Tokens.text-muted;
                                     wrap: word-wrap;
                                     horizontal-alignment: root.is-persian ? right : left;
+                                }
+
+                                // Inline HTTP Basic Auth Prompt (auto-shown whenever server returns 401)
+                                if root.online-auth-required: Rectangle {
+                                    border-radius: Tokens.radius-md;
+                                    background: Tokens.warn-tint-bg;
+                                    border-width: 1px;
+                                    border-color: Tokens.qc-warn;
+                                    height: auth-col.preferred-height;
+                                    clip: true;
+
+                                    auth-col := VerticalLayout {
+                                        padding: 10px;
+                                        spacing: 7px;
+
+                                        HorizontalLayout {
+                                            spacing: 6px;
+                                            if !root.is-persian: LockIcon {
+                                                width: 15px; height: 15px;
+                                                y: (parent.height - self.height) / 2;
+                                                locked: true;
+                                                icon-color: Tokens.qc-warn;
+                                            }
+                                            if root.is-persian: Rectangle {
+                                                width: 24px; height: 24px;
+                                                y: (parent.height - self.height) / 2;
+                                                CloseIcon { width: 12px; height: 12px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.text-muted; }
+                                                TouchArea { clicked => { root.cancel-online-auth(); } }
+                                            }
+                                            VerticalLayout {
+                                                horizontal-stretch: 1;
+                                                spacing: 1px;
+                                                Text {
+                                                    text: root.is-persian
+                                                        ? "احراز هویت برای این لینک لازم است"
+                                                        : "Authentication required";
+                                                    font-family: root.ui-font-family;
+                                                    font-size: 11.5px;
+                                                    font-weight: 600;
+                                                    color: Tokens.text-primary;
+                                                    horizontal-alignment: root.is-persian ? right : left;
+                                                }
+                                                if root.online-auth-realm != "": Text {
+                                                    text: root.online-auth-realm;
+                                                    font-size: 10px;
+                                                    color: Tokens.text-secondary;
+                                                    overflow: elide;
+                                                    horizontal-alignment: root.is-persian ? right : left;
+                                                }
+                                            }
+                                            if !root.is-persian: Rectangle {
+                                                width: 24px; height: 24px;
+                                                y: (parent.height - self.height) / 2;
+                                                CloseIcon { width: 12px; height: 12px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.text-muted; }
+                                                TouchArea { clicked => { root.cancel-online-auth(); } }
+                                            }
+                                            if root.is-persian: LockIcon {
+                                                width: 15px; height: 15px;
+                                                y: (parent.height - self.height) / 2;
+                                                locked: true;
+                                                icon-color: Tokens.qc-warn;
+                                            }
+                                        }
+
+                                        Rectangle {
+                                            height: 36px; border-radius: Tokens.radius-xs; background: Tokens.bg-card;
+                                            border-width: 1px; border-color: Tokens.border-strong; clip: true;
+                                            if root.online-username-input == "": Text {
+                                                x: 9px; width: parent.width - 18px; height: 100%;
+                                                text: root.is-persian ? "نام کاربری (Username)" : "Username";
+                                                font-family: root.ui-font-family;
+                                                font-size: 11px; color: Tokens.text-muted;
+                                                horizontal-alignment: root.is-persian ? right : left;
+                                                vertical-alignment: center; overflow: elide;
+                                            }
+                                            TextInput {
+                                                x: 9px; width: parent.width - 18px; height: 100%;
+                                                text <=> root.online-username-input;
+                                                font-size: 11.5px; color: Tokens.text-primary;
+                                                single-line: true;
+                                                horizontal-alignment: left;
+                                                vertical-alignment: center;
+                                                input-method-hints: { capitalization: CapitalizationMode.none, auto-correct: false, auto-complete: false };
+                                            }
+                                        }
+
+                                        Rectangle {
+                                            height: 36px; border-radius: Tokens.radius-xs; background: Tokens.bg-card;
+                                            border-width: 1px; border-color: Tokens.border-strong; clip: true;
+                                            HorizontalLayout {
+                                                padding-left: 9px; padding-right: 4px; spacing: 4px;
+                                                Rectangle {
+                                                    horizontal-stretch: 1;
+                                                    min-width: 0px;
+                                                    clip: true;
+                                                    if root.online-password-input == "": Text {
+                                                        x: 0px; width: parent.width; height: 100%;
+                                                        text: root.is-persian ? "رمز عبور (Password)" : "Password";
+                                                        font-family: root.ui-font-family;
+                                                        font-size: 11px; color: Tokens.text-muted;
+                                                        horizontal-alignment: root.is-persian ? right : left;
+                                                        vertical-alignment: center; overflow: elide;
+                                                    }
+                                                    TextInput {
+                                                        x: 0px; width: parent.width; height: 100%;
+                                                        text <=> root.online-password-input;
+                                                        input-type: root.show-auth-password ? InputType.text : InputType.password;
+                                                        font-size: 11.5px; color: Tokens.text-primary;
+                                                        single-line: true;
+                                                        horizontal-alignment: left;
+                                                        vertical-alignment: center;
+                                                        input-method-hints: { capitalization: CapitalizationMode.none, auto-correct: false, auto-complete: false };
+                                                        accepted => {
+                                                            if (!root.online-connecting && root.online-url-input != "") {
+                                                                root.connect-online-video(
+                                                                    root.online-url-input,
+                                                                    root.online-referer-input,
+                                                                    root.online-cookie-input,
+                                                                    root.online-ua-input,
+                                                                    root.online-username-input,
+                                                                    root.online-password-input
+                                                                );
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                Rectangle {
+                                                    height: 26px; y: 5px;
+                                                    border-radius: 4px;
+                                                    background: Tokens.bg-raised;
+                                                    HorizontalLayout {
+                                                        padding-left: 7px; padding-right: 7px;
+                                                        Text {
+                                                            text: root.show-auth-password
+                                                                ? (root.is-persian ? "مخفی" : "Hide")
+                                                                : (root.is-persian ? "نمایش" : "Show");
+                                                            font-family: root.ui-font-family;
+                                                            font-size: 10px;
+                                                            color: Tokens.text-secondary;
+                                                            vertical-alignment: center;
+                                                        }
+                                                    }
+                                                    TouchArea { clicked => { root.show-auth-password = !root.show-auth-password; } }
+                                                }
+                                            }
+                                        }
+
+                                        Rectangle {
+                                            height: 36px;
+                                            border-radius: Tokens.radius-sm;
+                                            background: root.online-connecting ? Tokens.bg-active : Tokens.qc-ok;
+                                            Text {
+                                                text: root.online-connecting
+                                                    ? (root.is-persian ? "در حال ورود و اتصال..." : "Signing in & connecting...")
+                                                    : (root.is-persian ? "ورود و پخش ویدیو" : "Sign in & Stream");
+                                                font-family: root.ui-font-family;
+                                                font-size: 12px;
+                                                font-weight: 600;
+                                                color: root.online-connecting ? Tokens.text-primary : Tokens.text-on-primary;
+                                                horizontal-alignment: center;
+                                                vertical-alignment: center;
+                                            }
+                                            TouchArea {
+                                                enabled: !root.online-connecting && root.online-url-input != "";
+                                                clicked => {
+                                                    root.connect-online-video(
+                                                        root.online-url-input,
+                                                        root.online-referer-input,
+                                                        root.online-cookie-input,
+                                                        root.online-ua-input,
+                                                        root.online-username-input,
+                                                        root.online-password-input
+                                                    );
+                                                }
+                                            }
+                                        }
+
+                                        Text {
+                                            text: root.is-persian
+                                                ? "نام کاربری و رمز فقط در حافظه موقت نگه داشته می‌شوند و روی گوشی ذخیره نمی‌شوند."
+                                                : "Credentials stay strictly in memory for this session and are never saved to disk.";
+                                            font-family: root.ui-font-family;
+                                            font-size: 9.5px;
+                                            color: Tokens.text-muted;
+                                            wrap: word-wrap;
+                                            horizontal-alignment: root.is-persian ? right : left;
+                                        }
+                                    }
                                 }
 
                                 if root.show-advanced-headers: VerticalLayout {

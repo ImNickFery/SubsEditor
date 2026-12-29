@@ -220,7 +220,7 @@ export component SettingsSheet inherits Rectangle {
     in-out property <int> active-tab: 0;
 
     // Auto-update state
-    in property <string> current-version: "V0.1.3";
+    in property <string> current-version: "V0.1.4";
     in property <bool> auto-check-updates: true;
     in property <bool> update-available: false;
     in property <string> update-tag: "";
@@ -1090,7 +1090,7 @@ export component SettingsSheet inherits Rectangle {
                                         alignment: center;
                                         spacing: 3px;
                                         Text {
-                                            text: root.is-persian ? "HD (پیشنهادی)" : "HD";
+                                            text: "HD";
                                             font-family: root.ui-font-family;
                                             font-size: 12.5px;
                                             font-weight: root.playback-quality == 1 ? 600 : 400;
@@ -1098,7 +1098,8 @@ export component SettingsSheet inherits Rectangle {
                                             horizontal-alignment: center;
                                         }
                                         Text {
-                                            text: "720p · 24fps";
+                                            text: root.is-persian ? "720p · پیشنهادی" : "720p · 24fps";
+                                            font-family: root.ui-font-family;
                                             font-size: 10px;
                                             color: root.playback-quality == 1 ? Tokens.qc-ok : Tokens.text-muted;
                                             horizontal-alignment: center;

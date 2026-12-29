@@ -102,7 +102,7 @@ export component AppWindow inherits Window {
     in property <int> sub-font-en-idx: 0;
 
     // Auto-update state
-    in property <string> current-version: "V0.1.3";
+    in property <string> current-version: "V0.1.4";
     in property <bool> follow-timeline: true;
     in property <bool> editor-auto-correct: false;
     in property <int> playback-quality: 1;
@@ -142,6 +142,10 @@ export component AppWindow inherits Window {
     in-out property <string> online-referer-input: "";
     in-out property <string> online-cookie-input: "";
     in-out property <string> online-ua-input: "";
+    in-out property <string> online-username-input: "";
+    in-out property <string> online-password-input: "";
+    in property <bool> online-auth-required: false;
+    in property <string> online-auth-realm: "";
     in property <bool> online-connecting: false;
     in property <bool> online-connected: false;
     in property <[SubTrackData]> embedded-tracks;
@@ -355,7 +359,8 @@ export component AppWindow inherits Window {
     callback vt-cancel-job();
     callback close-import();
     callback pick-video();
-    callback connect-online-video(string, string, string, string);
+    callback connect-online-video(string, string, string, string, string, string);
+    callback cancel-online-auth();
     callback pick-ref-sub();
     callback pick-trans-sub();
     callback use-embedded-track-main(int);
@@ -751,6 +756,10 @@ export component AppWindow inherits Window {
                 online-referer-input <=> root.online-referer-input;
                 online-cookie-input <=> root.online-cookie-input;
                 online-ua-input <=> root.online-ua-input;
+                online-username-input <=> root.online-username-input;
+                online-password-input <=> root.online-password-input;
+                online-auth-required: root.online-auth-required;
+                online-auth-realm: root.online-auth-realm;
                 online-connecting: root.online-connecting;
                 online-connected: root.online-connected;
                 embedded-tracks: root.embedded-tracks;
@@ -758,7 +767,8 @@ export component AppWindow inherits Window {
                 selected-ref-track: root.selected-ref-track;
                 close => { root.close-import(); }
                 pick-video => { root.pick-video(); }
-                connect-online-video(u, r, c, ua) => { root.connect-online-video(u, r, c, ua); }
+                connect-online-video(u, r, c, ua, user, pass) => { root.connect-online-video(u, r, c, ua, user, pass); }
+                cancel-online-auth => { root.cancel-online-auth(); }
                 pick-ref-sub => { root.pick-ref-sub(); }
                 pick-trans-sub => { root.pick-trans-sub(); }
                 use-embedded-track-main(idx) => { root.use-embedded-track-main(idx); }

@@ -23,8 +23,8 @@ use media_engine::{
     extract_or_load_audio_waveform, ffmpeg_status_label, probe_video, raw_frame_to_image,
 };
 use online_stream::{
-    OnlineStreamHeaders, OnlineStreamProxy, ResolvedOnlineMedia, extract_display_name,
-    format_stream_bytes, is_remote_url,
+    OnlineErrorKind, OnlineStreamHeaders, OnlineStreamProxy, ResolvedOnlineMedia,
+    extract_display_name, extract_url_credentials, format_stream_bytes, is_remote_url,
 };
 use playback_engine::PlaybackEngine;
 use slint::{Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, VecModel, Weak};
@@ -153,6 +153,9 @@ struct UiState {
     video_online_seekable: bool,
     video_online_hls: bool,
     video_online_connecting: bool,
+    online_open_when_connected: bool,
+    online_auth_required: bool,
+    online_auth_realm: String,
     video_online_headers: OnlineStreamHeaders,
     online_wf_enabled: bool,
     online_wf_start_ms: i64,
@@ -275,6 +278,9 @@ impl UiState {
             video_online_seekable: true,
             video_online_hls: false,
             video_online_connecting: false,
+            online_open_when_connected: false,
+            online_auth_required: false,
+            online_auth_realm: String::new(),
             video_online_headers: OnlineStreamHeaders::default(),
             online_wf_enabled: true,
             online_wf_start_ms: 0,
@@ -2469,6 +2475,8 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
     ui.set_online_wf_loading(state.online_wf_loading);
     ui.set_online_connected(state.video_is_online && state.video_path.is_some());
     ui.set_online_connecting(state.video_online_connecting);
+    ui.set_online_auth_required(state.online_auth_required);
+    ui.set_online_auth_realm(SharedString::from(state.online_auth_realm.as_str()));
     ui.set_video_path(SharedString::from(if state.video_is_online {
         state.video_online_url.clone()
     } else {
@@ -2779,14 +2787,14 @@ fn spawn_online_waveform_window(
 }
 type SharedBrowserSearch = Arc<Mutex<Option<(u64, FileSearchResult)>>>;
 
-type SharedOnlineConnect =
-    Arc<Mutex<Option<(u64, Result<(ResolvedOnlineMedia, Option<VideoProbe>, bool), String>)>>>;
+type SharedOnlineConnect = Arc<
+    Mutex<Option<(u64, Result<(ResolvedOnlineMedia, Option<VideoProbe>, bool), OnlineErrorKind>)>>,
+>;
 
 fn spawn_online_connect_job(
     raw_url: String,
     headers: OnlineStreamHeaders,
     quality: PlaybackQuality,
-    is_persian: bool,
     from_recent: bool,
     slot: SharedOnlineConnect,
     gen_counter: Arc<AtomicU64>,
@@ -2794,11 +2802,8 @@ fn spawn_online_connect_job(
     let my_gen = gen_counter.fetch_add(1, Ordering::SeqCst) + 1;
     std::thread::spawn(move || {
         let outcome = OnlineStreamProxy::global()
-            .and_then(|proxy| {
-                proxy
-                    .open_url(&raw_url, headers, quality)
-                    .map_err(|e| e.localized_message(is_persian))
-            })
+            .map_err(OnlineErrorKind::Network)
+            .and_then(|proxy| proxy.open_url(&raw_url, headers, quality))
             .map(|resolved| {
                 let probe_opt = probe_video(&PathBuf::from(&resolved.proxy_url)).ok();
                 (resolved, probe_opt, from_recent)
@@ -2996,6 +3001,8 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 {
                     let mut s = st.borrow_mut();
                     let is_fa = s.settings.ui_persian;
+                    let auto_open = s.online_open_when_connected;
+                    s.online_open_when_connected = false;
                     s.video_online_connecting = false;
                     match result {
                         Ok((resolved, probe_opt, from_recent)) => {
@@ -3005,6 +3012,8 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                             s.video_online_url = resolved.original_url.clone();
                             s.video_online_seekable = resolved.supports_seek;
                             s.video_online_hls = resolved.is_hls;
+                            s.online_auth_required = false;
+                            s.online_auth_realm.clear();
                             s.real_waveform = None;
                             s.real_vad.clear();
                             s.online_wf_start_ms = 0;
@@ -3064,12 +3073,30 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                             );
                             s.save_active_project_snapshot(false);
                             if let Some(u) = uw.upgrade() {
+                                u.set_online_password_input(SharedString::from(""));
+                                u.set_online_url_input(SharedString::from(
+                                    resolved.original_url.as_str(),
+                                ));
                                 u.set_embedded_tracks(ModelRc::new(VecModel::from(
                                     Vec::<SubTrackData>::new(),
                                 )));
                                 u.set_import_status_error(false);
                                 u.set_import_status(SharedString::from(summary.as_str()));
-                                sync_to_window(&u, &s);
+                                if auto_open {
+                                    let ref_only = s.import_picked_ref && !s.import_picked_trans;
+                                    if ref_only && s.ref_sub.is_some() {
+                                        s.mobile_tab = 1;
+                                        s.browse_filter = 0;
+                                    }
+                                    u.set_import_open(false);
+                                    u.set_in_editor(true);
+                                    sync_to_window(&u, &s);
+                                    if !ref_only {
+                                        request_browse_scroll_to_active(&u, &mut s);
+                                    }
+                                } else {
+                                    sync_to_window(&u, &s);
+                                }
                                 show_toast(
                                     &u,
                                     if from_recent {
@@ -3085,8 +3112,32 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                                 );
                             }
                         }
-                        Err(msg) => {
+                        Err(err) => {
+                            let msg = err.localized_message(is_fa);
+                            let open_auth_ui = matches!(
+                                &err,
+                                OnlineErrorKind::AuthChallenge {
+                                    digest_only: false,
+                                    ..
+                                }
+                            );
+                            if let OnlineErrorKind::AuthChallenge {
+                                realm,
+                                digest_only,
+                                ..
+                            } = err
+                            {
+                                s.online_auth_required = !digest_only;
+                                s.online_auth_realm = realm;
+                            } else {
+                                s.online_auth_required = false;
+                                s.online_auth_realm.clear();
+                            }
                             if let Some(u) = uw.upgrade() {
+                                if open_auth_ui {
+                                    u.set_video_source_mode(1);
+                                    u.set_import_open(true);
+                                }
                                 u.set_import_status_error(true);
                                 u.set_import_status(SharedString::from(msg.as_str()));
                                 sync_to_window(&u, &s);
@@ -3636,7 +3687,6 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                     rec.video_path.clone(),
                     s.video_online_headers.clone(),
                     s.settings.playback_quality,
-                    is_fa,
                     true,
                     Arc::clone(&so),
                     Arc::clone(&og),
@@ -3964,8 +4014,10 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         });
     }
     {
+        let st = Rc::clone(&state);
         let uw = ui_weak.clone();
         ui.on_close_import(move || {
+            st.borrow_mut().online_open_when_connected = false;
             if let Some(u) = uw.upgrade() {
                 u.set_import_open(false);
             }
@@ -4689,9 +4741,59 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
     }
     {
         let st = Rc::clone(&state);
+        let pb = Rc::clone(&playback);
+        let so = Arc::clone(&shared_online_connect);
+        let og = Arc::clone(&online_gen);
+        let wg = Arc::clone(&waveform_gen);
         let uw = ui_weak.clone();
         ui.on_open_imported_project(move || {
             let mut s = st.borrow_mut();
+            let is_fa = s.settings.ui_persian;
+            // If user pasted an online link and pressed "Open in Editor" directly without first
+            // pressing "Check & Stream Online", connect automatically and open once verified!
+            if let Some(u) = uw.upgrade()
+                && u.get_video_source_mode() == 1
+            {
+                let raw_url = u.get_online_url_input().trim().to_string();
+                let (clean_url, _) = extract_url_credentials(&raw_url);
+                let already_connected = s.video_is_online
+                    && s.video_path.is_some()
+                    && !clean_url.is_empty()
+                    && s.video_online_url == clean_url;
+                if !raw_url.is_empty() && !already_connected {
+                    if s.is_playing {
+                        stop_playback_session(&mut s, &pb);
+                    }
+                    wg.fetch_add(1, Ordering::SeqCst);
+                    let headers = OnlineStreamHeaders {
+                        referer: u.get_online_referer_input().to_string(),
+                        cookie: u.get_online_cookie_input().to_string(),
+                        user_agent: u.get_online_ua_input().to_string(),
+                        username: u.get_online_username_input().to_string(),
+                        password: u.get_online_password_input().to_string(),
+                    };
+                    s.video_online_headers = headers.clone();
+                    s.video_online_connecting = true;
+                    s.online_open_when_connected = true;
+                    let quality = s.settings.playback_quality;
+                    u.set_import_status_error(false);
+                    u.set_import_status(SharedString::from(if is_fa {
+                        "در حال بررسی لینک و اتصال..."
+                    } else {
+                        "Probing URL & connecting..."
+                    }));
+                    u.set_online_connecting(true);
+                    spawn_online_connect_job(
+                        raw_url,
+                        headers,
+                        quality,
+                        false,
+                        Arc::clone(&so),
+                        Arc::clone(&og),
+                    );
+                    return;
+                }
+            }
             let ref_only = s.import_picked_ref && !s.import_picked_trans;
             if ref_only && s.ref_sub.is_some() {
                 s.mobile_tab = 1; // Jump straight into Translate with Reference card visible!
@@ -4794,7 +4896,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         let so = Arc::clone(&shared_online_connect);
         let og = Arc::clone(&online_gen);
         let uw = ui_weak.clone();
-        ui.on_connect_online_video(move |raw_url, referer, cookie, ua| {
+        ui.on_connect_online_video(move |raw_url, referer, cookie, ua, username, password| {
             let url = raw_url.trim().to_string();
             let mut s = st.borrow_mut();
             let is_fa = s.settings.ui_persian;
@@ -4817,9 +4919,12 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 referer: referer.to_string(),
                 cookie: cookie.to_string(),
                 user_agent: ua.to_string(),
+                username: username.to_string(),
+                password: password.to_string(),
             };
             s.video_online_headers = headers.clone();
             s.video_online_connecting = true;
+            s.online_open_when_connected = false;
             let quality = s.settings.playback_quality;
             if let Some(u) = uw.upgrade() {
                 u.set_import_status_error(false);
@@ -4834,11 +4939,27 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 url,
                 headers,
                 quality,
-                is_fa,
                 false,
                 Arc::clone(&so),
                 Arc::clone(&og),
             );
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_cancel_online_auth(move || {
+            let mut s = st.borrow_mut();
+            s.online_auth_required = false;
+            s.online_auth_realm.clear();
+            s.online_open_when_connected = false;
+            s.video_online_headers.username.clear();
+            s.video_online_headers.password.clear();
+            if let Some(u) = uw.upgrade() {
+                u.set_online_auth_required(false);
+                u.set_online_auth_realm(SharedString::from(""));
+                u.set_online_password_input(SharedString::from(""));
+            }
         });
     }
     open_browser_for!(on_pick_ref_sub, BrowsePurpose::ReferenceSub);
@@ -5455,6 +5576,11 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                     s.video_online_seekable = true;
                     s.video_online_hls = false;
                     s.video_online_connecting = false;
+                    s.online_open_when_connected = false;
+                    s.online_auth_required = false;
+                    s.online_auth_realm.clear();
+                    s.video_online_headers.username.clear();
+                    s.video_online_headers.password.clear();
                     s.video_path = Some(path.clone());
                     s.real_waveform = None;
                     s.real_vad.clear();
