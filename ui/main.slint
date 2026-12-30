@@ -11,7 +11,7 @@ import "./fonts/Ravi-Regular.ttf";
 import "./fonts/Ravi-Bold.ttf";
 import "./fonts/FarKhodkar-Regular.ttf";
 
-import { Tokens, CueRowData, ProjectItemData, QcIssueItemData, FontOptionData, DirEntryData, ShortcutData, TxtRangeChipData, SubTrackData, SearchHitData, AttachedSubData, RulerTickData, WaveformBlockLabel, OverlaySpanData, OverlayLineData, OverlayCueData, AssStyleItemData, GuideLessonData, GuideChapterData } from "tokens.slint";
+import { Tokens, CueRowData, ProjectItemData, QcIssueItemData, FontOptionData, DirEntryData, ShortcutData, TxtRangeChipData, SubTrackData, SearchHitData, AttachedSubData, RulerTickData, WaveformBlockLabel, OverlaySpanData, OverlayLineData, OverlayCueData, AssStyleItemData, GuideLessonData, GuideChapterData, DeleteCueRowData } from "tokens.slint";
 import { ProjectHubScreen } from "screens/project_hub.slint";
 import { EditorScreen } from "screens/editor.slint";
 import { SettingsSheet } from "screens/settings_sheet.slint";
@@ -27,8 +27,9 @@ import { GuideSheet } from "screens/guide_view.slint";
 import { AboutSheet } from "screens/about_sheet.slint";
 import { SpeedPickerSheet } from "screens/speed_sheet.slint";
 import { TxtToolSheet } from "screens/txt_tool_sheet.slint";
+import { DeleteCuesSheet } from "screens/delete_cues_sheet.slint";
 
-export { Tokens, CueRowData, ProjectItemData, QcIssueItemData, FontOptionData, DirEntryData, ShortcutData, TxtRangeChipData, SubTrackData, SearchHitData, AttachedSubData, RulerTickData, WaveformBlockLabel, OverlaySpanData, OverlayLineData, OverlayCueData, AssStyleItemData, GuideLessonData, GuideChapterData }
+export { Tokens, CueRowData, ProjectItemData, QcIssueItemData, FontOptionData, DirEntryData, ShortcutData, TxtRangeChipData, SubTrackData, SearchHitData, AttachedSubData, RulerTickData, WaveformBlockLabel, OverlaySpanData, OverlayLineData, OverlayCueData, AssStyleItemData, GuideLessonData, GuideChapterData, DeleteCueRowData }
 
 export component AppWindow inherits Window {
     title: "Subs Editor";
@@ -57,6 +58,7 @@ export component AppWindow inherits Window {
     in-out property <bool> import-open: false;
     in-out property <bool> browser-open: false;
     in-out property <bool> export-open: false;
+    in-out property <bool> delete-cues-open: false;
     in-out property <bool> sync-open: false;
     in-out property <bool> search-open: false;
     in-out property <bool> goto-open: false;
@@ -77,6 +79,7 @@ export component AppWindow inherits Window {
     changed settings-open => { if (!root.settings-open) { root-focus.focus(); } }
     changed import-open => { if (!root.import-open) { root-focus.focus(); } }
     changed export-open => { if (!root.export-open) { root-focus.focus(); } }
+    changed delete-cues-open => { if (!root.delete-cues-open) { root-focus.focus(); } }
     changed sync-open => { if (!root.sync-open) { root-focus.focus(); } }
     changed search-open => { if (!root.search-open) { root-focus.focus(); } }
     changed goto-open => { if (!root.goto-open) { root-focus.focus(); } }
@@ -92,6 +95,13 @@ export component AppWindow inherits Window {
     in property <string> active-font-family: "Vazirmatn";
     in property <bool> active-is-rtl: false;
     in property <int> sub-dir-mode: 0; // 0=Auto, 1=RTL, 2=LTR
+    in property <bool> rtl-player-punct-preview: false;
+    in property <string> active-player-preview: "";
+    in property <bool> has-unsaved-changes: false;
+    in property <bool> has-disk-sub-path: false;
+    in property <string> disk-sub-name: "";
+    in property <string> disk-sub-path-display: "";
+    in property <string> disk-sub-meta: "";
 
     // Font picker state
     in property <[FontOptionData]> fa-fonts;
@@ -102,7 +112,7 @@ export component AppWindow inherits Window {
     in property <int> sub-font-en-idx: 0;
 
     // Auto-update state
-    in property <string> current-version: "V0.1.4";
+    in property <string> current-version: "V0.1.5";
     in property <bool> follow-timeline: true;
     in property <bool> editor-auto-correct: false;
     in property <int> playback-quality: 1;
@@ -217,6 +227,33 @@ export component AppWindow inherits Window {
     in-out property <int> goto-mode: 0;
     in-out property <string> goto-query: "";
     in property <string> goto-error: "";
+
+    // Bulk / Selective Cue Deletion modal state
+    in property <int> delete-cues-tab: 0;
+    in property <int> delete-cues-selected-count: 0;
+    in property <int> delete-cues-filtered-count: 0;
+    in property <bool> delete-cues-selected-only: false;
+    in-out property <string> delete-cues-filter-text: "";
+    in-out property <string> delete-cues-quick-from: "1";
+    in-out property <string> delete-cues-quick-to: "10";
+    in property <int> delete-cues-page-index: 0;
+    in property <int> delete-cues-page-count: 1;
+    in property <string> delete-cues-page-label: "";
+    in property <[DeleteCueRowData]> delete-cues-rows;
+    in-out property <string> delete-cues-range-from: "1";
+    in-out property <string> delete-cues-range-to: "1";
+    in property <bool> delete-cues-range-valid: false;
+    in property <int> delete-cues-range-count: 0;
+    in property <int> delete-cues-range-remaining: 0;
+    in property <string> delete-cues-range-error: "";
+    in property <string> delete-cues-range-first-meta: "";
+    in property <string> delete-cues-range-first-text: "";
+    in property <bool> delete-cues-range-first-rtl: false;
+    in property <string> delete-cues-range-first-font: "";
+    in property <string> delete-cues-range-last-meta: "";
+    in property <string> delete-cues-range-last-text: "";
+    in property <bool> delete-cues-range-last-rtl: false;
+    in property <string> delete-cues-range-last-font: "";
 
     // Sync & Shift state
     in property <int> shift-scope: 0;
@@ -508,6 +545,24 @@ export component AppWindow inherits Window {
     callback goto-first();
     callback goto-last();
     callback goto-first-untranslated();
+    callback save-in-place();
+    callback toggle-rtl-player-punct-preview();
+    callback open-bulk-delete();
+    callback close-bulk-delete();
+    callback delete-cues-set-tab(int);
+    callback delete-cues-filter-changed(string);
+    callback delete-cues-toggle-selected-only();
+    callback delete-cues-toggle-row(int);
+    callback delete-cues-select-all-visible();
+    callback delete-cues-deselect-all();
+    callback delete-cues-invert-visible();
+    callback delete-cues-add-quick-range(string, string);
+    callback delete-cues-prev-page();
+    callback delete-cues-next-page();
+    callback delete-cues-range-changed(string, string);
+    callback delete-cues-review-range(string, string);
+    callback delete-cues-execute-selected();
+    callback delete-cues-execute-range(string, string);
     callback handle-back() -> bool;
 
     root-focus := FocusScope {
@@ -527,6 +582,10 @@ export component AppWindow inherits Window {
             }
             if (ev.modifiers.control && (ev.text == "g" || ev.text == "G") && root.in-editor && root.total-cue-count > 0) {
                 root.open-goto();
+                return accept;
+            }
+            if (ev.modifiers.control && (ev.text == "s" || ev.text == "S") && root.in-editor) {
+                root.save-in-place();
                 return accept;
             }
             return reject;
@@ -595,6 +654,9 @@ export component AppWindow inherits Window {
                 sub-dir-mode: root.sub-dir-mode;
                 file-name: root.file-name;
                 file-meta: root.file-meta;
+                has-unsaved-changes: root.has-unsaved-changes;
+                has-disk-sub-path: root.has-disk-sub-path;
+                rtl-player-punct-preview: root.rtl-player-punct-preview;
                 current-version: root.current-version;
                 drawer-open <=> root.editor-drawer-open;
                 qc-sheet-open <=> root.editor-qc-open;
@@ -620,6 +682,7 @@ export component AppWindow inherits Window {
                 active-cue-id: root.active-cue-id;
                 active-text <=> root.active-text;
                 active-preview-line: root.active-preview-line;
+                active-player-preview: root.active-player-preview;
                 active-ref: root.active-ref;
                 active-ref-single-line: root.active-ref-single-line;
                 active-has-color: root.active-has-color;
@@ -694,7 +757,10 @@ export component AppWindow inherits Window {
                 open-settings => { root.open-settings(); }
                 open-guide => { root.open-guide(); }
                 open-about => { root.open-about(); }
+                save-in-place => { root.save-in-place(); }
                 open-export => { root.open-export(); }
+                open-bulk-delete => { root.open-bulk-delete(); }
+                toggle-rtl-player-punct-preview => { root.toggle-rtl-player-punct-preview(); }
                 open-sync => { root.open-sync(); }
                 open-search => { root.open-search(); }
                 open-goto => { root.open-goto(); }
@@ -781,6 +847,11 @@ export component AppWindow inherits Window {
                 width: 100%; height: 100%;
                 is-persian: root.is-persian;
                 ui-font-family: root.ui-font-family;
+                has-disk-sub-path: root.has-disk-sub-path;
+                disk-sub-name: root.disk-sub-name;
+                disk-sub-path-display: root.disk-sub-path-display;
+                disk-sub-meta: root.disk-sub-meta;
+                has-unsaved-changes: root.has-unsaved-changes;
                 format-idx: root.export-format-idx;
                 encoding-idx: root.export-encoding-idx;
                 rtl-mode-idx: root.export-rtl-mode-idx;
@@ -796,6 +867,7 @@ export component AppWindow inherits Window {
                 txt-truncated: root.export-txt-truncated;
                 txt-copied: root.export-txt-copied;
                 close => { root.close-export(); }
+                save-in-place => { root.save-in-place(); }
                 set-format(i) => { root.export-set-format(i); }
                 set-encoding(i) => { root.export-set-encoding(i); }
                 set-rtl-mode(i) => { root.export-set-rtl-mode(i); }
@@ -804,6 +876,53 @@ export component AppWindow inherits Window {
                 copy-txt => { root.export-copy-txt(); }
                 pick-folder => { root.export-pick-folder(); }
                 perform-export(name) => { root.perform-export(name); }
+            }
+
+            if root.delete-cues-open: DeleteCuesSheet {
+                width: 100%; height: 100%;
+                is-persian: root.is-persian;
+                ui-font-family: root.ui-font-family;
+                active-tab: root.delete-cues-tab;
+                total-cues: root.total-cue-count;
+                selected-count: root.delete-cues-selected-count;
+                filtered-count: root.delete-cues-filtered-count;
+                selected-only: root.delete-cues-selected-only;
+                filter-text <=> root.delete-cues-filter-text;
+                quick-range-from <=> root.delete-cues-quick-from;
+                quick-range-to <=> root.delete-cues-quick-to;
+                page-index: root.delete-cues-page-index;
+                page-count: root.delete-cues-page-count;
+                page-label: root.delete-cues-page-label;
+                rows: root.delete-cues-rows;
+                range-from <=> root.delete-cues-range-from;
+                range-to <=> root.delete-cues-range-to;
+                range-valid: root.delete-cues-range-valid;
+                range-count: root.delete-cues-range-count;
+                range-remaining: root.delete-cues-range-remaining;
+                range-error: root.delete-cues-range-error;
+                range-first-meta: root.delete-cues-range-first-meta;
+                range-first-text: root.delete-cues-range-first-text;
+                range-first-rtl: root.delete-cues-range-first-rtl;
+                range-first-font: root.delete-cues-range-first-font;
+                range-last-meta: root.delete-cues-range-last-meta;
+                range-last-text: root.delete-cues-range-last-text;
+                range-last-rtl: root.delete-cues-range-last-rtl;
+                range-last-font: root.delete-cues-range-last-font;
+                close => { root.close-bulk-delete(); }
+                set-tab(t) => { root.delete-cues-set-tab(t); }
+                filter-changed(q) => { root.delete-cues-filter-changed(q); }
+                toggle-selected-only => { root.delete-cues-toggle-selected-only(); }
+                toggle-row(id) => { root.delete-cues-toggle-row(id); }
+                select-all-visible => { root.delete-cues-select-all-visible(); }
+                deselect-all => { root.delete-cues-deselect-all(); }
+                invert-visible => { root.delete-cues-invert-visible(); }
+                add-quick-range(f, t) => { root.delete-cues-add-quick-range(f, t); }
+                prev-page => { root.delete-cues-prev-page(); }
+                next-page => { root.delete-cues-next-page(); }
+                range-changed(f, t) => { root.delete-cues-range-changed(f, t); }
+                review-range-in-list(f, t) => { root.delete-cues-review-range(f, t); }
+                delete-selected => { root.delete-cues-execute-selected(); }
+                delete-range(f, t) => { root.delete-cues-execute-range(f, t); }
             }
 
             if root.styles-open: StylesSheet {
@@ -929,6 +1048,7 @@ export component AppWindow inherits Window {
                 sub-font-fa-idx: root.sub-font-fa-idx;
                 sub-font-en-idx: root.sub-font-en-idx;
                 sub-dir-mode: root.sub-dir-mode;
+                rtl-player-punct-preview: root.rtl-player-punct-preview;
                 follow-timeline: root.follow-timeline;
                 editor-auto-correct: root.editor-auto-correct;
                 playback-quality: root.playback-quality;
@@ -957,6 +1077,7 @@ export component AppWindow inherits Window {
                 pick-sub-font-fa(i) => { root.pick-sub-font-fa(i); }
                 pick-sub-font-en(i) => { root.pick-sub-font-en(i); }
                 set-sub-dir-mode(m) => { root.set-sub-dir-mode(m); }
+                toggle-rtl-player-punct-preview => { root.toggle-rtl-player-punct-preview(); }
                 toggle-follow-timeline => { root.toggle-follow-timeline(); }
                 toggle-editor-auto-correct => { root.toggle-editor-auto-correct(); }
                 set-playback-quality(q) => { root.set-playback-quality(q); }

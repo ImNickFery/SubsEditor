@@ -1,12 +1,17 @@
 import { Tokens } from "../tokens.slint";
-import { CloseIcon, ExportIcon, FolderIcon, CopyIcon, CheckIcon } from "../components/icons.slint";
+import { CloseIcon, ExportIcon, FolderIcon, CopyIcon, CheckIcon, SaveIcon } from "../components/icons.slint";
 
-// Export anywhere sheet: Format (SRT/ASS/VTT/TXT), Encoding (UTF-8 / UTF-8 BOM / Win-1256),
-// Persian/RTL control markers (Clean / RLM / RLE+PDF), custom filename, any target folder,
-// plus a GitHub-style copyable preview box when TXT is selected.
+// Save & Export sheet:
+// 1. Direct 1-tap Save In-Place back onto the currently open subtitle file (when backed by disk)
+// 2. Full Export as New File (SRT/ASS/VTT/TXT, encoding, BiDi markers, style stripping, copyable TXT preview)
 export component ExportSheet inherits Rectangle {
     in property <bool> is-persian: false;
     in property <string> ui-font-family: "";
+    in property <bool> has-disk-sub-path: false;
+    in property <string> disk-sub-name: "";
+    in property <string> disk-sub-path-display: "";
+    in property <string> disk-sub-meta: "";
+    in property <bool> has-unsaved-changes: false;
     in property <int> format-idx: 0;   // 0=SRT, 1=ASS, 2=VTT, 3=TXT
     in property <int> encoding-idx: 0; // 0=UTF-8, 1=UTF-8 BOM, 2=Windows-1256
     in property <int> rtl-mode-idx: 0; // 0=Clean, 1=RLM, 2=RLE+PDF
@@ -23,6 +28,7 @@ export component ExportSheet inherits Rectangle {
     in property <bool> txt-copied: false;
 
     callback close();
+    callback save-in-place();
     callback set-format(int);
     callback set-encoding(int);
     callback set-rtl-mode(int);
@@ -37,7 +43,7 @@ export component ExportSheet inherits Rectangle {
 
     Rectangle {
         width: Math.min(parent.width - 24px, 520px);
-        height: Math.min(parent.height - 28px, root.format-idx == 3 ? 680px : 560px);
+        height: Math.min(parent.height - 28px, root.format-idx == 3 ? 710px : (root.has-disk-sub-path ? 650px : 580px));
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         border-radius: Tokens.radius-xl;
@@ -53,22 +59,34 @@ export component ExportSheet inherits Rectangle {
                 height: 52px;
                 background: Tokens.bg-deep;
                 HorizontalLayout {
-                    padding-left: 16px;
-                    padding-right: 4px;
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    spacing: 8px;
+                    if root.is-persian: Rectangle {
+                        width: 36px; height: 36px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: Tokens.radius-md;
+                        background: e-cl-fa.pressed ? Tokens.bg-active : transparent;
+                        CloseIcon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.text-secondary; }
+                        e-cl-fa := TouchArea { clicked => { root.close(); } }
+                    }
                     Text {
-                        text: root.is-persian ? "خروجی گرفتن از زیرنویس" : "Export Subtitle";
+                        text: root.is-persian ? "ذخیره و خروجی زیرنویس" : "Save & Export Subtitle";
                         font-family: root.ui-font-family;
                         font-size: 15px;
-                        font-weight: 500;
+                        font-weight: 600;
                         color: Tokens.text-primary;
                         vertical-alignment: center;
                         horizontal-stretch: 1;
                         horizontal-alignment: root.is-persian ? right : left;
                     }
-                    Rectangle {
-                        width: 48px; height: 48px;
-                        CloseIcon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; }
-                        TouchArea { clicked => { root.close(); } }
+                    if !root.is-persian: Rectangle {
+                        width: 36px; height: 36px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: Tokens.radius-md;
+                        background: e-cl-en.pressed ? Tokens.bg-active : transparent;
+                        CloseIcon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.text-secondary; }
+                        e-cl-en := TouchArea { clicked => { root.close(); } }
                     }
                 }
             }
@@ -82,6 +100,110 @@ export component ExportSheet inherits Rectangle {
                     alignment: start;
                     padding: 16px;
                     spacing: 12px;
+
+                    // Option 1: Direct Save In-Place onto the original opened file
+                    if root.has-disk-sub-path: Rectangle {
+                        border-radius: Tokens.radius-lg;
+                        background: Tokens.bg-base;
+                        border-width: 1px;
+                        border-color: root.has-unsaved-changes ? Tokens.qc-warn : Tokens.chip-ok-border;
+                        height: save-orig-col.preferred-height;
+                        clip: true;
+
+                        save-orig-col := VerticalLayout {
+                            padding: 12px;
+                            spacing: 8px;
+
+                            HorizontalLayout {
+                                spacing: 8px;
+                                if root.is-persian && root.has-unsaved-changes: Rectangle {
+                                    height: 20px;
+                                    border-radius: Tokens.radius-xs;
+                                    background: Tokens.warn-tint-bg;
+                                    border-width: 1px;
+                                    border-color: Tokens.qc-warn;
+                                    HorizontalLayout {
+                                        padding-left: 6px; padding-right: 6px;
+                                        Text { text: "ذخیره نشده"; font-family: root.ui-font-family; font-size: 9.5px; font-weight: 600; color: Tokens.qc-warn; vertical-alignment: center; }
+                                    }
+                                }
+                                Text {
+                                    text: root.is-persian ? "ذخیره مستقیم روی فایل اصلی" : "Save directly to original file";
+                                    font-family: root.ui-font-family;
+                                    font-size: 12.5px;
+                                    font-weight: 600;
+                                    color: Tokens.text-primary;
+                                    horizontal-stretch: 1;
+                                    vertical-alignment: center;
+                                    horizontal-alignment: root.is-persian ? right : left;
+                                }
+                                if !root.is-persian && root.has-unsaved-changes: Rectangle {
+                                    height: 20px;
+                                    border-radius: Tokens.radius-xs;
+                                    background: Tokens.warn-tint-bg;
+                                    border-width: 1px;
+                                    border-color: Tokens.qc-warn;
+                                    HorizontalLayout {
+                                        padding-left: 6px; padding-right: 6px;
+                                        Text { text: "Unsaved"; font-size: 9.5px; font-weight: 600; color: Tokens.qc-warn; vertical-alignment: center; }
+                                    }
+                                }
+                            }
+
+                            VerticalLayout {
+                                spacing: 2px;
+                                Text {
+                                    text: root.disk-sub-name + (root.disk-sub-meta != "" ? (" · " + root.disk-sub-meta) : "");
+                                    font-size: 11.5px;
+                                    font-weight: 500;
+                                    color: Tokens.text-secondary;
+                                    overflow: elide;
+                                }
+                                if root.disk-sub-path-display != "": Text {
+                                    text: root.disk-sub-path-display;
+                                    font-size: 10px;
+                                    color: Tokens.text-muted;
+                                    overflow: elide;
+                                }
+                            }
+
+                            Rectangle {
+                                height: 38px;
+                                border-radius: Tokens.radius-md;
+                                background: save-orig-ta.pressed ? Tokens.bg-active : Tokens.chip-ok-bg;
+                                border-width: 1px;
+                                border-color: Tokens.chip-ok-border;
+                                HorizontalLayout {
+                                    alignment: center;
+                                    spacing: 8px;
+                                    SaveIcon { width: 16px; height: 16px; y: (parent.height - self.height) / 2; icon-color: Tokens.chip-ok-text; }
+                                    Text {
+                                        text: root.is-persian ? "ذخیره تغییرات روی فایل اصلی" : "Save changes to original";
+                                        font-family: root.ui-font-family;
+                                        font-size: 12.5px;
+                                        font-weight: 600;
+                                        color: Tokens.chip-ok-text;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                                save-orig-ta := TouchArea { clicked => { root.save-in-place(); } }
+                            }
+                        }
+                    }
+
+                    // Visual divider between Save In-Place and Export As New File
+                    if root.has-disk-sub-path: HorizontalLayout {
+                        spacing: 8px;
+                        Rectangle { horizontal-stretch: 1; height: 1px; y: 8px; background: Tokens.border-hairline; }
+                        Text {
+                            text: root.is-persian ? "یا خروجی به عنوان فایل جدید" : "Or export as a new file";
+                            font-family: root.ui-font-family;
+                            font-size: 11px;
+                            color: Tokens.text-muted;
+                            vertical-alignment: center;
+                        }
+                        Rectangle { horizontal-stretch: 1; height: 1px; y: 8px; background: Tokens.border-hairline; }
+                    }
 
                     // Format
                     Text { text: root.is-persian ? "فرمت خروجی" : "Format"; font-family: root.ui-font-family; font-size: 12px; color: Tokens.text-muted; horizontal-alignment: root.is-persian ? right : left; }
@@ -407,7 +529,7 @@ export component ExportSheet inherits Rectangle {
                             spacing: 8px;
                             ExportIcon { y: (parent.height - self.height) / 2; icon-color: Tokens.text-on-primary; }
                             Text {
-                                text: root.is-persian ? "ذخیره خروجی" : "Export Now";
+                                text: root.is-persian ? "خروجی فایل جدید" : "Export New File";
                                 font-family: root.ui-font-family;
                                 font-size: 14px;
                                 font-weight: 500;

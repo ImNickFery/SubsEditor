@@ -22,7 +22,9 @@ pub use search_engine::{
 };
 pub use settings::{
     AppSettings, FontChoice, LATIN_FONTS, PERSIAN_FONTS, PlaybackQuality, TextDirection,
-    ThemeMode, UiScalePreset, contains_rtl_script, detect_bidi_direction, wrap_bidi_text,
+    ThemeMode, UiScalePreset, contains_rtl_script, detect_bidi_direction,
+    format_subtitle_display_bidi, is_bidi_neutral_boundary_char, split_bidi_neutral_boundaries,
+    wrap_bidi_text,
 };
 pub use styling::{
     BulkStylePattern, BulkStyleSpec, CueRowStyleSummary, CueStyleEnvelope, CueVisualStyle,
@@ -710,6 +712,89 @@ impl AppController {
         self.subtitle.cues.get(next_idx).map(|c| c.id)
     }
 
+    /// Deletes all cues whose IDs are in `cue_ids` in **one atomic undoable transaction**.
+    ///
+    /// Returns `(deleted_count, next_active_cue_id)`. Preserves `current_active_id` if it
+    /// survived; otherwise picks the nearest surviving cue around the first deleted position.
+    pub fn delete_cues_by_ids(
+        &mut self,
+        cue_ids: &std::collections::BTreeSet<u64>,
+        current_active_id: u64,
+    ) -> (usize, Option<u64>) {
+        if cue_ids.is_empty() || self.subtitle.cues.is_empty() {
+            let cur = self
+                .subtitle
+                .cues
+                .iter()
+                .find(|c| c.id == current_active_id)
+                .map(|c| c.id)
+                .or_else(|| self.subtitle.cues.first().map(|c| c.id));
+            return (0, cur);
+        }
+        let Some(first_removed_idx) = self
+            .subtitle
+            .cues
+            .iter()
+            .position(|c| cue_ids.contains(&c.id))
+        else {
+            let cur = self
+                .subtitle
+                .cues
+                .iter()
+                .find(|c| c.id == current_active_id)
+                .map(|c| c.id)
+                .or_else(|| self.subtitle.cues.first().map(|c| c.id));
+            return (0, cur);
+        };
+        let active_survives = !cue_ids.contains(&current_active_id)
+            && self.subtitle.cues.iter().any(|c| c.id == current_active_id);
+
+        self.history.checkpoint("Delete cues", &self.subtitle);
+        let before = self.subtitle.cues.len();
+        self.subtitle.cues.retain(|c| !cue_ids.contains(&c.id));
+        let deleted = before.saturating_sub(self.subtitle.cues.len());
+
+        let next_active = if active_survives {
+            Some(current_active_id)
+        } else if self.subtitle.cues.is_empty() {
+            None
+        } else {
+            let next_idx = first_removed_idx.min(self.subtitle.cues.len() - 1);
+            Some(self.subtitle.cues[next_idx].id)
+        };
+        (deleted, next_active)
+    }
+
+    /// Deletes a 1-based inclusive range of cues (`from_1..=to_1`) in **one atomic undoable transaction**.
+    ///
+    /// Returns `(deleted_count, next_active_cue_id)`. Returns `(0, current)` without adding an
+    /// undo checkpoint if `from_1 == 0`, `to_1 < from_1`, or `from_1 > cues.len()`.
+    pub fn delete_cue_range(
+        &mut self,
+        from_1: usize,
+        to_1: usize,
+        current_active_id: u64,
+    ) -> (usize, Option<u64>) {
+        let total = self.subtitle.cues.len();
+        if total == 0 || from_1 == 0 || to_1 < from_1 || from_1 > total {
+            let cur = self
+                .subtitle
+                .cues
+                .iter()
+                .find(|c| c.id == current_active_id)
+                .map(|c| c.id)
+                .or_else(|| self.subtitle.cues.first().map(|c| c.id));
+            return (0, cur);
+        }
+        let start_idx = from_1 - 1;
+        let end_idx = (to_1 - 1).min(total - 1);
+        let ids: std::collections::BTreeSet<u64> = self.subtitle.cues[start_idx..=end_idx]
+            .iter()
+            .map(|c| c.id)
+            .collect();
+        self.delete_cues_by_ids(&ids, current_active_id)
+    }
+
     /// Runs a non-destructive search/regex preview across the current document.
     pub fn search_preview(&self, query: &SearchQuery) -> Result<SearchReport, String> {
         preview_search(&self.subtitle, query)
@@ -1098,5 +1183,67 @@ mod tests {
         assert_eq!(resolve_goto_target("1:03:20", &sub.cues), Some(1900));
 
         assert_eq!(find_first_untranslated_cue(&sub.cues), Some(1450));
+    }
+
+    #[test]
+    fn bulk_delete_selected_ids_is_single_atomic_undo() {
+        let mut ctrl = AppController::new();
+        let mut ids = Vec::new();
+        for i in 0..10u64 {
+            ids.push(ctrl.subtitle.push_cue(
+                Timestamp::from_millis((i * 2000) as i64),
+                Timestamp::from_millis((i * 2000 + 1500) as i64),
+                format!("Line {}", i + 1),
+            ));
+        }
+        let to_del: std::collections::BTreeSet<u64> = [ids[1], ids[3], ids[7]].into_iter().collect();
+        let (deleted, next_active) = ctrl.delete_cues_by_ids(&to_del, ids[3]);
+        assert_eq!(deleted, 3);
+        assert_eq!(ctrl.subtitle.cues.len(), 7);
+        assert_eq!(next_active, Some(ids[2]));
+        assert_eq!(ctrl.subtitle.cues[0].text, "Line 1");
+        assert_eq!(ctrl.subtitle.cues[1].text, "Line 3");
+
+        // Single undo restores all 3 lines at once!
+        assert!(ctrl.undo().is_some());
+        assert_eq!(ctrl.subtitle.cues.len(), 10);
+        assert_eq!(ctrl.subtitle.cues[1].text, "Line 2");
+        assert_eq!(ctrl.subtitle.cues[3].text, "Line 4");
+        assert_eq!(ctrl.subtitle.cues[7].text, "Line 8");
+    }
+
+    #[test]
+    fn bulk_delete_range_validates_and_handles_full_clear() {
+        let mut ctrl = AppController::new();
+        let mut ids = Vec::new();
+        for i in 0..6u64 {
+            ids.push(ctrl.subtitle.push_cue(
+                Timestamp::from_millis((i * 2000) as i64),
+                Timestamp::from_millis((i * 2000 + 1500) as i64),
+                format!("L{}", i + 1),
+            ));
+        }
+        // Invalid inverted range does nothing and creates no undo entry
+        assert_eq!(ctrl.delete_cue_range(4, 2, ids[0]).0, 0);
+        assert!(ctrl.undo().is_none());
+
+        // Delete 2..=4 (3 cues) while active is #1 (preserved)
+        let (d1, next1) = ctrl.delete_cue_range(2, 4, ids[0]);
+        assert_eq!(d1, 3);
+        assert_eq!(next1, Some(ids[0]));
+        assert_eq!(ctrl.subtitle.cues.len(), 3);
+        assert_eq!(ctrl.subtitle.cues[1].text, "L5");
+
+        // Delete remaining 1..=3 -> empty list, next_active = None
+        let (d2, next2) = ctrl.delete_cue_range(1, 3, ids[0]);
+        assert_eq!(d2, 3);
+        assert_eq!(next2, None);
+        assert!(ctrl.subtitle.cues.is_empty());
+
+        // Undo restores the 3 cues, second undo restores all 6
+        assert!(ctrl.undo().is_some());
+        assert_eq!(ctrl.subtitle.cues.len(), 3);
+        assert!(ctrl.undo().is_some());
+        assert_eq!(ctrl.subtitle.cues.len(), 6);
     }
 }

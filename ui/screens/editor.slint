@@ -3,7 +3,7 @@ import { CpsVuMeter } from "../components/cps_vu.slint";
 import { WaveformTimeline } from "../components/waveform.slint";
 import { VideoSubtitleOverlay } from "../components/video_overlay.slint";
 import { CueStyleBar } from "../components/style_bar.slint";
-import { UndoIcon, RedoIcon, QcFlagIcon, LockIcon, MenuIcon, GridPresetIcon, CloseIcon, SettingsIcon, ExportIcon, ChevronIcon, EditIcon, SyncIcon, SearchIcon, PlayIcon, PauseIcon, RewindIcon, HomeIcon, FolderIcon, FilmIcon, HelpIcon, InfoIcon, HashIcon, LinkIcon } from "../components/icons.slint";
+import { UndoIcon, RedoIcon, QcFlagIcon, LockIcon, MenuIcon, GridPresetIcon, CloseIcon, SettingsIcon, ExportIcon, ChevronIcon, EditIcon, SyncIcon, SearchIcon, PlayIcon, PauseIcon, RewindIcon, HomeIcon, FolderIcon, FilmIcon, HelpIcon, InfoIcon, HashIcon, LinkIcon, TrashIcon, SaveIcon, EyeIcon } from "../components/icons.slint";
 
 // Reusable mobile navigation tab bar supporting Top/Bottom placement and Left/Right handedness swap
 component MobileEditorTabBar inherits Rectangle {
@@ -190,6 +190,7 @@ component MobileVideoBlock inherits VerticalLayout {
     in property <[OverlayCueData]> overlay-bot-cues;
     in property <[OverlayCueData]> overlay-pos-cues;
     in property <int> overlay-overlap-count: 0;
+    in property <bool> rtl-player-punct-preview: false;
     in property <bool> video-is-online: false;
     in property <bool> video-online-seekable: true;
     in property <string> video-online-status-label: "";
@@ -222,6 +223,7 @@ component MobileVideoBlock inherits VerticalLayout {
             bot-cues: root.overlay-bot-cues;
             pos-cues: root.overlay-pos-cues;
             overlap-count: root.overlay-overlap-count;
+            rtl-player-punct-preview: root.rtl-player-punct-preview;
             is-persian: root.is-persian;
             ui-font-family: root.ui-font-family;
             font-size: 13px * Tokens.fs;
@@ -464,7 +466,10 @@ export component EditorScreen inherits Rectangle {
     in property <int> sub-dir-mode: 0; // 0=Auto, 1=RTL, 2=LTR
     in property <string> file-name: "";
     in property <string> file-meta: "";
-    in property <string> current-version: "V0.1.4";
+    in property <bool> has-unsaved-changes: false;
+    in property <bool> has-disk-sub-path: false;
+    in property <bool> rtl-player-punct-preview: false;
+    in property <string> current-version: "V0.1.5";
     in-out property <bool> top-bar-collapsed: false;
     in-out property <bool> drawer-open: false;
     in-out property <bool> qc-sheet-open: false;
@@ -493,6 +498,7 @@ export component EditorScreen inherits Rectangle {
     in property <int> active-cue-id: 0;
     in-out property <string> active-text: "";
     in property <string> active-preview-line: "";
+    in property <string> active-player-preview: "";
     in property <string> active-ref: "";
     in property <string> active-ref-single-line: "";
     in property <bool> active-has-color: false;
@@ -572,7 +578,10 @@ export component EditorScreen inherits Rectangle {
     callback open-settings();
     callback open-guide();
     callback open-about();
+    callback save-in-place();
     callback open-export();
+    callback open-bulk-delete();
+    callback toggle-rtl-player-punct-preview();
     callback open-sync();
     callback open-search();
     callback open-goto();
@@ -646,6 +655,13 @@ export component EditorScreen inherits Rectangle {
                         spacing: 1px;
                         HorizontalLayout {
                             spacing: 5px;
+                            if root.has-unsaved-changes: Rectangle {
+                                width: 6px;
+                                height: 6px;
+                                y: (parent.height - self.height) / 2;
+                                border-radius: 3px;
+                                background: Tokens.qc-warn;
+                            }
                             Text {
                                 text: root.file-name != "" ? root.file-name : (root.is-persian ? "بدون عنوان" : "Untitled");
                                 font-family: root.ui-font-family;
@@ -782,6 +798,23 @@ export component EditorScreen inherits Rectangle {
                         icon-color: Tokens.text-secondary;
                     }
                     TouchArea { clicked => { root.open-settings(); } }
+                }
+                if root.is-desktop: Rectangle {
+                    width: 40px;
+                    height: 48px;
+                    SaveIcon {
+                        width: 18px; height: 18px;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        icon-color: root.has-unsaved-changes ? Tokens.qc-warn : Tokens.text-secondary;
+                    }
+                    if root.has-unsaved-changes: Rectangle {
+                        x: 26px; y: 12px;
+                        width: 6px; height: 6px;
+                        border-radius: 3px;
+                        background: Tokens.qc-warn;
+                    }
+                    TouchArea { clicked => { root.save-in-place(); } }
                 }
                 Rectangle {
                     width: root.is-desktop ? 42px : 34px;
@@ -1039,6 +1072,7 @@ export component EditorScreen inherits Rectangle {
                                         bot-cues: root.overlay-bot-cues;
                                         pos-cues: root.overlay-pos-cues;
                                         overlap-count: root.overlay-overlap-count;
+                                        rtl-player-punct-preview: root.rtl-player-punct-preview;
                                         is-persian: root.is-persian;
                                         ui-font-family: root.ui-font-family;
                                         font-size: 14px;
@@ -1200,6 +1234,40 @@ export component EditorScreen inherits Rectangle {
                                                 }
                                             }
                                             edited => { root.text-edited(self.text); }
+                                        }
+                                    }
+                                }
+
+                                // Live 99% Media-Player RTL Punctuation Preview Strip (Desktop, shown only when enabled)
+                                if root.rtl-player-punct-preview && root.active-player-preview != "": Rectangle {
+                                    background: #0a0c10;
+                                    border-width: 1px;
+                                    border-color: #34d39955;
+                                    height: desk-pp-col.preferred-height;
+                                    clip: true;
+                                    desk-pp-col := VerticalLayout {
+                                        padding-left: 12px; padding-right: 12px;
+                                        padding-top: 6px; padding-bottom: 7px;
+                                        spacing: 3px;
+                                        HorizontalLayout {
+                                            spacing: 5px;
+                                            alignment: root.is-persian ? end : start;
+                                            Rectangle { width: 5px; height: 5px; y: 5px; border-radius: 3px; background: #34d399; }
+                                            Text {
+                                                text: root.is-persian ? "نمای واقعی در پلیرها:" : "Player render preview:";
+                                                font-family: root.ui-font-family;
+                                                font-size: 9.5px;
+                                                font-weight: 500;
+                                                color: #6ee7b7;
+                                            }
+                                        }
+                                        Text {
+                                            text: root.active-player-preview;
+                                            font-family: root.active-font-family;
+                                            font-size: 13.5px;
+                                            color: #f4f4f5;
+                                            horizontal-alignment: center;
+                                            wrap: word-wrap;
                                         }
                                     }
                                 }
@@ -1499,6 +1567,7 @@ export component EditorScreen inherits Rectangle {
                     overlay-bot-cues: root.overlay-bot-cues;
                     overlay-pos-cues: root.overlay-pos-cues;
                     overlay-overlap-count: root.overlay-overlap-count;
+                    rtl-player-punct-preview: root.rtl-player-punct-preview;
                     video-is-online: root.video-is-online;
                     video-online-seekable: root.video-online-seekable;
                     video-online-status-label: root.video-online-status-label;
@@ -1555,6 +1624,7 @@ export component EditorScreen inherits Rectangle {
                     overlay-bot-cues: root.overlay-bot-cues;
                     overlay-pos-cues: root.overlay-pos-cues;
                     overlay-overlap-count: root.overlay-overlap-count;
+                    rtl-player-punct-preview: root.rtl-player-punct-preview;
                     video-is-online: root.video-is-online;
                     video-online-seekable: root.video-online-seekable;
                     video-online-status-label: root.video-online-status-label;
@@ -2301,6 +2371,59 @@ export component EditorScreen inherits Rectangle {
                                 }
                             }
 
+                            // Live 99% Media-Player RTL Punctuation Preview Pill (shown ONLY when enabled)
+                            if root.rtl-player-punct-preview && root.active-player-preview != "": Rectangle {
+                                border-radius: Tokens.radius-md;
+                                background: #0a0c10;
+                                border-width: 1px;
+                                border-color: #34d39955;
+                                height: mob-pp-col.preferred-height;
+                                clip: true;
+                                mob-pp-col := VerticalLayout {
+                                    padding-left: 10px; padding-right: 10px;
+                                    padding-top: 6px; padding-bottom: 8px;
+                                    spacing: 4px;
+                                    HorizontalLayout {
+                                        spacing: 5px;
+                                        if root.is-persian: Text {
+                                            text: "بدون تغییر متن فایل";
+                                            font-family: root.ui-font-family;
+                                            font-size: 9px;
+                                            color: #71717a;
+                                            horizontal-stretch: 1;
+                                            vertical-alignment: center;
+                                        }
+                                        Rectangle { width: 5px; height: 5px; y: 5px; border-radius: 3px; background: #34d399; }
+                                        Text {
+                                            text: root.is-persian ? "نمای واقعی در پلیرها" : "Player punctuation preview";
+                                            font-family: root.ui-font-family;
+                                            font-size: 9.5px;
+                                            font-weight: 500;
+                                            color: #6ee7b7;
+                                            vertical-alignment: center;
+                                        }
+                                        if !root.is-persian: Text {
+                                            text: "Display only";
+                                            font-size: 9px;
+                                            color: #71717a;
+                                            horizontal-stretch: 1;
+                                            horizontal-alignment: right;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                    Text {
+                                        text: root.active-player-preview;
+                                        font-family: root.active-font-family;
+                                        font-italic: root.active-is-italic;
+                                        font-weight: root.active-is-bold ? 700 : 400;
+                                        font-size: 14px;
+                                        color: root.active-has-color ? root.active-color : #f4f4f5;
+                                        horizontal-alignment: center;
+                                        wrap: word-wrap;
+                                    }
+                                }
+                            }
+
                             // Clean 2-Row Balanced Translator Toolbar (zero squished buttons on narrow phones)
                             VerticalLayout {
                                 spacing: 5px;
@@ -2496,6 +2619,7 @@ export component EditorScreen inherits Rectangle {
                     overlay-bot-cues: root.overlay-bot-cues;
                     overlay-pos-cues: root.overlay-pos-cues;
                     overlay-overlap-count: root.overlay-overlap-count;
+                    rtl-player-punct-preview: root.rtl-player-punct-preview;
                     video-is-online: root.video-is-online;
                     video-online-seekable: root.video-online-seekable;
                     video-online-status-label: root.video-online-status-label;
@@ -2642,6 +2766,7 @@ export component EditorScreen inherits Rectangle {
                     overlay-bot-cues: root.overlay-bot-cues;
                     overlay-pos-cues: root.overlay-pos-cues;
                     overlay-overlap-count: root.overlay-overlap-count;
+                    rtl-player-punct-preview: root.rtl-player-punct-preview;
                     video-is-online: root.video-is-online;
                     video-online-seekable: root.video-online-seekable;
                     video-online-status-label: root.video-online-status-label;
@@ -3060,7 +3185,69 @@ export component EditorScreen inherits Rectangle {
                             d-vt := TouchArea { clicked => { root.drawer-open = false; root.open-video-tools(); } }
                         }
 
-                        // 4. Export subtitle
+                        // 4a. Save changes directly onto original file
+                        Rectangle {
+                            height: Math.max(42px, 42px * Math.min(1.16, Tokens.fs));
+                            border-radius: Tokens.radius-md;
+                            background: d-save.pressed ? Tokens.bg-active : (root.has-unsaved-changes ? Tokens.warn-tint-bg : transparent);
+                            animate background { duration: 100ms; }
+                            HorizontalLayout {
+                                padding-left: 10px; padding-right: 10px; spacing: 12px;
+                                if !root.is-persian: Rectangle {
+                                    width: 22px;
+                                    SaveIcon {
+                                        width: 18px; height: 18px;
+                                        x: (parent.width - self.width) / 2;
+                                        y: (parent.height - self.height) / 2;
+                                        icon-color: root.has-unsaved-changes ? Tokens.qc-warn : Tokens.text-secondary;
+                                    }
+                                }
+                                if root.is-persian && root.has-unsaved-changes: Rectangle {
+                                    height: 20px;
+                                    y: (parent.height - self.height) / 2;
+                                    border-radius: Tokens.radius-sm;
+                                    background: Tokens.qc-warn;
+                                    HorizontalLayout {
+                                        padding-left: 6px; padding-right: 6px;
+                                        Text { text: "تغییر کرده"; font-family: root.ui-font-family; font-size: 9.5px; font-weight: 600; color: Tokens.text-on-primary; vertical-alignment: center; }
+                                    }
+                                }
+                                Text {
+                                    text: root.has-disk-sub-path
+                                        ? (root.is-persian ? "ذخیره تغییرات (فایل اصلی)" : "Save changes")
+                                        : (root.is-persian ? "ذخیره زیرنویس" : "Save subtitle");
+                                    font-family: root.ui-font-family;
+                                    font-size: 13px * Math.min(1.14, Tokens.fs);
+                                    color: Tokens.text-primary;
+                                    horizontal-stretch: 1;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                    horizontal-alignment: root.is-persian ? right : left;
+                                }
+                                if !root.is-persian && root.has-unsaved-changes: Rectangle {
+                                    height: 20px;
+                                    y: (parent.height - self.height) / 2;
+                                    border-radius: Tokens.radius-sm;
+                                    background: Tokens.qc-warn;
+                                    HorizontalLayout {
+                                        padding-left: 6px; padding-right: 6px;
+                                        Text { text: "Unsaved"; font-size: 9.5px; font-weight: 600; color: Tokens.text-on-primary; vertical-alignment: center; }
+                                    }
+                                }
+                                if root.is-persian: Rectangle {
+                                    width: 22px;
+                                    SaveIcon {
+                                        width: 18px; height: 18px;
+                                        x: (parent.width - self.width) / 2;
+                                        y: (parent.height - self.height) / 2;
+                                        icon-color: root.has-unsaved-changes ? Tokens.qc-warn : Tokens.text-secondary;
+                                    }
+                                }
+                            }
+                            d-save := TouchArea { clicked => { root.drawer-open = false; root.save-in-place(); } }
+                        }
+
+                        // 4b. Export as new file
                         Rectangle {
                             height: Math.max(42px, 42px * Math.min(1.16, Tokens.fs));
                             border-radius: Tokens.radius-md;
@@ -3073,7 +3260,7 @@ export component EditorScreen inherits Rectangle {
                                     ExportIcon { width: 18px; height: 18px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.text-secondary; }
                                 }
                                 Text {
-                                    text: root.is-persian ? "خروجی زیرنویس" : "Export subtitle";
+                                    text: root.is-persian ? "خروجی فایل جدید" : "Export as new file";
                                     font-family: root.ui-font-family;
                                     font-size: 13px * Math.min(1.14, Tokens.fs);
                                     color: Tokens.text-primary;
@@ -3231,6 +3418,36 @@ export component EditorScreen inherits Rectangle {
                             d-sty := TouchArea { clicked => { root.drawer-open = false; root.open-styles-sheet(); } }
                         }
 
+                        // 6c. Bulk / Selective Line Deletion
+                        Rectangle {
+                            height: Math.max(42px, 42px * Math.min(1.16, Tokens.fs));
+                            border-radius: Tokens.radius-md;
+                            background: d-del.pressed ? Tokens.bg-active : transparent;
+                            animate background { duration: 100ms; }
+                            HorizontalLayout {
+                                padding-left: 10px; padding-right: 10px; spacing: 12px;
+                                if !root.is-persian: Rectangle {
+                                    width: 22px;
+                                    TrashIcon { width: 18px; height: 18px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.text-secondary; }
+                                }
+                                Text {
+                                    text: root.is-persian ? "حذف دسته‌ای خطوط" : "Bulk delete lines";
+                                    font-family: root.ui-font-family;
+                                    font-size: 13px * Math.min(1.14, Tokens.fs);
+                                    color: Tokens.text-primary;
+                                    horizontal-stretch: 1;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                    horizontal-alignment: root.is-persian ? right : left;
+                                }
+                                if root.is-persian: Rectangle {
+                                    width: 22px;
+                                    TrashIcon { width: 18px; height: 18px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.text-secondary; }
+                                }
+                            }
+                            d-del := TouchArea { clicked => { root.drawer-open = false; root.open-bulk-delete(); } }
+                        }
+
                         // 7. Lock timing (semantic amber ONLY when locked)
                         Rectangle {
                             height: Math.max(42px, 42px * Math.min(1.16, Tokens.fs));
@@ -3308,6 +3525,83 @@ export component EditorScreen inherits Rectangle {
                                 }
                             }
                             d-lock := TouchArea { clicked => { root.toggle-lock(); } }
+                        }
+
+                        // 7b. Persian Media-Player RTL Punctuation Preview Toggle
+                        Rectangle {
+                            height: Math.max(42px, 42px * Math.min(1.16, Tokens.fs));
+                            border-radius: Tokens.radius-md;
+                            background: d-pp.pressed ? Tokens.bg-active : (root.rtl-player-punct-preview ? Tokens.chip-ok-bg : transparent);
+                            animate background { duration: 100ms; }
+                            HorizontalLayout {
+                                padding-left: 10px; padding-right: 10px; spacing: 12px;
+                                if !root.is-persian: Rectangle {
+                                    width: 22px;
+                                    EyeIcon {
+                                        width: 18px; height: 18px;
+                                        x: (parent.width - self.width) / 2;
+                                        y: (parent.height - self.height) / 2;
+                                        icon-color: root.rtl-player-punct-preview ? Tokens.qc-ok : Tokens.text-secondary;
+                                    }
+                                }
+                                if root.is-persian: Rectangle {
+                                    height: 22px;
+                                    y: (parent.height - self.height) / 2;
+                                    border-radius: Tokens.radius-sm;
+                                    background: root.rtl-player-punct-preview ? Tokens.qc-ok : Tokens.bg-raised;
+                                    border-width: root.rtl-player-punct-preview ? 0px : 1px;
+                                    border-color: Tokens.border-hairline;
+                                    HorizontalLayout {
+                                        padding-left: 8px; padding-right: 8px;
+                                        Text {
+                                            text: root.rtl-player-punct-preview ? "روشن" : "خاموش";
+                                            font-family: root.ui-font-family;
+                                            font-size: 10.5px;
+                                            font-weight: 500;
+                                            color: root.rtl-player-punct-preview ? Tokens.text-on-primary : Tokens.text-muted;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
+                                Text {
+                                    text: root.is-persian ? "نمایش علائم (پلیرها)" : "Player punctuation";
+                                    font-family: root.ui-font-family;
+                                    font-size: 13px * Math.min(1.14, Tokens.fs);
+                                    color: Tokens.text-primary;
+                                    horizontal-stretch: 1;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                    horizontal-alignment: root.is-persian ? right : left;
+                                }
+                                if !root.is-persian: Rectangle {
+                                    height: 22px;
+                                    y: (parent.height - self.height) / 2;
+                                    border-radius: Tokens.radius-sm;
+                                    background: root.rtl-player-punct-preview ? Tokens.qc-ok : Tokens.bg-raised;
+                                    border-width: root.rtl-player-punct-preview ? 0px : 1px;
+                                    border-color: Tokens.border-hairline;
+                                    HorizontalLayout {
+                                        padding-left: 8px; padding-right: 8px;
+                                        Text {
+                                            text: root.rtl-player-punct-preview ? "On" : "Off";
+                                            font-size: 10.5px;
+                                            font-weight: 500;
+                                            color: root.rtl-player-punct-preview ? Tokens.text-on-primary : Tokens.text-muted;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
+                                if root.is-persian: Rectangle {
+                                    width: 22px;
+                                    EyeIcon {
+                                        width: 18px; height: 18px;
+                                        x: (parent.width - self.width) / 2;
+                                        y: (parent.height - self.height) / 2;
+                                        icon-color: root.rtl-player-punct-preview ? Tokens.qc-ok : Tokens.text-secondary;
+                                    }
+                                }
+                            }
+                            d-pp := TouchArea { clicked => { root.toggle-rtl-player-punct-preview(); } }
                         }
 
                         // 8. Quality control issues (semantic amber ONLY when > 0)

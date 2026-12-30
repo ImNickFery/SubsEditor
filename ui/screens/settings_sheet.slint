@@ -205,6 +205,7 @@ export component SettingsSheet inherits Rectangle {
     in property <int> sub-font-fa-idx: 0;
     in property <int> sub-font-en-idx: 0;
     in property <int> sub-dir-mode: 0; // 0=Auto, 1=RTL, 2=LTR
+    in property <bool> rtl-player-punct-preview: false;
     in property <bool> follow-timeline: true;
     in property <bool> editor-auto-correct: false;
     in property <int> playback-quality: 1; // 0=Eco 480p, 1=HD 720p, 2=High 960p
@@ -220,7 +221,7 @@ export component SettingsSheet inherits Rectangle {
     in-out property <int> active-tab: 0;
 
     // Auto-update state
-    in property <string> current-version: "V0.1.4";
+    in property <string> current-version: "V0.1.5";
     in property <bool> auto-check-updates: true;
     in property <bool> update-available: false;
     in property <string> update-tag: "";
@@ -239,6 +240,7 @@ export component SettingsSheet inherits Rectangle {
     callback pick-sub-font-fa(int);
     callback pick-sub-font-en(int);
     callback set-sub-dir-mode(int);
+    callback toggle-rtl-player-punct-preview();
     callback toggle-follow-timeline();
     callback toggle-editor-auto-correct();
     callback set-playback-quality(int);
@@ -852,6 +854,38 @@ export component SettingsSheet inherits Rectangle {
                                             horizontal-alignment: center; vertical-alignment: center;
                                         }
                                         TouchArea { clicked => { root.set-sub-dir-mode(2); } }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Group 1b: 99% Media-Player RTL Punctuation Preview Simulation
+                        VerticalLayout {
+                            spacing: 8px;
+                            SectionCaption {
+                                is-persian: root.is-persian;
+                                ui-font-family: root.ui-font-family;
+                                text: root.is-persian ? "پیش‌نمایش علائم نگارشی در پلیرها" : "Media-player punctuation preview";
+                            }
+                            Rectangle {
+                                border-radius: Tokens.radius-lg;
+                                background: Tokens.bg-base;
+                                border-width: 1px;
+                                border-color: root.rtl-player-punct-preview ? Tokens.chip-ok-border : Tokens.border-hairline;
+                                height: pp-row.preferred-height;
+                                clip: true;
+                                pp-row := VerticalLayout {
+                                    SettingsToggleRow {
+                                        is-persian: root.is-persian;
+                                        ui-font-family: root.ui-font-family;
+                                        title: root.is-persian
+                                            ? "شبیه‌سازی نمایش علائم فارسی در پلیرها (- ، ؟ ، .)"
+                                            : "Simulate player RTL punctuation (-, ?, .)";
+                                        subtitle: root.is-persian
+                                            ? "بیشتر پلیرها خط فارسی را چپ‌به‌راست رندر می‌کنند؛ با روشن کردن این گزینه دقیقاً همان ظاهر نهایی را روی ویدیو و پیش‌نمایش می‌بینید (متن فایل تغییر نمی‌کند)."
+                                            : "Most players render Persian lines with LTR base direction; enable to preview exact player punctuation placement without altering saved text.";
+                                        checked: root.rtl-player-punct-preview;
+                                        toggled => { root.toggle-rtl-player-punct-preview(); }
                                     }
                                 }
                             }

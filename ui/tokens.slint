@@ -230,3 +230,13 @@ export struct GuideChapterData {
     lesson-count-label: string,
     lessons: [GuideLessonData],
 }
+
+export struct DeleteCueRowData {
+    id: int,
+    number: int,
+    time-range: string,
+    text: string,
+    is-rtl: bool,
+    font-family: string,
+    selected: bool,
+}

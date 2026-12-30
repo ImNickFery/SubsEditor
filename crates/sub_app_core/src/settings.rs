@@ -365,6 +365,78 @@ pub fn contains_rtl_script(text: &str) -> bool {
     strip_inline_tags(text).chars().any(is_strong_rtl)
 }
 
+/// Returns `true` when `ch` is a BiDi neutral/weak boundary character (punctuation, whitespace, symbol)
+/// that jumps to opposite visual ends in LTR-paragraph media players.
+#[inline]
+pub fn is_bidi_neutral_boundary_char(ch: char) -> bool {
+    !is_strong_rtl(ch) && !is_strong_ltr(ch) && !ch.is_alphanumeric()
+}
+
+/// Splits `s` into `(leading_neutrals, inner_core, trailing_neutrals)` using
+/// [`is_bidi_neutral_boundary_char`] for accurate multi-span player BiDi preview.
+pub fn split_bidi_neutral_boundaries(s: &str) -> (&str, &str, &str) {
+    let lead_end = s
+        .char_indices()
+        .find(|&(_, ch)| !is_bidi_neutral_boundary_char(ch))
+        .map(|(i, _)| i)
+        .unwrap_or(s.len());
+    if lead_end == s.len() {
+        return (s, "", "");
+    }
+    let rest = &s[lead_end..];
+    let trail_start_rel = rest
+        .char_indices()
+        .rev()
+        .find(|&(_, ch)| !is_bidi_neutral_boundary_char(ch))
+        .map(|(i, ch)| i + ch.len_utf8())
+        .unwrap_or(0);
+    let core = &rest[..trail_start_rel];
+    let trail = &rest[trail_start_rel..];
+    (&s[..lead_end], core, trail)
+}
+
+/// Formats subtitle **display** text (never saved file content or editor input!) for Skia/Slint:
+/// - `player_ltr_punct_preview == false` (Standard RTL): wraps each RTL line in `RLE...PDF`
+///   (`\u{202B}...\u{202C}`) so leading `- ` stays on visual RIGHT and trailing `؟`/`.` stays on LEFT.
+/// - `player_ltr_punct_preview == true` (99% Media-Player Simulation): wraps each RTL line in
+///   `LRE...PDF` (`\u{202A}...\u{202C}`) so leading `- ` jumps to visual LEFT and trailing `؟`/` -`
+///   jumps to visual RIGHT — faithfully reproducing MX Player / VLC / PotPlayer / TV rendering.
+/// - Pure Latin/English lines stay LTR without altering punctuation.
+pub fn format_subtitle_display_bidi(
+    text: &str,
+    is_rtl: bool,
+    player_ltr_punct_preview: bool,
+) -> String {
+    if text.is_empty() {
+        return String::new();
+    }
+    use subcore::rtl::{LRE, PDF, RLE, strip_bidi_controls};
+    let lines: Vec<String> = text
+        .split('\n')
+        .map(|line| {
+            let clean = strip_bidi_controls(line);
+            if clean.trim().is_empty() {
+                return clean;
+            }
+            let has_rtl = clean.chars().any(is_strong_rtl);
+            let has_ltr = clean.chars().any(is_strong_ltr);
+            let line_is_rtl = has_rtl || (is_rtl && !has_ltr);
+            if line_is_rtl {
+                if player_ltr_punct_preview {
+                    format!("{LRE}{clean}{PDF}")
+                } else {
+                    format!("{RLE}{clean}{PDF}")
+                }
+            } else if is_rtl {
+                format!("{LRE}{clean}{PDF}")
+            } else {
+                clean
+            }
+        })
+        .collect();
+    lines.join("\n")
+}
+
 /// Formats subtitle display text with an explicit Unicode direction mark when needed,
 /// keeping mixed Persian + English/number punctuation visually anchored on Skia/HarfBuzz.
 pub fn wrap_bidi_text(text: &str, rtl: bool) -> String {
@@ -396,6 +468,9 @@ pub struct AppSettings {
     pub sub_font_en: String,
     /// Subtitle direction override (`Auto` detects per cue independently of UI language).
     pub sub_dir_mode: TextDirection,
+    /// Simulate LTR-paragraph media-player punctuation ordering (`-`, `؟`, `.`) on Persian RTL previews.
+    /// Strictly visual display simulation — never mutates stored subtitle text or saved files.
+    pub rtl_player_punct_preview: bool,
     /// Automatically inherit color, italic/bold/underline, alignment, and ASS style from aligned bilingual reference cues.
     pub auto_inherit_ref_style: bool,
     /// Automatically track & scroll the subtitle list as the waveform timeline moves or plays.
@@ -433,6 +508,7 @@ impl Default for AppSettings {
             sub_font_fa: "Vazirmatn".to_string(),
             sub_font_en: String::new(),
             sub_dir_mode: TextDirection::Auto,
+            rtl_player_punct_preview: false,
             auto_inherit_ref_style: true,
             follow_timeline: true,
             editor_auto_correct: false,
@@ -511,13 +587,14 @@ impl AppSettings {
     /// Serializes settings into a tiny dependency-free UTF-8 `key=value` format.
     pub fn encode(&self) -> String {
         format!(
-            "ui_persian={}\nui_font_fa={}\nui_font_en={}\nsub_font_fa={}\nsub_font_en={}\nsub_dir_mode={}\nauto_inherit_ref_style={}\nfollow_timeline={}\neditor_auto_correct={}\nplayback_quality={}\ntheme_mode={}\nui_scale={}\nnav_bar_top={}\nwaveform_above_video={}\nswap_bar_sides={}\nref_below_editor={}\nauto_check_updates={}\nupdate_url={}\nupdate_token={}\n",
+            "ui_persian={}\nui_font_fa={}\nui_font_en={}\nsub_font_fa={}\nsub_font_en={}\nsub_dir_mode={}\nrtl_player_punct_preview={}\nauto_inherit_ref_style={}\nfollow_timeline={}\neditor_auto_correct={}\nplayback_quality={}\ntheme_mode={}\nui_scale={}\nnav_bar_top={}\nwaveform_above_video={}\nswap_bar_sides={}\nref_below_editor={}\nauto_check_updates={}\nupdate_url={}\nupdate_token={}\n",
             self.ui_persian,
             self.ui_font_fa,
             self.ui_font_en,
             self.sub_font_fa,
             self.sub_font_en,
             self.sub_dir_mode.as_str(),
+            self.rtl_player_punct_preview,
             self.auto_inherit_ref_style,
             self.follow_timeline,
             self.editor_auto_correct,
@@ -549,6 +626,9 @@ impl AppSettings {
                 "sub_font_fa" => s.sub_font_fa = v.to_string(),
                 "sub_font_en" => s.sub_font_en = v.to_string(),
                 "sub_dir_mode" => s.sub_dir_mode = TextDirection::parse(v),
+                "rtl_player_punct_preview" => {
+                    s.rtl_player_punct_preview = v == "true" || v == "1"
+                }
                 "auto_inherit_ref_style" => s.auto_inherit_ref_style = v == "true" || v == "1",
                 "follow_timeline" => s.follow_timeline = v == "true" || v == "1",
                 "editor_auto_correct" => s.editor_auto_correct = v == "true" || v == "1",
@@ -615,6 +695,7 @@ mod tests {
             sub_font_fa: "SF Arabic".to_string(),
             sub_font_en: "Vazirmatn".to_string(),
             sub_dir_mode: TextDirection::Rtl,
+            rtl_player_punct_preview: true,
             auto_inherit_ref_style: false,
             follow_timeline: false,
             editor_auto_correct: true,
@@ -640,5 +721,27 @@ mod tests {
             decoded.update_url,
             "https://api.github.com/repos/ImNickFery/SubsEditor/releases/latest"
         );
+    }
+
+    #[test]
+    fn display_bidi_wraps_per_line_for_standard_vs_player_preview() {
+        // Standard RTL (OFF): RLE...PDF per line
+        let std_out = format_subtitle_display_bidi("- سلام؟\n- خوبی!", true, false);
+        assert_eq!(std_out, "\u{202B}- سلام؟\u{202C}\n\u{202B}- خوبی!\u{202C}");
+
+        // 99% Player Preview (ON): LRE...PDF per line (strips existing BiDi marks first)
+        let player_out = format_subtitle_display_bidi("\u{202B}؟سلام -\u{202C}\n- خوبی؟", true, true);
+        assert_eq!(player_out, "\u{202A}؟سلام -\u{202C}\n\u{202A}- خوبی؟\u{202C}");
+
+        // Pure English remains completely untouched when LTR
+        assert_eq!(
+            format_subtitle_display_bidi("- Hello world!", false, true),
+            "- Hello world!"
+        );
+
+        // Multi-span neutral boundary splitter
+        assert_eq!(split_bidi_neutral_boundaries("- سلام؟"), ("- ", "سلام", "؟"));
+        assert_eq!(split_bidi_neutral_boundaries("؟سلام -"), ("؟", "سلام", " -"));
+        assert_eq!(split_bidi_neutral_boundaries(" - "), (" - ", "", ""));
     }
 }

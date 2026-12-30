@@ -719,6 +719,82 @@ pub fn format_subtitle_as_txt(
     format_subtitle_range_as_txt(subtitle, include_timecodes, rtl_mode_idx, 1, usize::MAX).0
 }
 
+/// Infers a canonical `subcore` format identifier (`"srt"`, `"ass"`, `"vtt"`, `"sbv"`, `"ttml"`)
+/// from a file's extension, falling back to `format_hint` and then `"srt"`.
+pub fn format_id_from_path_or_hint(path: &Path, format_hint: &str) -> &'static str {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    match ext.as_str() {
+        "ass" | "ssa" => return "ass",
+        "vtt" => return "vtt",
+        "sbv" => return "sbv",
+        "ttml" | "xml" => return "ttml",
+        "srt" => return "srt",
+        _ => {}
+    }
+    match format_hint.trim().to_ascii_lowercase().as_str() {
+        "ass" | "ssa" => "ass",
+        "vtt" | "webvtt" => "vtt",
+        "sbv" => "sbv",
+        "ttml" => "ttml",
+        _ => "srt",
+    }
+}
+
+/// Saves `subtitle` directly back onto its original file path `dest` in-place, preserving its
+/// detected format, character encoding (`UTF-8` / `UTF-8 BOM` / `Windows-1256` / etc.), styles,
+/// and existing cue text verbatim without stripping BiDi marks.
+///
+/// Writes to a sibling temporary file and atomically renames where supported, falling back
+/// cleanly to direct `fs::write` on filesystems (such as Android FUSE `/sdcard/`) that reject
+/// cross-handle rename overwrites.
+pub fn save_subtitle_in_place(
+    subtitle: &Subtitle,
+    dest: &Path,
+    format_hint: &str,
+    encoding: Encoding,
+    default_font: &str,
+) -> Result<u64, String> {
+    let fmt_id = format_id_from_path_or_hint(dest, format_hint);
+    if let Some(parent) = dest.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent).map_err(|e| format!("Cannot create folder: {e}"))?;
+    }
+
+    let out_doc = sub_app_core::prepare_subtitle_for_export(subtitle, fmt_id, false, default_font);
+    let reg = FormatRegistry::with_builtins();
+    let opts = SaveOptions {
+        encoding,
+        line_ending: "\n",
+        frame_rate: None,
+    };
+    let bytes = reg
+        .save_bytes(&out_doc, fmt_id, &opts)
+        .map_err(|e| format!("Save serialization failed: {e}"))?;
+
+    // Atomic temp-file write + rename, with clean FUSE-safe direct fallback
+    let tmp_name = format!(
+        ".{}.subs_tmp.{}",
+        dest.file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("subtitle"),
+        std::process::id()
+    );
+    let tmp_path = dest.with_file_name(tmp_name);
+    let wrote_atomic = fs::write(&tmp_path, &bytes)
+        .and_then(|()| fs::rename(&tmp_path, dest))
+        .is_ok();
+    if !wrote_atomic {
+        let _ = fs::remove_file(&tmp_path);
+        fs::write(dest, &bytes).map_err(|e| format!("Save failed: {e}"))?;
+    }
+    Ok(bytes.len() as u64)
+}
+
 /// Exports `subtitle` to `folder / file_name` with the chosen format (`SRT`/`ASS`/`VTT`/`TXT`),
 /// encoding, BiDi mode, cross-format style conversion (`SRT ↔ ASS ↔ VTT`), and optional
 /// `strip_styles` plain TV-safe mode (or `include_timecodes` when `format_idx == 3`).
@@ -845,5 +921,58 @@ mod tests {
             ranged,
             "[00:00:04.000 -> 00:00:06.000]\nخط دوم\n\n[00:00:07.000 -> 00:00:09.000]\nخط سوم"
         );
+    }
+
+    #[test]
+    fn save_in_place_preserves_format_encoding_and_leaves_no_tmp() {
+        let dir = std::env::temp_dir().join(format!("subs_editor_save_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("create test dir");
+
+        let mut sub = Subtitle::default();
+        sub.cues.push(Cue::new(
+            1,
+            Timestamp::from_millis(1000),
+            Timestamp::from_millis(3200),
+            "- سلام، چطوری؟",
+        ));
+
+        // 1. UTF-8 BOM SRT
+        let srt_path = dir.join("episode_bom.srt");
+        let n_bom = save_subtitle_in_place(&sub, &srt_path, "srt", Encoding::Utf8Bom, "Vazirmatn")
+            .expect("save utf8-bom srt");
+        assert!(n_bom > 10);
+        let raw_bom = fs::read(&srt_path).expect("read bom srt");
+        assert!(raw_bom.starts_with(&[0xEF, 0xBB, 0xBF]));
+        let rep_bom = import_subtitle_file(&srt_path).expect("re-import bom srt");
+        assert_eq!(rep_bom.encoding, Encoding::Utf8Bom);
+        assert_eq!(rep_bom.format_id, "srt");
+        assert_eq!(rep_bom.subtitle.cues[0].text, "- سلام، چطوری؟");
+
+        // 2. Windows-1256 SRT
+        let w1256_path = dir.join("legacy_fa.srt");
+        save_subtitle_in_place(&sub, &w1256_path, "srt", Encoding::Windows1256, "Vazirmatn")
+            .expect("save win1256 srt");
+        let rep_1256 = import_subtitle_file(&w1256_path).expect("re-import win1256");
+        assert_eq!(rep_1256.encoding, Encoding::Windows1256);
+        assert_eq!(rep_1256.subtitle.cues.len(), 1);
+
+        // 3. ASS format preservation
+        let ass_path = dir.join("styled.ass");
+        save_subtitle_in_place(&sub, &ass_path, "ass", Encoding::Utf8, "Vazirmatn")
+            .expect("save ass");
+        let rep_ass = import_subtitle_file(&ass_path).expect("re-import ass");
+        assert_eq!(rep_ass.format_id, "ass");
+        assert_eq!(rep_ass.subtitle.cues[0].text, "- سلام، چطوری؟");
+
+        // 4. Verify zero leftover .subs_tmp files
+        let leftovers: Vec<_> = fs::read_dir(&dir)
+            .expect("read dir")
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().contains(".subs_tmp"))
+            .collect();
+        assert!(leftovers.is_empty());
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

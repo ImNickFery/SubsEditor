@@ -1,0 +1,961 @@
+import { Tokens, DeleteCueRowData } from "../tokens.slint";
+import { CloseIcon, TrashIcon, CheckIcon, SearchIcon } from "../components/icons.slint";
+
+component DeleteTabPill inherits Rectangle {
+    in property <bool> active: false;
+    in property <string> label: "";
+    in property <string> ui-font-family: "";
+    callback clicked();
+
+    horizontal-stretch: 1;
+    height: Math.max(34px, 34px * Math.min(1.1, Tokens.fs));
+    border-radius: 7px;
+    background: root.active ? Tokens.bg-card : transparent;
+    border-width: root.active ? 1px : 0px;
+    border-color: Tokens.border-strong;
+    animate background { duration: 120ms; }
+
+    Text {
+        text: root.label;
+        font-family: root.ui-font-family;
+        font-size: 12px * Math.min(1.1, Tokens.fs);
+        font-weight: root.active ? 600 : 400;
+        color: root.active ? Tokens.text-primary : Tokens.text-muted;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    TouchArea { clicked => { root.clicked(); } }
+}
+
+// Bulk & Selective Cue Deletion modal accessible from the Hamburger Menu.
+// Supports both:
+// - Tab 0: Individual line-by-line checkbox selection (with filter, quick range adder, selected-only view & pagination)
+// - Tab 1: Range deletion (From # .. To # with live verification of count, first & last line previews)
+// All deletions commit as one atomic Undoable transaction.
+export component DeleteCuesSheet inherits Rectangle {
+    in property <bool> is-persian: false;
+    in property <string> ui-font-family: "";
+    in property <int> active-tab: 0; // 0=Pick lines, 1=Delete range
+    in property <int> total-cues: 0;
+    in property <int> selected-count: 0;
+    in property <int> filtered-count: 0;
+    in property <bool> selected-only: false;
+    in-out property <string> filter-text: "";
+    in-out property <string> quick-range-from: "1";
+    in-out property <string> quick-range-to: "10";
+    in property <int> page-index: 0;
+    in property <int> page-count: 1;
+    in property <string> page-label: "";
+    in property <[DeleteCueRowData]> rows;
+
+    // Tab 1: Range deletion properties
+    in-out property <string> range-from: "1";
+    in-out property <string> range-to: "1";
+    in property <bool> range-valid: false;
+    in property <int> range-count: 0;
+    in property <int> range-remaining: 0;
+    in property <string> range-error: "";
+    in property <string> range-first-meta: "";
+    in property <string> range-first-text: "";
+    in property <bool> range-first-rtl: false;
+    in property <string> range-first-font: "";
+    in property <string> range-last-meta: "";
+    in property <string> range-last-text: "";
+    in property <bool> range-last-rtl: false;
+    in property <string> range-last-font: "";
+
+    callback close();
+    callback set-tab(int);
+    callback filter-changed(string);
+    callback toggle-selected-only();
+    callback toggle-row(int);
+    callback select-all-visible();
+    callback deselect-all();
+    callback invert-visible();
+    callback add-quick-range(string, string);
+    callback prev-page();
+    callback next-page();
+    callback range-changed(string, string);
+    callback review-range-in-list(string, string);
+    callback delete-selected();
+    callback delete-range(string, string);
+
+    background: Tokens.scrim-bg;
+    TouchArea { clicked => { root.close(); } }
+
+    Rectangle {
+        width: Math.min(parent.width - 20px, 560px);
+        height: Math.min(parent.height - 28px, 720px);
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: Tokens.radius-xl;
+        background: Tokens.bg-card;
+        border-width: 1px;
+        border-color: Tokens.border-strong;
+        clip: true;
+
+        TouchArea {}
+
+        VerticalLayout {
+            // RTL-aware Header
+            Rectangle {
+                height: Math.max(52px, 52px * Math.min(1.1, Tokens.fs));
+                background: Tokens.bg-deep;
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    spacing: 8px;
+
+                    if root.is-persian: Rectangle {
+                        width: 36px; height: 36px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: Tokens.radius-md;
+                        background: dc-close-fa.pressed ? Tokens.bg-active : transparent;
+                        animate background { duration: 100ms; }
+                        CloseIcon {
+                            width: 16px; height: 16px;
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            icon-color: Tokens.text-secondary;
+                        }
+                        dc-close-fa := TouchArea { clicked => { root.close(); } }
+                    }
+
+                    if !root.is-persian: TrashIcon {
+                        width: 18px; height: 18px;
+                        y: (parent.height - self.height) / 2;
+                        icon-color: Tokens.qc-err-text;
+                    }
+
+                    Text {
+                        text: root.is-persian ? "حذف دسته‌ای خطوط" : "Bulk delete lines";
+                        font-family: root.ui-font-family;
+                        font-size: 15px * Math.min(1.1, Tokens.fs);
+                        font-weight: 600;
+                        color: Tokens.text-primary;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        horizontal-alignment: root.is-persian ? right : left;
+                    }
+
+                    if root.is-persian: TrashIcon {
+                        width: 18px; height: 18px;
+                        y: (parent.height - self.height) / 2;
+                        icon-color: Tokens.qc-err-text;
+                    }
+
+                    if !root.is-persian: Rectangle {
+                        width: 36px; height: 36px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: Tokens.radius-md;
+                        background: dc-close-en.pressed ? Tokens.bg-active : transparent;
+                        animate background { duration: 100ms; }
+                        CloseIcon {
+                            width: 16px; height: 16px;
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            icon-color: Tokens.text-secondary;
+                        }
+                        dc-close-en := TouchArea { clicked => { root.close(); } }
+                    }
+                }
+            }
+
+            // Segmented 2-Tab Bar (mirrored right-to-left in Persian)
+            Rectangle {
+                background: Tokens.bg-deep;
+                height: dt-wrap.preferred-height;
+                dt-wrap := VerticalLayout {
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    padding-top: 2px;
+                    padding-bottom: 12px;
+                    Rectangle {
+                        border-radius: 10px;
+                        background: Tokens.bg-base;
+                        border-width: 1px;
+                        border-color: Tokens.border-hairline;
+                        height: dt-row.preferred-height;
+                        dt-row := HorizontalLayout {
+                            padding: 3px;
+                            spacing: 3px;
+                            if !root.is-persian: DeleteTabPill {
+                                active: root.active-tab == 0;
+                                label: "Pick lines (" + root.selected-count + ")";
+                                ui-font-family: root.ui-font-family;
+                                clicked => { root.set-tab(0); }
+                            }
+                            if !root.is-persian: DeleteTabPill {
+                                active: root.active-tab == 1;
+                                label: "Delete range";
+                                ui-font-family: root.ui-font-family;
+                                clicked => { root.set-tab(1); }
+                            }
+                            if root.is-persian: DeleteTabPill {
+                                active: root.active-tab == 1;
+                                label: "حذف بازه‌ای";
+                                ui-font-family: root.ui-font-family;
+                                clicked => { root.set-tab(1); }
+                            }
+                            if root.is-persian: DeleteTabPill {
+                                active: root.active-tab == 0;
+                                label: "انتخاب خط‌به‌خط (" + root.selected-count + ")";
+                                ui-font-family: root.ui-font-family;
+                                clicked => { root.set-tab(0); }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Rectangle { height: 1px; background: Tokens.border-hairline; }
+
+            // Empty document guard
+            if root.total-cues == 0: Rectangle {
+                vertical-stretch: 1;
+                background: Tokens.bg-card;
+                VerticalLayout {
+                    alignment: center;
+                    padding: 24px;
+                    Text {
+                        text: root.is-persian ? "خطی برای حذف وجود ندارد." : "There are no subtitle lines to delete.";
+                        font-family: root.ui-font-family;
+                        font-size: 13px;
+                        color: Tokens.text-muted;
+                        horizontal-alignment: center;
+                    }
+                }
+            }
+
+            // =================================================================
+            // TAB 0: Pick Individual Lines (with search, quick range & paging)
+            // =================================================================
+            if root.total-cues > 0 && root.active-tab == 0: VerticalLayout {
+                vertical-stretch: 1;
+
+                // Controls strip (filter + selection tools + inline quick range adder)
+                Rectangle {
+                    background: Tokens.bg-base;
+                    height: dc-ctrl.preferred-height;
+                    dc-ctrl := VerticalLayout {
+                        padding: 12px;
+                        spacing: 8px;
+
+                        // Search/filter input
+                        Rectangle {
+                            height: 38px;
+                            border-radius: Tokens.radius-md;
+                            background: Tokens.bg-card;
+                            border-width: 1px;
+                            border-color: Tokens.border-strong;
+                            clip: true;
+                            HorizontalLayout {
+                                padding-left: 10px;
+                                padding-right: 10px;
+                                spacing: 8px;
+                                SearchIcon {
+                                    width: 15px; height: 15px;
+                                    y: (parent.height - self.height) / 2;
+                                    icon-color: Tokens.text-muted;
+                                }
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                    min-width: 0px;
+                                    clip: true;
+                                    if root.filter-text == "": Text {
+                                        width: parent.width;
+                                        height: parent.height;
+                                        text: root.is-persian ? "فیلتر با متن یا شماره خط (مثلاً 120)..." : "Filter by text or line # (e.g. 120)...";
+                                        font-family: root.ui-font-family;
+                                        font-size: 11.5px;
+                                        color: Tokens.text-muted;
+                                        vertical-alignment: center;
+                                        horizontal-alignment: root.is-persian ? right : left;
+                                        overflow: elide;
+                                    }
+                                    TextInput {
+                                        width: parent.width;
+                                        height: parent.height;
+                                        text <=> root.filter-text;
+                                        font-family: root.ui-font-family;
+                                        font-size: 12.5px;
+                                        color: Tokens.text-primary;
+                                        single-line: true;
+                                        vertical-alignment: center;
+                                        horizontal-alignment: root.is-persian ? right : left;
+                                        edited => { root.filter-changed(self.text); }
+                                    }
+                                }
+                                if root.filter-text != "": Rectangle {
+                                    width: 24px; height: 24px;
+                                    y: (parent.height - self.height) / 2;
+                                    border-radius: 12px;
+                                    background: Tokens.bg-raised;
+                                    CloseIcon {
+                                        width: 12px; height: 12px;
+                                        x: (parent.width - self.width) / 2;
+                                        y: (parent.height - self.height) / 2;
+                                        icon-color: Tokens.text-secondary;
+                                    }
+                                    TouchArea {
+                                        clicked => {
+                                            root.filter-text = "";
+                                            root.filter-changed("");
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Quick Selection Pills
+                        HorizontalLayout {
+                            spacing: 5px;
+                            Rectangle {
+                                height: 30px; horizontal-stretch: 1;
+                                border-radius: Tokens.radius-sm;
+                                background: Tokens.bg-raised;
+                                border-width: 1px;
+                                border-color: Tokens.border-hairline;
+                                Text {
+                                    text: root.is-persian ? "انتخاب همه" : "Select all";
+                                    font-family: root.ui-font-family;
+                                    font-size: 10.5px;
+                                    color: Tokens.text-primary;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+                                TouchArea { clicked => { root.select-all-visible(); } }
+                            }
+                            Rectangle {
+                                height: 30px; horizontal-stretch: 1;
+                                border-radius: Tokens.radius-sm;
+                                background: Tokens.bg-raised;
+                                border-width: 1px;
+                                border-color: Tokens.border-hairline;
+                                Text {
+                                    text: root.is-persian ? "لغو همه" : "Clear";
+                                    font-family: root.ui-font-family;
+                                    font-size: 10.5px;
+                                    color: Tokens.text-secondary;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+                                TouchArea { clicked => { root.deselect-all(); } }
+                            }
+                            Rectangle {
+                                height: 30px; horizontal-stretch: 1;
+                                border-radius: Tokens.radius-sm;
+                                background: Tokens.bg-raised;
+                                border-width: 1px;
+                                border-color: Tokens.border-hairline;
+                                Text {
+                                    text: root.is-persian ? "معکوس" : "Invert";
+                                    font-family: root.ui-font-family;
+                                    font-size: 10.5px;
+                                    color: Tokens.text-secondary;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+                                TouchArea { clicked => { root.invert-visible(); } }
+                            }
+                            Rectangle {
+                                height: 30px; horizontal-stretch: 1.3;
+                                border-radius: Tokens.radius-sm;
+                                background: root.selected-only ? Tokens.qc-err-bg : Tokens.bg-raised;
+                                border-width: 1px;
+                                border-color: root.selected-only ? Tokens.qc-err : Tokens.border-hairline;
+                                Text {
+                                    text: root.is-persian
+                                        ? ("انتخابی‌ها (" + root.selected-count + ")")
+                                        : ("Selected (" + root.selected-count + ")");
+                                    font-family: root.ui-font-family;
+                                    font-size: 10.5px;
+                                    font-weight: root.selected-only ? 600 : 400;
+                                    color: root.selected-only ? Tokens.qc-err-text : Tokens.text-secondary;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+                                TouchArea { clicked => { root.toggle-selected-only(); } }
+                            }
+                        }
+
+                        // Compact Inline Range Adder (combine range + individual ticks seamlessly)
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Text {
+                                text: root.is-persian ? "افزودن بازه:" : "Add range:";
+                                font-family: root.ui-font-family;
+                                font-size: 10.5px;
+                                color: Tokens.text-muted;
+                                vertical-alignment: center;
+                            }
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                min-width: 0px;
+                                height: 32px;
+                                border-radius: Tokens.radius-sm;
+                                background: Tokens.bg-card;
+                                border-width: 1px;
+                                border-color: Tokens.border-strong;
+                                clip: true;
+                                TextInput {
+                                    x: 6px; y: 0px;
+                                    width: parent.width - 12px;
+                                    height: parent.height;
+                                    text <=> root.quick-range-from;
+                                    font-size: 12px;
+                                    color: Tokens.text-primary;
+                                    single-line: true;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            Text {
+                                text: "–";
+                                font-size: 12px;
+                                color: Tokens.text-muted;
+                                vertical-alignment: center;
+                            }
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                min-width: 0px;
+                                height: 32px;
+                                border-radius: Tokens.radius-sm;
+                                background: Tokens.bg-card;
+                                border-width: 1px;
+                                border-color: Tokens.border-strong;
+                                clip: true;
+                                TextInput {
+                                    x: 6px; y: 0px;
+                                    width: parent.width - 12px;
+                                    height: parent.height;
+                                    text <=> root.quick-range-to;
+                                    font-size: 12px;
+                                    color: Tokens.text-primary;
+                                    single-line: true;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            Rectangle {
+                                height: 32px;
+                                width: qr-btn-lbl.preferred-width + 18px;
+                                border-radius: Tokens.radius-sm;
+                                background: qr-ta.pressed ? Tokens.bg-active : Tokens.bg-raised;
+                                border-width: 1px;
+                                border-color: Tokens.border-strong;
+                                qr-btn-lbl := Text {
+                                    text: root.is-persian ? "+ تیک بازه" : "+ Tick range";
+                                    font-family: root.ui-font-family;
+                                    font-size: 10.5px;
+                                    font-weight: 500;
+                                    color: Tokens.text-primary;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                                qr-ta := TouchArea {
+                                    clicked => { root.add-quick-range(root.quick-range-from, root.quick-range-to); }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Rectangle { height: 1px; background: Tokens.border-hairline; }
+
+                // Pagination Bar (shown whenever filtered rows span > 1 page of 150)
+                if root.page-count > 1: Rectangle {
+                    height: 36px;
+                    background: Tokens.bg-deep;
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 8px;
+                        Rectangle {
+                            width: 64px; height: 26px; y: 5px;
+                            border-radius: Tokens.radius-sm;
+                            background: root.page-index > 0 ? Tokens.bg-raised : transparent;
+                            border-width: 1px;
+                            border-color: Tokens.border-hairline;
+                            opacity: root.page-index > 0 ? 1.0 : 0.35;
+                            Text {
+                                text: root.is-persian ? "قبلی" : "Prev";
+                                font-family: root.ui-font-family;
+                                font-size: 11px;
+                                color: Tokens.text-primary;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            TouchArea { enabled: root.page-index > 0; clicked => { root.prev-page(); } }
+                        }
+                        Text {
+                            text: root.page-label;
+                            font-family: root.ui-font-family;
+                            font-size: 11px;
+                            color: Tokens.text-secondary;
+                            horizontal-stretch: 1;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        Rectangle {
+                            width: 64px; height: 26px; y: 5px;
+                            border-radius: Tokens.radius-sm;
+                            background: root.page-index + 1 < root.page-count ? Tokens.bg-raised : transparent;
+                            border-width: 1px;
+                            border-color: Tokens.border-hairline;
+                            opacity: root.page-index + 1 < root.page-count ? 1.0 : 0.35;
+                            Text {
+                                text: root.is-persian ? "بعدی" : "Next";
+                                font-family: root.ui-font-family;
+                                font-size: 11px;
+                                color: Tokens.text-primary;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            TouchArea { enabled: root.page-index + 1 < root.page-count; clicked => { root.next-page(); } }
+                        }
+                    }
+                }
+                if root.page-count > 1: Rectangle { height: 1px; background: Tokens.border-hairline; }
+
+                // Checklist rows
+                if root.rows.length == 0: Rectangle {
+                    vertical-stretch: 1;
+                    background: Tokens.bg-card;
+                    VerticalLayout {
+                        alignment: center;
+                        padding: 20px;
+                        Text {
+                            text: root.selected-only
+                                ? (root.is-persian ? "هنوز خطی انتخاب نشده است." : "No lines selected yet.")
+                                : (root.is-persian ? "نتیجه‌ای با این فیلتر پیدا نشد." : "No matching lines found.");
+                            font-family: root.ui-font-family;
+                            font-size: 12.5px;
+                            color: Tokens.text-muted;
+                            horizontal-alignment: center;
+                        }
+                    }
+                }
+
+                if root.rows.length > 0: Flickable {
+                    vertical-stretch: 1;
+                    content-width: self.width;
+                    VerticalLayout {
+                        alignment: start;
+                        for row in root.rows: Rectangle {
+                            height: Math.max(54px, 54px * Math.min(1.12, Tokens.fs));
+                            background: row.selected ? Tokens.qc-err-bg : (r-ta.pressed ? Tokens.bg-active : Tokens.bg-card);
+                            animate background { duration: 100ms; }
+                            clip: true;
+
+                            HorizontalLayout {
+                                padding-left: 12px;
+                                padding-right: 12px;
+                                spacing: 10px;
+
+                                // Left checkbox (LTR) or right checkbox (RTL)
+                                if !root.is-persian: Rectangle {
+                                    width: 20px; height: 20px;
+                                    y: (parent.height - self.height) / 2;
+                                    border-radius: 5px;
+                                    background: row.selected ? Tokens.qc-err : Tokens.bg-base;
+                                    border-width: row.selected ? 0px : 1.5px;
+                                    border-color: Tokens.border-strong;
+                                    if row.selected: CheckIcon {
+                                        width: 13px; height: 13px;
+                                        x: (parent.width - self.width) / 2;
+                                        y: (parent.height - self.height) / 2;
+                                        icon-color: #ffffff;
+                                    }
+                                }
+
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    alignment: center;
+                                    spacing: 3px;
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        Text {
+                                            text: "#" + row.number;
+                                            font-size: 11px;
+                                            font-weight: 600;
+                                            color: row.selected ? Tokens.qc-err-text : Tokens.text-secondary;
+                                            vertical-alignment: center;
+                                        }
+                                        Text {
+                                            text: row.time-range;
+                                            font-size: 10px;
+                                            color: Tokens.text-muted;
+                                            horizontal-stretch: 1;
+                                            overflow: elide;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                    Text {
+                                        text: row.text != "" ? row.text : (root.is-persian ? "(خط خالی)" : "(empty line)");
+                                        font-family: row.font-family;
+                                        font-size: 12.5px * Math.min(1.1, Tokens.fs);
+                                        color: row.text != "" ? Tokens.text-primary : Tokens.text-muted;
+                                        horizontal-alignment: row.is-rtl ? right : left;
+                                        overflow: elide;
+                                    }
+                                }
+
+                                if root.is-persian: Rectangle {
+                                    width: 20px; height: 20px;
+                                    y: (parent.height - self.height) / 2;
+                                    border-radius: 5px;
+                                    background: row.selected ? Tokens.qc-err : Tokens.bg-base;
+                                    border-width: row.selected ? 0px : 1.5px;
+                                    border-color: Tokens.border-strong;
+                                    if row.selected: CheckIcon {
+                                        width: 13px; height: 13px;
+                                        x: (parent.width - self.width) / 2;
+                                        y: (parent.height - self.height) / 2;
+                                        icon-color: #ffffff;
+                                    }
+                                }
+                            }
+
+                            Rectangle { y: parent.height - 1px; height: 1px; background: Tokens.border-hairline; }
+                            r-ta := TouchArea { clicked => { root.toggle-row(row.id); } }
+                        }
+                    }
+                }
+            }
+
+            // =================================================================
+            // TAB 1: Delete Range (From # .. To # with live verification card)
+            // =================================================================
+            if root.total-cues > 0 && root.active-tab == 1: Flickable {
+                vertical-stretch: 1;
+                content-width: self.width;
+                VerticalLayout {
+                    alignment: start;
+                    padding: 16px;
+                    spacing: 14px;
+
+                    Text {
+                        text: root.is-persian
+                            ? ("شماره خط شروع و پایان بازه را وارد کنید (کل خطوط: " + root.total-cues + " خط)")
+                            : ("Enter start and end line numbers to remove (Total: " + root.total-cues + " lines)");
+                        font-family: root.ui-font-family;
+                        font-size: 12px;
+                        color: Tokens.text-secondary;
+                        wrap: word-wrap;
+                        horizontal-alignment: root.is-persian ? right : left;
+                    }
+
+                    // From # and To # Inputs
+                    HorizontalLayout {
+                        spacing: 10px;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 6px;
+                            Text {
+                                text: root.is-persian ? "از خط شماره" : "From line #";
+                                font-family: root.ui-font-family;
+                                font-size: 11.5px;
+                                color: Tokens.text-muted;
+                                horizontal-alignment: root.is-persian ? right : left;
+                            }
+                            Rectangle {
+                                height: 44px;
+                                min-width: 0px;
+                                border-radius: Tokens.radius-md;
+                                background: Tokens.bg-base;
+                                border-width: 1px;
+                                border-color: Tokens.border-strong;
+                                clip: true;
+                                TextInput {
+                                    x: 12px; y: 0px;
+                                    width: parent.width - 24px;
+                                    height: parent.height;
+                                    text <=> root.range-from;
+                                    font-size: 15px;
+                                    font-weight: 600;
+                                    color: Tokens.text-primary;
+                                    single-line: true;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                    edited => { root.range-changed(root.range-from, root.range-to); }
+                                }
+                            }
+                        }
+
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 6px;
+                            Text {
+                                text: root.is-persian ? "تا خط شماره" : "To line #";
+                                font-family: root.ui-font-family;
+                                font-size: 11.5px;
+                                color: Tokens.text-muted;
+                                horizontal-alignment: root.is-persian ? right : left;
+                            }
+                            Rectangle {
+                                height: 44px;
+                                min-width: 0px;
+                                border-radius: Tokens.radius-md;
+                                background: Tokens.bg-base;
+                                border-width: 1px;
+                                border-color: Tokens.border-strong;
+                                clip: true;
+                                TextInput {
+                                    x: 12px; y: 0px;
+                                    width: parent.width - 24px;
+                                    height: parent.height;
+                                    text <=> root.range-to;
+                                    font-size: 15px;
+                                    font-weight: 600;
+                                    color: Tokens.text-primary;
+                                    single-line: true;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                    edited => { root.range-changed(root.range-from, root.range-to); }
+                                }
+                            }
+                        }
+                    }
+
+                    // Validation Error Banner
+                    if !root.range-valid && root.range-error != "": Rectangle {
+                        border-radius: Tokens.radius-md;
+                        background: Tokens.warn-tint-bg;
+                        border-width: 1px;
+                        border-color: Tokens.qc-warn;
+                        height: err-box.preferred-height;
+                        err-box := VerticalLayout {
+                            padding: 12px;
+                            Text {
+                                text: root.range-error;
+                                font-family: root.ui-font-family;
+                                font-size: 12px;
+                                color: Tokens.qc-warn;
+                                wrap: word-wrap;
+                                horizontal-alignment: root.is-persian ? right : left;
+                            }
+                        }
+                    }
+
+                    // Live Range Verification Preview Card (First & Last Line)
+                    if root.range-valid: Rectangle {
+                        border-radius: Tokens.radius-lg;
+                        background: Tokens.bg-base;
+                        border-width: 1px;
+                        border-color: Tokens.qc-err;
+                        height: rv-col.preferred-height;
+                        clip: true;
+
+                        rv-col := VerticalLayout {
+                            padding: 12px;
+                            spacing: 10px;
+
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Text {
+                                    text: root.is-persian
+                                        ? (root.range-count + " خط حذف می‌شود")
+                                        : (root.range-count + " lines will be removed");
+                                    font-family: root.ui-font-family;
+                                    font-size: 13px;
+                                    font-weight: 600;
+                                    color: Tokens.qc-err-text;
+                                    horizontal-stretch: 1;
+                                    horizontal-alignment: root.is-persian ? right : left;
+                                }
+                                Text {
+                                    text: root.is-persian
+                                        ? ("باقیمانده: " + root.range-remaining)
+                                        : ("Remaining: " + root.range-remaining);
+                                    font-family: root.ui-font-family;
+                                    font-size: 11px;
+                                    color: Tokens.text-muted;
+                                    vertical-alignment: center;
+                                }
+                            }
+
+                            Rectangle { height: 1px; background: Tokens.border-hairline; }
+
+                            // First line preview
+                            VerticalLayout {
+                                spacing: 3px;
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    Text {
+                                        text: root.is-persian ? "اولین خط بازه:" : "First line:";
+                                        font-family: root.ui-font-family;
+                                        font-size: 10.5px;
+                                        color: Tokens.text-muted;
+                                    }
+                                    Text {
+                                        text: root.range-first-meta;
+                                        font-size: 10.5px;
+                                        color: Tokens.text-secondary;
+                                        horizontal-stretch: 1;
+                                        overflow: elide;
+                                    }
+                                }
+                                Text {
+                                    text: root.range-first-text != "" ? root.range-first-text : (root.is-persian ? "(خط خالی)" : "(empty)");
+                                    font-family: root.range-first-font;
+                                    font-size: 12.5px;
+                                    color: Tokens.text-primary;
+                                    horizontal-alignment: root.range-first-rtl ? right : left;
+                                    overflow: elide;
+                                }
+                            }
+
+                            if root.range-count > 1: Rectangle { height: 1px; background: Tokens.border-hairline; }
+
+                            // Last line preview
+                            if root.range-count > 1: VerticalLayout {
+                                spacing: 3px;
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    Text {
+                                        text: root.is-persian ? "آخرین خط بازه:" : "Last line:";
+                                        font-family: root.ui-font-family;
+                                        font-size: 10.5px;
+                                        color: Tokens.text-muted;
+                                    }
+                                    Text {
+                                        text: root.range-last-meta;
+                                        font-size: 10.5px;
+                                        color: Tokens.text-secondary;
+                                        horizontal-stretch: 1;
+                                        overflow: elide;
+                                    }
+                                }
+                                Text {
+                                    text: root.range-last-text != "" ? root.range-last-text : (root.is-persian ? "(خط خالی)" : "(empty)");
+                                    font-family: root.range-last-font;
+                                    font-size: 12.5px;
+                                    color: Tokens.text-primary;
+                                    horizontal-alignment: root.range-last-rtl ? right : left;
+                                    overflow: elide;
+                                }
+                            }
+                        }
+                    }
+
+                    // Cross-link: open this range pre-ticked in Tab 0 so user can fine-tune
+                    if root.range-valid: Rectangle {
+                        height: 40px;
+                        border-radius: Tokens.radius-md;
+                        background: rev-ta.pressed ? Tokens.bg-active : Tokens.bg-raised;
+                        border-width: 1px;
+                        border-color: Tokens.border-strong;
+                        Text {
+                            text: root.is-persian
+                                ? "انتخاب این بازه و ویرایش تیک‌ها در لیست"
+                                : "Select this range & review ticks in list";
+                            font-family: root.ui-font-family;
+                            font-size: 12px;
+                            font-weight: 500;
+                            color: Tokens.text-primary;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        rev-ta := TouchArea {
+                            clicked => { root.review-range-in-list(root.range-from, root.range-to); }
+                        }
+                    }
+                }
+            }
+
+            Rectangle { height: 1px; background: Tokens.border-hairline; }
+
+            // Bottom Action Footer with Undo reassurance
+            Rectangle {
+                background: Tokens.bg-deep;
+                height: dc-foot.preferred-height;
+                dc-foot := VerticalLayout {
+                    padding: 12px;
+                    spacing: 6px;
+
+                    Text {
+                        text: root.is-persian
+                            ? "همه حذف‌ها در یک مرحله قابل بازگشت با دکمه بازگردانی (Undo) هستند."
+                            : "Deletions are recorded as a single step and can be undone via Undo.";
+                        font-family: root.ui-font-family;
+                        font-size: 10.5px;
+                        color: Tokens.text-muted;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+
+                    if root.active-tab == 0: Rectangle {
+                        height: 44px;
+                        border-radius: Tokens.radius-md;
+                        background: root.selected-count > 0 ? Tokens.qc-err : Tokens.bg-raised;
+                        opacity: root.selected-count > 0 ? 1.0 : 0.45;
+                        HorizontalLayout {
+                            alignment: center;
+                            spacing: 8px;
+                            TrashIcon {
+                                width: 16px; height: 16px;
+                                y: (parent.height - self.height) / 2;
+                                icon-color: root.selected-count > 0 ? #ffffff : Tokens.text-muted;
+                            }
+                            Text {
+                                text: root.selected-count > 0
+                                    ? (root.is-persian
+                                        ? ("حذف " + root.selected-count + " خط انتخاب‌شده")
+                                        : ("Delete " + root.selected-count + " selected"))
+                                    : (root.is-persian ? "خطی انتخاب نشده است" : "Select lines to delete");
+                                font-family: root.ui-font-family;
+                                font-size: 13.5px;
+                                font-weight: 600;
+                                color: root.selected-count > 0 ? #ffffff : Tokens.text-muted;
+                                vertical-alignment: center;
+                            }
+                        }
+                        TouchArea {
+                            enabled: root.selected-count > 0;
+                            clicked => { root.delete-selected(); }
+                        }
+                    }
+
+                    if root.active-tab == 1: Rectangle {
+                        height: 44px;
+                        border-radius: Tokens.radius-md;
+                        background: root.range-valid ? Tokens.qc-err : Tokens.bg-raised;
+                        opacity: root.range-valid ? 1.0 : 0.45;
+                        HorizontalLayout {
+                            alignment: center;
+                            spacing: 8px;
+                            TrashIcon {
+                                width: 16px; height: 16px;
+                                y: (parent.height - self.height) / 2;
+                                icon-color: root.range-valid ? #ffffff : Tokens.text-muted;
+                            }
+                            Text {
+                                text: root.range-valid
+                                    ? (root.is-persian
+                                        ? ("حذف بازه (" + root.range-count + " خط)")
+                                        : ("Delete range (" + root.range-count + " lines)"))
+                                    : (root.is-persian ? "بازه معتبر وارد کنید" : "Enter a valid range");
+                                font-family: root.ui-font-family;
+                                font-size: 13.5px;
+                                font-weight: 600;
+                                color: root.range-valid ? #ffffff : Tokens.text-muted;
+                                vertical-alignment: center;
+                            }
+                        }
+                        TouchArea {
+                            enabled: root.range-valid;
+                            clicked => { root.delete-range(root.range-from, root.range-to); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

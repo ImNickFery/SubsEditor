@@ -129,6 +129,16 @@ const CHAPTERS_FA: &[ChapterSpec] = &[
                 ],
                 tip: "موقع گرفتن خروجی نهایی (Export) نیز می‌توانید حالت درج کاراکترهای RTL را برای سازگاری با پلیرهای قدیمی یا تلویزیون‌ها انتخاب کنید.",
             },
+            LessonSpec {
+                title: "شبیه‌سازی نمایش علائم نگارشی فارسی در پلیرها (- ، ؟ ، .)",
+                summary: "در بیش از ۹۹٪ پلیرهای ویدیویی (مثل MX Player، VLC و تلویزیون‌ها) خطوط فارسی با جهت پایه چپ‌به‌راست رندر می‌شوند و علامت‌هایی مثل خط تیره (-) یا علامت سؤال (؟) به دو طرف مخالف خط می‌پرند.",
+                steps: &[
+                    "از منوی همبرگری (گزینه «نمایش علائم (پلیرها)») یا از تنظیمات ← تب فونت، این حالت را هر زمان خواستید روشن یا خاموش کنید.",
+                    "وقتی روشن باشد، روی پیش‌نمایش زنده ویدیو، لیست مرور و نوار «نمای واقعی در پلیرها» زیر کادر ترجمه، دقیقاً همان شکل نهایی قرارگیری - و ؟ و . در پلیرهای رایج را می‌بینید.",
+                    "این گزینه صرفاً نمایشی است و هیچ‌وقت متن ذخیره‌شده یا کادر تایپ شما را دستکاری نمی‌کند.",
+                ],
+                tip: "اگر به‌صورت عادتی خط تیره را انتهای خط می‌گذارید تا در پلیرها اول خط دیده شود، با روشن کردن این گزینه همان لحظه حین تایپ مطمئن می‌شوید خروجی نهایی در پلیرها کاملاً درست دیده می‌شود.",
+            },
         ],
     },
     ChapterSpec {
@@ -286,6 +296,17 @@ const CHAPTERS_FA: &[ChapterSpec] = &[
                 tip: "برای یکدست کردن املای نام شخصیت‌ها در کل قسمت، پیش‌نمایش تغییرات را چک کنید و سپس جایگزینی را بزنید.",
             },
             LessonSpec {
+                title: "حذف دسته‌ای و انتخابی خطوط",
+                summary: "پاک کردن یکجای یک بازه از خطوط (مثلاً خط ۱۰۰ تا ۱۵۰) یا انتخاب خط‌به‌خط با تیک زدن در یک مرحله قابل بازگشت.",
+                steps: &[
+                    "منوی همبرگری را باز کنید و «حذف دسته‌ای خطوط» را بزنید.",
+                    "در تب «حذف بازه‌ای»، شماره خط شروع و پایان را وارد کنید تا تعداد خطوط حذفی و پیش‌نمایش اولین و آخرین خط بازه پیش از حذف نمایش داده شود.",
+                    "در تب «انتخاب خط‌به‌خط» می‌توانید خطوط دلخواه را تکی تیک بزنید، با فیلتر جستجو کنید، یک بازه به انتخاب‌ها اضافه کنید یا تیک‌های بازه را قبل از حذف بازبینی کنید.",
+                    "با زدن دکمه حذف، تمام خطوط انتخاب‌شده در یک مرحله پاک می‌شوند و در صورت اشتباه با یک ضربه Undo همگی برمی‌گردند.",
+                ],
+                tip: "در فایل‌های طولانی (هزاران خط) صفحه‌بندی سریع و دکمه «انتخابی‌ها» کمک می‌کند پیش از حذف فقط خطوط تیک‌خورده را چک کنید.",
+            },
+            LessonSpec {
                 title: "ابزارهای ویدیو: ریماکس، سافت‌ساب چندزبانه و حالت ترکیبی",
                 summary: "با استفاده از موتور داخلی FFmpeg 9.1 بدون افت کیفیت و بسیار سریع روی فایل‌های ویدیویی کار کنید.",
                 steps: &[
@@ -304,15 +325,14 @@ const CHAPTERS_FA: &[ChapterSpec] = &[
         subtitle: "ذخیره استاندارد در حافظه، فونت جداگانه برای فارسی و انگلیسی و آپدیت داخل برنامه",
         lessons: &[
             LessonSpec {
-                title: "خروجی گرفتن از زیرنویس (Export)",
-                summary: "فایل نهایی خود را دقیقاً با فرمت، انکودینگ و مسیر دلخواه روی گوشی ذخیره کنید.",
+                title: "ذخیره مستقیم روی فایل اصلی و خروجی فایل جدید (Save / Export)",
+                summary: "می‌توانید تغییرات را مستقیم روی همان فایل زیرنویسی که باز کرده‌اید اعمال کنید یا با فرمت و نام جدید خروجی بگیرید.",
                 steps: &[
-                    "آیکون خروجی در نوار بالای ویرایشگر یا منوی همبرگری را بزنید.",
-                    "فرمت هدف (SRT، ASS، VTT یا SBV) و انکودینگ خروجی (UTF-8 پیشنهادی، UTF-8 BOM یا Windows-1256 برای دستگاه‌های قدیمی) را انتخاب کنید.",
-                    "حالت جهت فارسی (RTL) را متناسب با پلیر مقصد برگزینید و در صورت نیاز گزینه حذف تگ‌های استایل را فعال کنید.",
-                    "پوشه مقصد و نام فایل را مشخص کنید و دکمه ذخیره را بزنید.",
+                    "برای ذخیره فوری روی همان فایل بازشده (با حفظ فرمت و انکودینگ اصلی)، از منوی همبرگری گزینه «ذخیره تغییرات (فایل اصلی)» یا در بالای پنجره ذخیره و خروجی کارت «ذخیره مستقیم روی فایل اصلی» را بزنید (در دسکتاپ کلید Ctrl+S نیز همین کار را می‌کند).",
+                    "برای ساخت یک کپی یا فایل جدید (SRT، ASS، VTT یا TXT قابل کپی)، گزینه «خروجی فایل جدید» را بزنید، فرمت، انکودینگ (UTF-8، UTF-8 BOM یا Windows-1256)، حالت علامت‌های RTL، نام فایل و پوشه مقصد را مشخص کنید.",
+                    "اگر پروژه جدید ساخته‌اید یا فقط زیرنویس مرجع انگلیسی باز کرده‌اید، زدن «ذخیره» هرگز فایل مرجع را بازنویسی نمی‌کند و پنجره انتخاب مسیر جدید را باز می‌کند.",
                 ],
-                tip: "برای نمایش بی‌نقص رنگ‌ها، کادرها و موقعیت‌ها در اکثر پلیرها، فرمت ASS بهترین انتخاب است؛ برای سازگاری عمومی تلویزیون‌ها، SRT با UTF-8 BOM پیشنهاد می‌شود.",
+                tip: "نقطه نارنجی کنار نام فایل در نوار بالا نشان می‌دهد تغییرات ذخیره‌نشده روی فایل اصلی دارید؛ پس از ذخیره مستقیم، این نشانگر محو می‌شود.",
             },
             LessonSpec {
                 title: "تنظیمات فونت، پلیر، کیبورد و دکمه بازگشت اندروید",
@@ -451,6 +471,16 @@ const CHAPTERS_EN: &[ChapterSpec] = &[
                     "Use the direction cycle button (Auto / RTL / LTR) in the Translate toolbar whenever you want to lock direction manually.",
                 ],
                 tip: "Export also offers dedicated RTL marker options (RLM or RLE+PDF) for older media players and TVs.",
+            },
+            LessonSpec {
+                title: "Media-Player RTL Punctuation Preview (-, ?, .)",
+                summary: "Over 99% of media players (MX Player, VLC, PotPlayer, TVs) render Persian RTL lines with an LTR paragraph base, flipping leading dashes and trailing punctuation to opposite ends.",
+                steps: &[
+                    "Toggle Player Punctuation ON or OFF anytime from the navigation drawer or Settings → Fonts.",
+                    "When enabled, the live video overlay, Browse list, and the dedicated Player Preview strip under the Translate box reproduce exact LTR-player punctuation placement.",
+                    "This preview is strictly visual — your stored text, editor cursor, and saved files are never modified.",
+                ],
+                tip: "Ideal for Persian translators who intentionally position dashes or punctuation for standard player compatibility and want instant live verification.",
             },
         ],
     },
@@ -609,6 +639,17 @@ const CHAPTERS_EN: &[ChapterSpec] = &[
                 tip: "Check the live before/after diff preview before clicking Replace All so every change is verified.",
             },
             LessonSpec {
+                title: "Bulk & Selective Line Deletion",
+                summary: "Remove an entire line range (e.g. #100–#150) or hand-pick individual cues in a single Undoable step.",
+                steps: &[
+                    "Open Bulk Delete Lines from the navigation drawer.",
+                    "Use Delete Range to enter start and end line numbers with live verification showing count, remaining lines, and first/last cue previews.",
+                    "Use Pick Lines to tick cues individually, search/filter by text or line number, add ranges to your selection, or inspect only selected cues before deleting.",
+                    "All deletions commit as one atomic Undo checkpoint so one tap on Undo restores every removed cue.",
+                ],
+                tip: "On large files with thousands of cues, fast pagination and the Selected filter let you verify ticks cleanly before confirming.",
+            },
+            LessonSpec {
                 title: "Video Tools: Lossless Remux & Multi-Softsub",
                 summary: "Remux containers and attach multiple subtitle tracks using the bundled FFmpeg 9.1 engine.",
                 steps: &[
@@ -627,15 +668,14 @@ const CHAPTERS_EN: &[ChapterSpec] = &[
         subtitle: "Saving final subtitles, per-language typography, and direct in-app updates",
         lessons: &[
             LessonSpec {
-                title: "Exporting Final Subtitles",
-                summary: "Save your finished work to any folder with full control over format and compatibility.",
+                title: "Save to Original File & Export New File",
+                summary: "Save edits directly back onto your opened subtitle file or export a separate copy in any format.",
                 steps: &[
-                    "Open Export from the editor top bar or navigation drawer.",
-                    "Pick the output format (SRT, ASS, VTT, or SBV) and text encoding (UTF-8, UTF-8 BOM, or Windows-1256).",
-                    "Choose the RTL control mode best suited for your target media player, and optionally strip style tags.",
-                    "Choose the destination folder and filename, then tap Export.",
+                    "Tap Save Changes in the drawer (or the top Save to Original File card in Save & Export, or Ctrl+S on desktop) to overwrite your opened file in-place while preserving its exact format and encoding.",
+                    "Use Export as New File whenever you want a separate copy in SRT, ASS, VTT, or copyable TXT with custom encoding, RTL control marks, filename, and destination folder.",
+                    "For brand-new or reference-only bilingual drafts, Save safely opens the destination picker instead of overwriting your reference file.",
                 ],
-                tip: "Choose ASS to preserve full colors and custom styles, or SRT with UTF-8 BOM for maximum TV compatibility.",
+                tip: "A subtle amber dot next to the filename marks unsaved changes; saving in-place clears it immediately.",
             },
             LessonSpec {
                 title: "Fonts, Player Quality, Keyboard Auto-Correct & Back Navigation",

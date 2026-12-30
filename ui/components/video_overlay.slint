@@ -68,6 +68,7 @@ export component VideoSubtitleOverlay inherits Rectangle {
     in property <[OverlayCueData]> bot-cues;
     in property <[OverlayCueData]> pos-cues;
     in property <int> overlap-count: 0;
+    in property <bool> rtl-player-punct-preview: false;
     in property <bool> is-persian: true;
     in property <string> ui-font-family: "";
     in property <length> font-size: 13px;
@@ -167,6 +168,38 @@ export component VideoSubtitleOverlay inherits Rectangle {
                     color: Tokens.qc-warn;
                     vertical-alignment: center;
                 }
+            }
+        }
+    }
+
+    // Quiet top-right indicator pill when 99% media-player RTL punctuation preview is ON
+    if root.rtl-player-punct-preview: Rectangle {
+        x: parent.width - self.width - 8px;
+        y: 8px;
+        width: pp-badge.preferred-width;
+        height: 20px;
+        border-radius: Tokens.radius-xs;
+        background: #0b1318dd;
+        border-width: 1px;
+        border-color: #34d39977;
+        pp-badge := HorizontalLayout {
+            padding-left: 6px;
+            padding-right: 6px;
+            spacing: 4px;
+            Rectangle {
+                width: 5px;
+                height: 5px;
+                y: 7px;
+                border-radius: 3px;
+                background: #34d399;
+            }
+            Text {
+                text: root.is-persian ? "نمای پلیر" : "Player BiDi";
+                font-family: root.ui-font-family;
+                font-size: 9.5px;
+                font-weight: 500;
+                color: #a7f3d0;
+                vertical-alignment: center;
             }
         }
     }

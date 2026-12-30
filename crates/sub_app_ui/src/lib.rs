@@ -14,9 +14,9 @@ mod video_tools;
 
 use file_io::{
     BrowsePurpose, DirEntryItem, FileSearchResult, align_reference_texts, default_start_dir,
-    export_subtitle_file, format_subtitle_as_txt, format_subtitle_range_as_txt,
-    import_subtitle_bytes, import_subtitle_file, list_directory, quick_folders,
-    search_files_in_dir, search_files_on_device,
+    export_subtitle_file, format_id_from_path_or_hint, format_subtitle_as_txt,
+    format_subtitle_range_as_txt, import_subtitle_bytes, import_subtitle_file, list_directory,
+    quick_folders, save_subtitle_in_place, search_files_in_dir, search_files_on_device,
 };
 use media_engine::{
     FrameFetcher, VideoProbe, extract_audio_waveform_window, extract_embedded_subtitle,
@@ -42,12 +42,14 @@ use sub_app_core::{
     compute_cue_telemetry, compute_rich_video_overlay_at, count_broken_tag_cues,
     count_bulk_matches, count_cues_using_style, cue_prefers_ass, delete_ass_style,
     ensure_default_ass_style, extract_inheritable_ref_style, find_first_untranslated_cue,
-    preset_ass_style, readable_dark_ui_color, repair_all_broken_tags, repair_cue_tags,
-    resolve_base_style, resolve_goto_target, set_cue_alignment, set_cue_inline_color,
+    format_subtitle_display_bidi, normalize_numerals, preset_ass_style, readable_dark_ui_color,
+    repair_all_broken_tags, repair_cue_tags, resolve_base_style, resolve_goto_target,
+    set_cue_alignment, set_cue_inline_color, split_bidi_neutral_boundaries,
     stable_autosave_filename, summarize_cue_row_style, sync_styles_from_reference,
     toggle_cue_style_flag, upsert_ass_style, upsert_recent_project,
 };
 use sub_media::{VadSegment, WaveformMipmap};
+use subcore::encoding::Encoding;
 use subcore::formats::{FormatRegistry, SaveOptions};
 use subcore::model::Subtitle;
 use subcore::qc::{QcProfile, QcSeverity};
@@ -173,7 +175,17 @@ struct UiState {
     ref_sub_path: String,
     trans_sub_path: String,
     disk_sub_path: Option<PathBuf>,
+    disk_sub_format: String,
+    disk_sub_encoding: Encoding,
     disk_ref_path: Option<PathBuf>,
+    // Bulk / Selective Cue Deletion modal state
+    bulk_delete_tab: i32,
+    bulk_delete_selected_ids: BTreeSet<u64>,
+    bulk_delete_filter: String,
+    bulk_delete_selected_only: bool,
+    bulk_delete_page: usize,
+    bulk_delete_range_from_str: String,
+    bulk_delete_range_to_str: String,
     browse_purpose: BrowsePurpose,
     browser_dir: PathBuf,
     browser_search_query: String,
@@ -298,7 +310,16 @@ impl UiState {
             ref_sub_path: String::new(),
             trans_sub_path: String::new(),
             disk_sub_path: None,
+            disk_sub_format: "srt".to_string(),
+            disk_sub_encoding: Encoding::Utf8,
             disk_ref_path: None,
+            bulk_delete_tab: 0,
+            bulk_delete_selected_ids: BTreeSet::new(),
+            bulk_delete_filter: String::new(),
+            bulk_delete_selected_only: false,
+            bulk_delete_page: 0,
+            bulk_delete_range_from_str: "1".to_string(),
+            bulk_delete_range_to_str: "1".to_string(),
             browse_purpose: BrowsePurpose::Video,
             browser_dir: start_dir.clone(),
             browser_search_query: String::new(),
@@ -1617,9 +1638,92 @@ fn sync_active_style_props(
     ui.set_active_raw_mode(effective_raw);
 }
 
+/// Builds visual Left-to-Right `OverlaySpanData` runs for a multi-span line, reproducing
+/// either standard RTL or 99% LTR-paragraph media-player punctuation placement accurately.
+fn build_multi_span_overlay_items(
+    spans: &[sub_app_core::RichOverlaySpan],
+    is_rtl: bool,
+    player_preview: bool,
+) -> Vec<OverlaySpanData> {
+    let make_item = |text: String, sp: &sub_app_core::RichOverlaySpan| OverlaySpanData {
+        text: SharedString::from(text),
+        color: subcore_color_to_slint(sp.color),
+        bold: sp.bold,
+        italic: sp.italic,
+        underline: sp.underline,
+    };
+    if !is_rtl {
+        return spans
+            .iter()
+            .map(|sp| make_item(sp.text.clone(), sp))
+            .collect();
+    }
+    if !player_preview {
+        return spans
+            .iter()
+            .rev()
+            .map(|sp| make_item(format_subtitle_display_bidi(&sp.text, true, false), sp))
+            .collect();
+    }
+    // 99% Media-Player LTR-paragraph simulation on multi-span Persian lines:
+    // Leading neutral punctuation stays on FAR LEFT; trailing neutral punctuation stays on FAR RIGHT;
+    // inner RTL runs reverse visually between them.
+    let mut left_visual: Vec<OverlaySpanData> = Vec::new();
+    let mut middle: Vec<(String, &sub_app_core::RichOverlaySpan)> = Vec::new();
+    let mut right_visual: Vec<OverlaySpanData> = Vec::new();
+
+    // 1. Peel leading neutral spans / prefix
+    let mut hit_core = false;
+    for sp in spans {
+        let clean = subcore::rtl::strip_bidi_controls(&sp.text);
+        if !hit_core {
+            let (lead, core, trail) = split_bidi_neutral_boundaries(&clean);
+            if core.is_empty() {
+                if !lead.is_empty() {
+                    left_visual.push(make_item(lead.to_string(), sp));
+                }
+                continue;
+            }
+            hit_core = true;
+            if !lead.is_empty() {
+                left_visual.push(make_item(lead.to_string(), sp));
+            }
+            middle.push((format!("{core}{trail}"), sp));
+        } else {
+            middle.push((clean, sp));
+        }
+    }
+
+    // 2. Peel trailing neutral spans / suffix from the end of `middle`
+    while let Some((text, sp)) = middle.pop() {
+        let (lead, core, trail) = split_bidi_neutral_boundaries(&text);
+        if core.is_empty() {
+            if !lead.is_empty() {
+                right_visual.push(make_item(lead.to_string(), sp));
+            }
+            continue;
+        }
+        if !trail.is_empty() {
+            right_visual.push(make_item(trail.to_string(), sp));
+        }
+        middle.push((format!("{lead}{core}"), sp));
+        break;
+    }
+    right_visual.reverse();
+
+    let mut out = Vec::with_capacity(left_visual.len() + middle.len() + right_visual.len());
+    out.extend(left_visual);
+    for (text, sp) in middle.into_iter().rev() {
+        out.push(make_item(format_subtitle_display_bidi(&text, true, false), sp));
+    }
+    out.extend(right_visual);
+    out
+}
+
 /// Syncs ONLY the decoupled rich multi-cue live video subtitle overlay at `state.playhead_ms`.
 fn sync_video_overlay(ui: &AppWindow, state: &UiState) {
     let ov = compute_rich_video_overlay_at(&state.ctrl.subtitle, state.playhead_ms);
+    let player_preview = state.settings.rtl_player_punct_preview;
     let mut top_cues: Vec<OverlayCueData> = Vec::new();
     let mut mid_cues: Vec<OverlayCueData> = Vec::new();
     let mut bot_cues: Vec<OverlayCueData> = Vec::new();
@@ -1635,22 +1739,15 @@ fn sync_video_overlay(ui: &AppWindow, state: &UiState) {
             .map(|ln| {
                 let first = &ln.spans[0];
                 let has_multi = ln.has_multi_spans();
-                let mut span_items: Vec<OverlaySpanData> = ln
-                    .spans
-                    .iter()
-                    .map(|sp| OverlaySpanData {
-                        text: SharedString::from(sp.text.as_str()),
-                        color: subcore_color_to_slint(sp.color),
-                        bold: sp.bold,
-                        italic: sp.italic,
-                        underline: sp.underline,
-                    })
-                    .collect();
-                if has_multi && is_rtl {
-                    span_items.reverse();
-                }
+                let span_items = if has_multi {
+                    build_multi_span_overlay_items(&ln.spans, is_rtl, player_preview)
+                } else {
+                    Vec::new()
+                };
+                let display_line =
+                    format_subtitle_display_bidi(&ln.plain_text(), is_rtl, player_preview);
                 OverlayLineData {
-                    text: SharedString::from(ln.plain_text()),
+                    text: SharedString::from(display_line),
                     color: subcore_color_to_slint(first.color),
                     bold: first.bold,
                     italic: first.italic,
@@ -1749,9 +1846,21 @@ fn sync_active_text_fast(ui: &AppWindow, state: &UiState) {
         };
         let env = resolve_active_envelope(state, cue);
         sync_active_style_props(ui, state, cue, &env);
-        ui.set_active_preview_line(SharedString::from(env.clean_text.replace('\n', " / ")));
+        let is_rtl = state.settings.resolve_cue_rtl(&env.clean_text);
+        let player_preview = state.settings.rtl_player_punct_preview;
+        ui.set_has_unsaved_changes(state.project_dirty);
+        ui.set_active_preview_line(SharedString::from(format_subtitle_display_bidi(
+            &env.clean_text.replace('\n', " / "),
+            is_rtl,
+            player_preview,
+        )));
+        ui.set_active_player_preview(SharedString::from(if player_preview {
+            format_subtitle_display_bidi(&env.clean_text, is_rtl, true)
+        } else {
+            String::new()
+        }));
         ui.set_active_font_family(SharedString::from(state.settings.resolve_cue_font(&env.clean_text)));
-        ui.set_active_is_rtl(state.settings.resolve_cue_rtl(&env.clean_text));
+        ui.set_active_is_rtl(is_rtl);
         ui.set_active_cps_label(SharedString::from(format!(
             "CPS {:.1}/{:.0} · {}/{}",
             tel.cps,
@@ -1852,12 +1961,23 @@ fn follow_timeline_to_playhead(ui: &AppWindow, state: &mut UiState, scroll_list:
                 })
                 .unwrap_or_default()
         });
-        ui.set_active_preview_line(SharedString::from(env.clean_text.replace('\n', " / ")));
+        let is_rtl = state.settings.resolve_cue_rtl(&env.clean_text);
+        let player_preview = state.settings.rtl_player_punct_preview;
+        ui.set_active_preview_line(SharedString::from(format_subtitle_display_bidi(
+            &env.clean_text.replace('\n', " / "),
+            is_rtl,
+            player_preview,
+        )));
+        ui.set_active_player_preview(SharedString::from(if player_preview {
+            format_subtitle_display_bidi(&env.clean_text, is_rtl, true)
+        } else {
+            String::new()
+        }));
         ui.set_active_ref_single_line(ref_single);
         ui.set_active_font_family(SharedString::from(
             state.settings.resolve_cue_font(&env.clean_text),
         ));
-        ui.set_active_is_rtl(state.settings.resolve_cue_rtl(&env.clean_text));
+        ui.set_active_is_rtl(is_rtl);
         ui.set_active_start_tc(SharedString::from(start_tc.as_str()));
         ui.set_active_end_tc(SharedString::from(end_tc.as_str()));
         ui.set_active_duration_label(SharedString::from(format!("{dur_sec:.2}s")));
@@ -2234,6 +2354,240 @@ fn refresh_search_ui(ui: &AppWindow, state: &UiState) {
     }
 }
 
+const BULK_DELETE_PAGE_SIZE: usize = 150;
+
+fn parse_bulk_delete_range(
+    from_raw: &str,
+    to_raw: &str,
+    total: usize,
+    is_persian: bool,
+) -> Result<(usize, usize), String> {
+    if total == 0 {
+        return Err(if is_persian {
+            "خطی برای حذف وجود ندارد".to_string()
+        } else {
+            "No lines available to delete".to_string()
+        });
+    }
+    let f_norm = normalize_numerals(from_raw);
+    let t_norm = normalize_numerals(to_raw);
+    let f_clean = f_norm.trim().trim_start_matches('#').trim();
+    let t_clean = t_norm.trim().trim_start_matches('#').trim();
+    if f_clean.is_empty() || t_clean.is_empty() {
+        return Err(if is_persian {
+            "شماره خط شروع و پایان را وارد کنید".to_string()
+        } else {
+            "Enter both start and end line numbers".to_string()
+        });
+    }
+    let Ok(from) = f_clean.parse::<usize>() else {
+        return Err(if is_persian {
+            "شماره شروع معتبر نیست (فقط عدد وارد کنید)".to_string()
+        } else {
+            "Start line must be a valid number".to_string()
+        });
+    };
+    let Ok(to) = t_clean.parse::<usize>() else {
+        return Err(if is_persian {
+            "شماره پایان معتبر نیست (فقط عدد وارد کنید)".to_string()
+        } else {
+            "End line must be a valid number".to_string()
+        });
+    };
+    if from == 0 || to == 0 {
+        return Err(if is_persian {
+            "شماره خط از ۱ شروع می‌شود".to_string()
+        } else {
+            "Line numbers start at 1".to_string()
+        });
+    }
+    if from > total || to > total {
+        return Err(if is_persian {
+            format!("شماره خط نمی‌تواند بیشتر از {total} باشد")
+        } else {
+            format!("Line number cannot exceed total cues ({total})")
+        });
+    }
+    if from > to {
+        return Err(if is_persian {
+            "شماره شروع باید کمتر یا مساوی شماره پایان باشد".to_string()
+        } else {
+            "Start line must be less than or equal to end line".to_string()
+        });
+    }
+    Ok((from, to))
+}
+
+fn bulk_delete_filtered_indices(state: &UiState) -> Vec<usize> {
+    let raw_q = state.bulk_delete_filter.trim();
+    let q_low = raw_q.to_lowercase();
+    let q_num = normalize_numerals(raw_q)
+        .trim()
+        .trim_start_matches('#')
+        .to_string();
+    let has_filter = !q_low.is_empty();
+
+    state
+        .ctrl
+        .subtitle
+        .cues
+        .iter()
+        .enumerate()
+        .filter(|(idx, cue)| {
+            if state.bulk_delete_selected_only && !state.bulk_delete_selected_ids.contains(&cue.id)
+            {
+                return false;
+            }
+            if !has_filter {
+                return true;
+            }
+            let num_str = (idx + 1).to_string();
+            if !q_num.is_empty() && num_str.contains(&q_num) {
+                return true;
+            }
+            let clean = subcore::richtext::strip_tags(&cue.text).to_lowercase();
+            clean.contains(&q_low)
+        })
+        .map(|(idx, _)| idx)
+        .collect()
+}
+
+fn refresh_bulk_delete_ui(ui: &AppWindow, state: &mut UiState) {
+    let total = state.ctrl.subtitle.cues.len();
+    let valid_ids: BTreeSet<u64> = state.ctrl.subtitle.cues.iter().map(|c| c.id).collect();
+    state
+        .bulk_delete_selected_ids
+        .retain(|id| valid_ids.contains(id));
+
+    let filtered = bulk_delete_filtered_indices(state);
+    let filtered_count = filtered.len();
+    let page_count = filtered_count.div_ceil(BULK_DELETE_PAGE_SIZE).max(1);
+    if state.bulk_delete_page >= page_count {
+        state.bulk_delete_page = page_count - 1;
+    }
+
+    let start_pos = state.bulk_delete_page * BULK_DELETE_PAGE_SIZE;
+    let end_pos = (start_pos + BULK_DELETE_PAGE_SIZE).min(filtered_count);
+    let player_preview = state.settings.rtl_player_punct_preview;
+    let rows: Vec<DeleteCueRowData> = filtered[start_pos..end_pos]
+        .iter()
+        .filter_map(|&idx| {
+            let cue = state.ctrl.subtitle.cues.get(idx)?;
+            let clean = subcore::richtext::strip_tags(&cue.text)
+                .replace("\\N", " / ")
+                .replace('\n', " / ");
+            let is_rtl = state.settings.resolve_cue_rtl(&clean);
+            let font = state.settings.resolve_cue_font(&clean);
+            let display = format_subtitle_display_bidi(&clean, is_rtl, player_preview);
+            let tc = format!(
+                "{} → {}",
+                fmt_tc(cue.start.as_millis_rounded()),
+                fmt_tc(cue.end.as_millis_rounded())
+            );
+            Some(DeleteCueRowData {
+                id: cue.id as i32,
+                number: (idx + 1) as i32,
+                time_range: SharedString::from(tc),
+                text: SharedString::from(display),
+                is_rtl,
+                font_family: SharedString::from(font),
+                selected: state.bulk_delete_selected_ids.contains(&cue.id),
+            })
+        })
+        .collect();
+
+    let page_label = if filtered_count == 0 {
+        String::new()
+    } else if state.settings.ui_persian {
+        format!(
+            "{}–{} از {} (صفحه {}/{})",
+            start_pos + 1,
+            end_pos,
+            filtered_count,
+            state.bulk_delete_page + 1,
+            page_count
+        )
+    } else {
+        format!(
+            "{}–{} of {} (Page {}/{})",
+            start_pos + 1,
+            end_pos,
+            filtered_count,
+            state.bulk_delete_page + 1,
+            page_count
+        )
+    };
+
+    ui.set_delete_cues_tab(state.bulk_delete_tab);
+    ui.set_delete_cues_selected_count(state.bulk_delete_selected_ids.len() as i32);
+    ui.set_delete_cues_filtered_count(filtered_count as i32);
+    ui.set_delete_cues_selected_only(state.bulk_delete_selected_only);
+    ui.set_delete_cues_page_index(state.bulk_delete_page as i32);
+    ui.set_delete_cues_page_count(page_count as i32);
+    ui.set_delete_cues_page_label(SharedString::from(page_label));
+    ui.set_delete_cues_rows(ModelRc::new(VecModel::from(rows)));
+
+    // Tab 1 live range verification
+    match parse_bulk_delete_range(
+        &state.bulk_delete_range_from_str,
+        &state.bulk_delete_range_to_str,
+        total,
+        state.settings.ui_persian,
+    ) {
+        Ok((from, to)) => {
+            let count = to - from + 1;
+            let remaining = total.saturating_sub(count);
+            ui.set_delete_cues_range_valid(true);
+            ui.set_delete_cues_range_count(count as i32);
+            ui.set_delete_cues_range_remaining(remaining as i32);
+            ui.set_delete_cues_range_error(SharedString::from(""));
+
+            if let Some(first_cue) = state.ctrl.subtitle.cues.get(from - 1) {
+                let clean = subcore::richtext::strip_tags(&first_cue.text)
+                    .replace("\\N", " / ")
+                    .replace('\n', " / ");
+                let is_rtl = state.settings.resolve_cue_rtl(&clean);
+                let font = state.settings.resolve_cue_font(&clean);
+                ui.set_delete_cues_range_first_meta(SharedString::from(format!(
+                    "#{from} · {}",
+                    fmt_tc(first_cue.start.as_millis_rounded())
+                )));
+                ui.set_delete_cues_range_first_text(SharedString::from(
+                    format_subtitle_display_bidi(&clean, is_rtl, player_preview),
+                ));
+                ui.set_delete_cues_range_first_rtl(is_rtl);
+                ui.set_delete_cues_range_first_font(SharedString::from(font));
+            }
+            if let Some(last_cue) = state.ctrl.subtitle.cues.get(to - 1) {
+                let clean = subcore::richtext::strip_tags(&last_cue.text)
+                    .replace("\\N", " / ")
+                    .replace('\n', " / ");
+                let is_rtl = state.settings.resolve_cue_rtl(&clean);
+                let font = state.settings.resolve_cue_font(&clean);
+                ui.set_delete_cues_range_last_meta(SharedString::from(format!(
+                    "#{to} · {}",
+                    fmt_tc(last_cue.start.as_millis_rounded())
+                )));
+                ui.set_delete_cues_range_last_text(SharedString::from(
+                    format_subtitle_display_bidi(&clean, is_rtl, player_preview),
+                ));
+                ui.set_delete_cues_range_last_rtl(is_rtl);
+                ui.set_delete_cues_range_last_font(SharedString::from(font));
+            }
+        }
+        Err(msg) => {
+            ui.set_delete_cues_range_valid(false);
+            ui.set_delete_cues_range_count(0);
+            ui.set_delete_cues_range_remaining(total as i32);
+            ui.set_delete_cues_range_error(SharedString::from(msg));
+            ui.set_delete_cues_range_first_meta(SharedString::from(""));
+            ui.set_delete_cues_range_first_text(SharedString::from(""));
+            ui.set_delete_cues_range_last_meta(SharedString::from(""));
+            ui.set_delete_cues_range_last_text(SharedString::from(""));
+        }
+    }
+}
+
 fn compute_line_stats(plain: &str, max_cpl: usize, max_lines: usize, is_persian: bool) -> (String, bool) {
     let trimmed = plain.trim();
     if trimmed.is_empty() {
@@ -2309,6 +2663,11 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
             let row_style = summarize_cue_row_style(cue, &state.ctrl.subtitle);
             let font_family = state.settings.resolve_cue_font(&row_style.clean_text);
             let is_rtl = state.settings.resolve_cue_rtl(&row_style.clean_text);
+            let display_text = format_subtitle_display_bidi(
+                &row_style.multiline_text,
+                is_rtl,
+                state.settings.rtl_player_punct_preview,
+            );
             let ref_txt = aligned_refs
                 .get(idx)
                 .map(|s| subcore::richtext::strip_tags(s).replace('\n', " / "))
@@ -2319,7 +2678,7 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
                 start_tc: SharedString::from(fmt_tc(cue.start.as_millis_rounded())),
                 end_tc: SharedString::from(fmt_tc(cue.end.as_millis_rounded())),
                 cps_text: SharedString::from(format!("{:.1}", tel.cps)),
-                text: SharedString::from(row_style.multiline_text),
+                text: SharedString::from(display_text),
                 line_count: row_style.line_count as i32,
                 ref_text: SharedString::from(ref_txt),
                 font_family: SharedString::from(font_family),
@@ -2454,6 +2813,31 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
     ui.set_sub_font_fa_idx(AppSettings::index_of_fa_font(&state.settings.sub_font_fa));
     ui.set_sub_font_en_idx(AppSettings::index_of_en_font(&state.settings.sub_font_en));
     ui.set_sub_dir_mode(state.settings.sub_dir_mode.to_int());
+    ui.set_rtl_player_punct_preview(state.settings.rtl_player_punct_preview);
+    ui.set_has_unsaved_changes(state.project_dirty);
+    ui.set_has_disk_sub_path(state.disk_sub_path.is_some());
+    if let Some(ref dp) = state.disk_sub_path {
+        let fname = dp
+            .file_name()
+            .and_then(|f| f.to_str())
+            .unwrap_or(state.file_name.as_str());
+        let parent_disp = dp
+            .parent()
+            .map(|p| p.to_string_lossy().to_string())
+            .unwrap_or_default();
+        let meta = format!(
+            "{} · {}",
+            format_id_from_path_or_hint(dp, &state.disk_sub_format).to_ascii_uppercase(),
+            state.disk_sub_encoding.name()
+        );
+        ui.set_disk_sub_name(SharedString::from(fname));
+        ui.set_disk_sub_path_display(SharedString::from(parent_disp));
+        ui.set_disk_sub_meta(SharedString::from(meta));
+    } else {
+        ui.set_disk_sub_name(SharedString::from(""));
+        ui.set_disk_sub_path_display(SharedString::from(""));
+        ui.set_disk_sub_meta(SharedString::from(""));
+    }
     ui.set_auto_check_updates(state.settings.auto_check_updates);
     ui.set_snap_cut(state.snap_cut);
     ui.set_snap_vad(state.snap_vad);
@@ -2560,6 +2944,8 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
         let dur_sec = (cue.end.as_millis_rounded() - cue.start.as_millis_rounded()).max(0) as f64 / 1000.0;
         let env = resolve_active_envelope(state, cue);
         let show_raw = state.raw_markup_mode || env.is_multi_span;
+        let is_rtl = state.settings.resolve_cue_rtl(&env.clean_text);
+        let player_preview = state.settings.rtl_player_punct_preview;
         sync_active_style_props(ui, state, cue, &env);
         ui.set_active_cue_id(cue.id as i32);
         ui.set_active_text(SharedString::from(if show_raw {
@@ -2567,11 +2953,20 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
         } else {
             env.clean_text.as_str()
         }));
-        ui.set_active_preview_line(SharedString::from(env.clean_text.replace('\n', " / ")));
+        ui.set_active_preview_line(SharedString::from(format_subtitle_display_bidi(
+            &env.clean_text.replace('\n', " / "),
+            is_rtl,
+            player_preview,
+        )));
+        ui.set_active_player_preview(SharedString::from(if player_preview {
+            format_subtitle_display_bidi(&env.clean_text, is_rtl, true)
+        } else {
+            String::new()
+        }));
         ui.set_active_ref(SharedString::from(ref_txt.as_str()));
         ui.set_active_ref_single_line(SharedString::from(ref_txt.replace('\n', " / ")));
         ui.set_active_font_family(SharedString::from(state.settings.resolve_cue_font(&env.clean_text)));
-        ui.set_active_is_rtl(state.settings.resolve_cue_rtl(&env.clean_text));
+        ui.set_active_is_rtl(is_rtl);
         ui.set_active_start_tc(SharedString::from(start_tc.as_str()));
         ui.set_active_end_tc(SharedString::from(end_tc.as_str()));
         ui.set_active_duration_label(SharedString::from(format!("{dur_sec:.2}s")));
@@ -2589,7 +2984,9 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
                 fmt_tc(p.start.as_millis_rounded())
             )));
             let p_txt = if !p.text.trim().is_empty() {
-                p.plain_text().replace('\n', " / ")
+                let raw = p.plain_text().replace('\n', " / ");
+                let p_rtl = state.settings.resolve_cue_rtl(&raw);
+                format_subtitle_display_bidi(&raw, p_rtl, player_preview)
             } else {
                 aligned_refs
                     .get(idx - 1)
@@ -2610,7 +3007,9 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
                 fmt_tc(n.start.as_millis_rounded())
             )));
             let n_txt = if !n.text.trim().is_empty() {
-                n.plain_text().replace('\n', " / ")
+                let raw = n.plain_text().replace('\n', " / ");
+                let n_rtl = state.settings.resolve_cue_rtl(&raw);
+                format_subtitle_display_bidi(&raw, n_rtl, player_preview)
             } else {
                 aligned_refs
                     .get(idx + 1)
@@ -2641,6 +3040,7 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
         ui.set_active_cue_id(0);
         ui.set_active_text(SharedString::from(""));
         ui.set_active_preview_line(SharedString::from(""));
+        ui.set_active_player_preview(SharedString::from(""));
         ui.set_active_ref(SharedString::from(""));
         ui.set_active_ref_single_line(SharedString::from(""));
         ui.set_active_has_color(false);
@@ -3551,7 +3951,19 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
 
             // 1. Resolve main subtitle: prefer autosave when dirty, else disk file, else autosave, else embedded track
             let mut loaded_main: Option<(Subtitle, String)> = None;
-            if rec.dirty
+            let mut loaded_disk_enc = Encoding::Utf8;
+            let mut loaded_disk_fmt = rec.format.to_ascii_lowercase();
+            if let Some(ref sp) = disk_sub_pb
+                && let Ok(rep) = import_subtitle_file(sp)
+            {
+                loaded_disk_enc = rep.encoding;
+                loaded_disk_fmt = rep.format_id.to_string();
+                if !rec.dirty {
+                    loaded_main = Some((rep.subtitle, rep.format_id.to_ascii_uppercase()));
+                }
+            }
+            if loaded_main.is_none()
+                && rec.dirty
                 && let Some(ref ap) = autosave_path
                 && let Ok(rep) = import_subtitle_file(ap)
             {
@@ -3561,6 +3973,8 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 && let Some(ref sp) = disk_sub_pb
                 && let Ok(rep) = import_subtitle_file(sp)
             {
+                loaded_disk_enc = rep.encoding;
+                loaded_disk_fmt = rep.format_id.to_string();
                 loaded_main = Some((rep.subtitle, rep.format_id.to_ascii_uppercase()));
             }
             if loaded_main.is_none()
@@ -3649,6 +4063,8 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             s.project_dirty = rec.dirty;
             s.autosave_pending = false;
             s.disk_sub_path = disk_sub_pb;
+            s.disk_sub_format = loaded_disk_fmt;
+            s.disk_sub_encoding = loaded_disk_enc;
             s.trans_sub_path = rec.sub_path.clone();
             s.disk_ref_path = disk_ref_pb;
             s.ref_sub_path = rec.ref_path.clone();
@@ -3804,6 +4220,8 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             s.ref_sub_path.clear();
             s.trans_sub_path.clear();
             s.disk_sub_path = None;
+            s.disk_sub_format = "srt".to_string();
+            s.disk_sub_encoding = Encoding::Utf8;
             s.disk_ref_path = None;
             s.video_path = None;
             s.video_is_online = false;
@@ -4029,11 +4447,494 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         ui.on_open_export(move || {
             let mut s = st.borrow_mut();
             s.export_txt_copied_until = None;
+            if let Some(ref dp) = s.disk_sub_path
+                && let Some(parent) = dp.parent()
+                && parent.is_dir()
+            {
+                s.export_folder = parent.to_path_buf();
+            }
             if let Some(u) = uw.upgrade() {
                 u.set_export_status(SharedString::from(""));
                 u.set_export_txt_copied(false);
+                sync_to_window(&u, &s);
                 refresh_export_txt_preview(&u, &s);
                 u.set_export_open(true);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_save_in_place(move || {
+            let mut s = st.borrow_mut();
+            let is_fa = s.settings.ui_persian;
+            if let Some(dest) = s.disk_sub_path.clone() {
+                let fmt_hint = s.disk_sub_format.clone();
+                let enc = s.disk_sub_encoding;
+                let default_font = s.settings.sub_font_fa.clone();
+                match save_subtitle_in_place(&s.ctrl.subtitle, &dest, &fmt_hint, enc, &default_font)
+                {
+                    Ok(bytes) => {
+                        let fname = dest
+                            .file_name()
+                            .and_then(|f| f.to_str())
+                            .unwrap_or(s.file_name.as_str())
+                            .to_string();
+                        s.file_name = fname.clone();
+                        s.project_dirty = false;
+                        s.autosave_pending = false;
+                        s.save_active_project_snapshot(true);
+                        let sz = file_io::fmt_size(bytes);
+                        if let Some(u) = uw.upgrade() {
+                            u.set_export_ok(true);
+                            u.set_export_status(SharedString::from(if is_fa {
+                                format!("تغییرات روی فایل اصلی ذخیره شد: {fname} ({sz})")
+                            } else {
+                                format!("Saved changes to original file: {fname} ({sz})")
+                            }));
+                            sync_to_window(&u, &s);
+                            show_toast(
+                                &u,
+                                if is_fa {
+                                    format!("ذخیره شد روی فایل اصلی: {fname} ({sz})")
+                                } else {
+                                    format!("Saved: {fname} ({sz})")
+                                },
+                                TOAST_OK,
+                            );
+                        }
+                    }
+                    Err(e) => {
+                        if let Some(u) = uw.upgrade() {
+                            u.set_export_ok(false);
+                            u.set_export_status(SharedString::from(e.as_str()));
+                            show_toast(&u, e, TOAST_ERR);
+                        }
+                    }
+                }
+            } else {
+                // No disk file bound yet (New project, embedded track, or reference-only bilingual draft):
+                // Open Save/Export sheet so the user picks name & folder (never overwrites reference file!).
+                if s.export_format_idx == 3 {
+                    s.export_format_idx = 0;
+                }
+                s.export_txt_copied_until = None;
+                if let Some(u) = uw.upgrade() {
+                    if u.get_export_file_name().trim().is_empty() && !s.file_name.is_empty() {
+                        u.set_export_file_name(SharedString::from(s.file_name.as_str()));
+                    }
+                    u.set_export_ok(false);
+                    u.set_export_status(SharedString::from(if is_fa {
+                        "این زیرنویس هنوز فایل اصلی روی حافظه ندارد — نام و مسیر را انتخاب و ذخیره کنید."
+                    } else {
+                        "This subtitle has no file on disk yet — choose a name & folder to save it."
+                    }));
+                    u.set_export_txt_copied(false);
+                    sync_to_window(&u, &s);
+                    u.set_export_open(true);
+                }
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_toggle_rtl_player_punct_preview(move || {
+            let mut s = st.borrow_mut();
+            s.settings.rtl_player_punct_preview = !s.settings.rtl_player_punct_preview;
+            save_settings(&s.settings);
+            let on = s.settings.rtl_player_punct_preview;
+            let is_fa = s.settings.ui_persian;
+            if let Some(u) = uw.upgrade() {
+                sync_to_window(&u, &s);
+                if u.get_delete_cues_open() {
+                    refresh_bulk_delete_ui(&u, &mut s);
+                }
+                show_toast(
+                    &u,
+                    if on {
+                        if is_fa {
+                            "نمایش علائم نگارشی پلیرها روشن شد (فقط پیش‌نمایش)"
+                        } else {
+                            "Player RTL punctuation preview ON (display only)"
+                        }
+                    } else if is_fa {
+                        "نمایش علائم نگارشی به حالت استاندارد برگشت"
+                    } else {
+                        "Standard RTL punctuation preview restored"
+                    },
+                    TOAST_INFO,
+                );
+            }
+        });
+    }
+    // Bulk / Selective Cue Deletion callbacks
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_open_bulk_delete(move || {
+            let mut s = st.borrow_mut();
+            let total = s.ctrl.subtitle.cues.len();
+            s.bulk_delete_selected_ids.clear();
+            s.bulk_delete_filter.clear();
+            s.bulk_delete_selected_only = false;
+            s.bulk_delete_page = 0;
+            let cur_1 = s
+                .ctrl
+                .subtitle
+                .cues
+                .iter()
+                .position(|c| c.id == s.active_cue_id)
+                .map(|i| i + 1)
+                .unwrap_or(1)
+                .clamp(1, total.max(1));
+            let default_to = (cur_1 + 9).min(total.max(1));
+            s.bulk_delete_range_from_str = cur_1.to_string();
+            s.bulk_delete_range_to_str = default_to.to_string();
+            if let Some(u) = uw.upgrade() {
+                u.set_delete_cues_filter_text(SharedString::from(""));
+                u.set_delete_cues_quick_from(SharedString::from(cur_1.to_string()));
+                u.set_delete_cues_quick_to(SharedString::from(default_to.to_string()));
+                u.set_delete_cues_range_from(SharedString::from(cur_1.to_string()));
+                u.set_delete_cues_range_to(SharedString::from(default_to.to_string()));
+                refresh_bulk_delete_ui(&u, &mut s);
+                u.set_delete_cues_open(true);
+            }
+        });
+    }
+    {
+        let uw = ui_weak.clone();
+        ui.on_close_bulk_delete(move || {
+            if let Some(u) = uw.upgrade() {
+                u.set_delete_cues_open(false);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_delete_cues_set_tab(move |tab| {
+            let mut s = st.borrow_mut();
+            s.bulk_delete_tab = if tab == 1 { 1 } else { 0 };
+            if let Some(u) = uw.upgrade() {
+                refresh_bulk_delete_ui(&u, &mut s);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_delete_cues_filter_changed(move |q| {
+            let mut s = st.borrow_mut();
+            s.bulk_delete_filter = q.to_string();
+            s.bulk_delete_page = 0;
+            if let Some(u) = uw.upgrade() {
+                refresh_bulk_delete_ui(&u, &mut s);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_delete_cues_toggle_selected_only(move || {
+            let mut s = st.borrow_mut();
+            s.bulk_delete_selected_only = !s.bulk_delete_selected_only;
+            s.bulk_delete_page = 0;
+            if let Some(u) = uw.upgrade() {
+                refresh_bulk_delete_ui(&u, &mut s);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_delete_cues_toggle_row(move |cid| {
+            let mut s = st.borrow_mut();
+            let id = cid as u64;
+            if !s.bulk_delete_selected_ids.remove(&id) {
+                s.bulk_delete_selected_ids.insert(id);
+            }
+            if let Some(u) = uw.upgrade() {
+                refresh_bulk_delete_ui(&u, &mut s);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_delete_cues_select_all_visible(move || {
+            let mut s = st.borrow_mut();
+            let indices = bulk_delete_filtered_indices(&s);
+            let ids: Vec<u64> = indices
+                .into_iter()
+                .filter_map(|i| s.ctrl.subtitle.cues.get(i).map(|c| c.id))
+                .collect();
+            for id in ids {
+                s.bulk_delete_selected_ids.insert(id);
+            }
+            if let Some(u) = uw.upgrade() {
+                refresh_bulk_delete_ui(&u, &mut s);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_delete_cues_deselect_all(move || {
+            let mut s = st.borrow_mut();
+            s.bulk_delete_selected_ids.clear();
+            s.bulk_delete_selected_only = false;
+            if let Some(u) = uw.upgrade() {
+                refresh_bulk_delete_ui(&u, &mut s);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_delete_cues_invert_visible(move || {
+            let mut s = st.borrow_mut();
+            let indices = bulk_delete_filtered_indices(&s);
+            let ids: Vec<u64> = indices
+                .into_iter()
+                .filter_map(|i| s.ctrl.subtitle.cues.get(i).map(|c| c.id))
+                .collect();
+            for id in ids {
+                if !s.bulk_delete_selected_ids.remove(&id) {
+                    s.bulk_delete_selected_ids.insert(id);
+                }
+            }
+            if let Some(u) = uw.upgrade() {
+                refresh_bulk_delete_ui(&u, &mut s);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_delete_cues_add_quick_range(move |f_str, t_str| {
+            let mut s = st.borrow_mut();
+            let total = s.ctrl.subtitle.cues.len();
+            let is_fa = s.settings.ui_persian;
+            match parse_bulk_delete_range(f_str.as_str(), t_str.as_str(), total, is_fa) {
+                Ok((from, to)) => {
+                    let ids: Vec<u64> = s.ctrl.subtitle.cues[(from - 1)..to]
+                        .iter()
+                        .map(|c| c.id)
+                        .collect();
+                    let added = ids.len();
+                    for id in ids {
+                        s.bulk_delete_selected_ids.insert(id);
+                    }
+                    if s.bulk_delete_filter.is_empty() && !s.bulk_delete_selected_only {
+                        s.bulk_delete_page = (from - 1) / BULK_DELETE_PAGE_SIZE;
+                    }
+                    if let Some(u) = uw.upgrade() {
+                        refresh_bulk_delete_ui(&u, &mut s);
+                        show_toast(
+                            &u,
+                            if is_fa {
+                                format!("خطوط #{from} تا #{to} ({added} خط) به انتخاب اضافه شد")
+                            } else {
+                                format!("Ticked #{from}–#{to} ({added} lines)")
+                            },
+                            TOAST_INFO,
+                        );
+                    }
+                }
+                Err(msg) => {
+                    if let Some(u) = uw.upgrade() {
+                        show_toast(&u, msg, TOAST_WARN);
+                    }
+                }
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_delete_cues_prev_page(move || {
+            let mut s = st.borrow_mut();
+            s.bulk_delete_page = s.bulk_delete_page.saturating_sub(1);
+            if let Some(u) = uw.upgrade() {
+                refresh_bulk_delete_ui(&u, &mut s);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_delete_cues_next_page(move || {
+            let mut s = st.borrow_mut();
+            s.bulk_delete_page += 1;
+            if let Some(u) = uw.upgrade() {
+                refresh_bulk_delete_ui(&u, &mut s);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_delete_cues_range_changed(move |f_str, t_str| {
+            let mut s = st.borrow_mut();
+            s.bulk_delete_range_from_str = f_str.to_string();
+            s.bulk_delete_range_to_str = t_str.to_string();
+            if let Some(u) = uw.upgrade() {
+                refresh_bulk_delete_ui(&u, &mut s);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_delete_cues_review_range(move |f_str, t_str| {
+            let mut s = st.borrow_mut();
+            let total = s.ctrl.subtitle.cues.len();
+            let is_fa = s.settings.ui_persian;
+            match parse_bulk_delete_range(f_str.as_str(), t_str.as_str(), total, is_fa) {
+                Ok((from, to)) => {
+                    s.bulk_delete_selected_ids.clear();
+                    let ids: Vec<u64> = s.ctrl.subtitle.cues[(from - 1)..to]
+                        .iter()
+                        .map(|c| c.id)
+                        .collect();
+                    for id in ids {
+                        s.bulk_delete_selected_ids.insert(id);
+                    }
+                    s.bulk_delete_filter.clear();
+                    s.bulk_delete_selected_only = false;
+                    s.bulk_delete_page = (from - 1) / BULK_DELETE_PAGE_SIZE;
+                    s.bulk_delete_tab = 0;
+                    if let Some(u) = uw.upgrade() {
+                        u.set_delete_cues_filter_text(SharedString::from(""));
+                        refresh_bulk_delete_ui(&u, &mut s);
+                    }
+                }
+                Err(msg) => {
+                    if let Some(u) = uw.upgrade() {
+                        show_toast(&u, msg, TOAST_WARN);
+                    }
+                }
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_delete_cues_execute_selected(move || {
+            let mut s = st.borrow_mut();
+            let is_fa = s.settings.ui_persian;
+            let ids = s.bulk_delete_selected_ids.clone();
+            let cur_active = s.active_cue_id;
+            let (deleted, next_active) = s.ctrl.delete_cues_by_ids(&ids, cur_active);
+            if deleted == 0 {
+                if let Some(u) = uw.upgrade() {
+                    show_toast(
+                        &u,
+                        if is_fa {
+                            "خطی برای حذف انتخاب نشده است"
+                        } else {
+                            "No lines selected to delete"
+                        },
+                        TOAST_WARN,
+                    );
+                }
+                return;
+            }
+            s.bulk_delete_selected_ids.clear();
+            s.active_cue_id = next_active.unwrap_or(0);
+            if let Some(active) = s.ctrl.subtitle.cues.iter().find(|c| c.id == s.active_cue_id) {
+                s.playhead_ms = active.start.as_millis_rounded();
+                if !s.is_playing
+                    && let Some(ref vp) = s.video_path
+                {
+                    spawn_video_frame_fetch(
+                        uw.clone(),
+                        vp.clone(),
+                        s.playhead_ms,
+                        s.video_w,
+                        s.video_h,
+                    );
+                }
+            }
+            s.pending_style = None;
+            s.mark_dirty();
+            if let Some(u) = uw.upgrade() {
+                u.set_delete_cues_open(false);
+                sync_to_window(&u, &s);
+                request_browse_scroll_to_active(&u, &mut s);
+                if u.get_search_open() {
+                    refresh_search_ui(&u, &s);
+                }
+                show_toast(
+                    &u,
+                    if is_fa {
+                        format!("{deleted} خط حذف شد (قابل بازگشت با Undo)")
+                    } else {
+                        format!("Deleted {deleted} lines (Undo available)")
+                    },
+                    TOAST_OK,
+                );
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_delete_cues_execute_range(move |f_str, t_str| {
+            let mut s = st.borrow_mut();
+            let is_fa = s.settings.ui_persian;
+            let total = s.ctrl.subtitle.cues.len();
+            match parse_bulk_delete_range(f_str.as_str(), t_str.as_str(), total, is_fa) {
+                Ok((from, to)) => {
+                    let cur_active = s.active_cue_id;
+                    let (deleted, next_active) = s.ctrl.delete_cue_range(from, to, cur_active);
+                    if deleted == 0 {
+                        return;
+                    }
+                    s.bulk_delete_selected_ids.clear();
+                    s.active_cue_id = next_active.unwrap_or(0);
+                    if let Some(active) =
+                        s.ctrl.subtitle.cues.iter().find(|c| c.id == s.active_cue_id)
+                    {
+                        s.playhead_ms = active.start.as_millis_rounded();
+                        if !s.is_playing
+                            && let Some(ref vp) = s.video_path
+                        {
+                            spawn_video_frame_fetch(
+                                uw.clone(),
+                                vp.clone(),
+                                s.playhead_ms,
+                                s.video_w,
+                                s.video_h,
+                            );
+                        }
+                    }
+                    s.pending_style = None;
+                    s.mark_dirty();
+                    if let Some(u) = uw.upgrade() {
+                        u.set_delete_cues_open(false);
+                        sync_to_window(&u, &s);
+                        request_browse_scroll_to_active(&u, &mut s);
+                        if u.get_search_open() {
+                            refresh_search_ui(&u, &s);
+                        }
+                        show_toast(
+                            &u,
+                            if is_fa {
+                                format!("خطوط #{from} تا #{to} ({deleted} خط) حذف شد — قابل بازگشت با Undo")
+                            } else {
+                                format!("Deleted lines #{from}–#{to} ({deleted} cues) — Undo available")
+                            },
+                            TOAST_OK,
+                        );
+                    }
+                }
+                Err(msg) => {
+                    if let Some(u) = uw.upgrade() {
+                        show_toast(&u, msg, TOAST_WARN);
+                    }
+                }
             }
         });
     }
@@ -5667,6 +6568,9 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                                 s.ctrl.subtitle = blank;
                                 s.ctrl.history.clear();
                                 s.disk_sub_path = None;
+                                s.disk_sub_format = "srt".to_string();
+                                s.disk_sub_encoding = Encoding::Utf8;
+                                s.project_dirty = false;
                                 s.trans_sub_path.clear();
                                 s.selected_main_track = -1;
                                 s.browse_filter = 0;
@@ -5763,6 +6667,9 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                                 report.encoding.name()
                             );
                             s.disk_sub_path = Some(path.clone());
+                            s.disk_sub_format = report.format_id.to_string();
+                            s.disk_sub_encoding = report.encoding;
+                            s.project_dirty = false;
                             s.selected_main_track = -1;
                             s.trans_sub_path = path.to_string_lossy().to_string();
                             s.record_recent_project(&name, report.format_id, n);
@@ -5899,6 +6806,8 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                     s.file_name = name.clone();
                     s.file_meta = format!("SRT · UTF-8 · {n} cues");
                     s.disk_sub_path = None;
+                    s.disk_sub_format = "srt".to_string();
+                    s.disk_sub_encoding = Encoding::Utf8;
                     s.trans_sub_path = s
                         .embedded_track_labels
                         .get(sub_idx as usize)
@@ -5974,6 +6883,9 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                         s.ctrl.subtitle = blank;
                         s.ctrl.history.clear();
                         s.disk_sub_path = None;
+                        s.disk_sub_format = "srt".to_string();
+                        s.disk_sub_encoding = Encoding::Utf8;
+                        s.project_dirty = false;
                         s.trans_sub_path.clear();
                         s.selected_main_track = -1;
                         s.browse_filter = 0;
@@ -6162,27 +7074,50 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             );
             match res {
                 Ok((dest, bytes)) => {
-                    s.disk_sub_path = Some(dest.clone());
-                    s.trans_sub_path = dest.to_string_lossy().to_string();
-                    if let Some(fname) = dest.file_name().and_then(|f| f.to_str()) {
-                        s.file_name = fname.to_string();
+                    let is_txt = s.export_format_idx == 3;
+                    let exported_name = dest
+                        .file_name()
+                        .and_then(|f| f.to_str())
+                        .unwrap_or("subtitle")
+                        .to_string();
+                    let exported_fmt = match s.export_format_idx {
+                        1 => "ass",
+                        2 => "vtt",
+                        _ => "srt",
+                    };
+                    let exported_enc = match s.export_encoding_idx {
+                        1 => Encoding::Utf8Bom,
+                        2 => Encoding::Windows1256,
+                        _ => Encoding::Utf8,
+                    };
+                    if !is_txt {
+                        let same_as_orig = s.disk_sub_path.as_ref().is_some_and(|p| p == &dest);
+                        if s.disk_sub_path.is_none() || same_as_orig {
+                            s.disk_sub_path = Some(dest.clone());
+                            s.disk_sub_format = exported_fmt.to_string();
+                            s.disk_sub_encoding = exported_enc;
+                            s.trans_sub_path = dest.to_string_lossy().to_string();
+                            s.file_name = exported_name.clone();
+                            s.project_dirty = false;
+                            s.autosave_pending = false;
+                            s.save_active_project_snapshot(true);
+                        }
                     }
-                    s.project_dirty = false;
-                    s.save_active_project_snapshot(true);
+                    let sz = file_io::fmt_size(bytes);
                     if let Some(u) = uw.upgrade() {
                         u.set_export_ok(true);
-                        u.set_export_status(SharedString::from(format!(
-                            "Saved {} ({} bytes)",
-                            dest.display(),
-                            bytes
-                        )));
+                        u.set_export_status(SharedString::from(if is_fa {
+                            format!("فایل جدید ذخیره شد: {} ({sz})", dest.display())
+                        } else {
+                            format!("Exported {} ({sz})", dest.display())
+                        }));
                         sync_to_window(&u, &s);
                         show_toast(
                             &u,
                             if is_fa {
-                                format!("فایل ذخیره شد: {}", s.file_name)
+                                format!("فایل جدید ذخیره شد: {exported_name} ({sz})")
                             } else {
-                                format!("Saved {}", s.file_name)
+                                format!("Exported: {exported_name} ({sz})")
                             },
                             TOAST_OK,
                         );
@@ -6581,6 +7516,12 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             if u.get_export_open() {
                 s.last_home_back = None;
                 u.set_export_open(false);
+                u.invoke_focus_root();
+                return true;
+            }
+            if u.get_delete_cues_open() {
+                s.last_home_back = None;
+                u.set_delete_cues_open(false);
                 u.invoke_focus_root();
                 return true;
             }
