@@ -307,8 +307,14 @@ pub const LATIN_FONTS: &[FontChoice] = &[
     },
 ];
 
-/// Returns `true` if `ch` belongs to a strong RTL script (Persian, Arabic, Hebrew, etc.).
+/// Returns `true` if `ch` belongs to a strong RTL script letter (Persian, Arabic, Hebrew, etc.).
+///
+/// Excludes Arabic/Persian punctuation (`؟`, `،`, `؛`), numerals (`۰-۹`), and combining marks
+/// which are neutral/weak in Unicode UAX #9.
 fn is_strong_rtl(ch: char) -> bool {
+    if !ch.is_alphabetic() {
+        return false;
+    }
     let cp = ch as u32;
     matches!(
         cp,
@@ -369,7 +375,12 @@ pub fn contains_rtl_script(text: &str) -> bool {
 /// that jumps to opposite visual ends in LTR-paragraph media players.
 #[inline]
 pub fn is_bidi_neutral_boundary_char(ch: char) -> bool {
-    !is_strong_rtl(ch) && !is_strong_ltr(ch) && !ch.is_alphanumeric()
+    !is_strong_rtl(ch)
+        && !is_strong_ltr(ch)
+        && !ch.is_alphanumeric()
+        && !subcore::rtl::is_combining_mark(ch)
+        && ch != subcore::rtl::ZWNJ
+        && ch != '\u{200D}'
 }
 
 /// Splits `s` into `(leading_neutrals, inner_core, trailing_neutrals)` using
@@ -739,9 +750,10 @@ mod tests {
             "- Hello world!"
         );
 
-        // Multi-span neutral boundary splitter
+        // Multi-span neutral boundary splitter (including Persian ؟/، and preserving combining marks like هٔ)
         assert_eq!(split_bidi_neutral_boundaries("- سلام؟"), ("- ", "سلام", "؟"));
         assert_eq!(split_bidi_neutral_boundaries("؟سلام -"), ("؟", "سلام", " -"));
+        assert_eq!(split_bidi_neutral_boundaries("خانهٔ من،"), ("", "خانهٔ من", "،"));
         assert_eq!(split_bidi_neutral_boundaries(" - "), (" - ", "", ""));
     }
 }
