@@ -221,7 +221,7 @@ export component SettingsSheet inherits Rectangle {
     in-out property <int> active-tab: 0;
 
     // Auto-update state
-    in property <string> current-version: "V0.1.5";
+    in property <string> current-version: "V0.1.6";
     in property <bool> auto-check-updates: true;
     in property <bool> update-available: false;
     in property <string> update-tag: "";
@@ -456,7 +456,7 @@ export component SettingsSheet inherits Rectangle {
                                         background: root.is-persian ? Tokens.text-primary : transparent;
                                         animate background { duration: 120ms; }
                                         Text {
-                                            text: "فارسی (RTL)";
+                                            text: "فارسی · RTL";
                                             font-family: "Vazirmatn";
                                             font-size: 12.5px * Math.min(1.1, Tokens.fs);
                                             font-weight: root.is-persian ? 600 : 400;
@@ -570,7 +570,7 @@ export component SettingsSheet inherits Rectangle {
                                                 }
                                             }
                                             Text {
-                                                text: root.is-persian ? "تیره (پیش‌فرض)" : "Dark (Default)";
+                                                text: root.is-persian ? "تیره · پیش‌فرض" : "Dark (Default)";
                                                 font-family: root.ui-font-family;
                                                 font-size: 11.5px * Math.min(1.1, Tokens.fs);
                                                 font-weight: root.theme-mode == 0 ? 600 : 400;
@@ -763,7 +763,7 @@ export component SettingsSheet inherits Rectangle {
                                     SettingsToggleRow {
                                         is-persian: root.is-persian;
                                         ui-font-family: root.ui-font-family;
-                                        title: root.is-persian ? "حالت چپ‌دست (جابه‌جایی منو و QC)" : "Swap menu & QC flag corners";
+                                        title: root.is-persian ? "حالت چپ‌دست · جابه‌جایی منو و QC" : "Swap menu & QC flag corners";
                                         subtitle: root.is-persian
                                             ? (root.swap-bar-sides ? "فعلی: منو راست، پرچم چپ" : "پیش‌فرض: منو چپ، پرچم راست")
                                             : (root.swap-bar-sides ? "Active: Menu right, flag left" : "Default: Menu left, flag right");
@@ -798,7 +798,7 @@ export component SettingsSheet inherits Rectangle {
                             SectionCaption {
                                 is-persian: root.is-persian;
                                 ui-font-family: root.ui-font-family;
-                                text: root.is-persian ? "جهت متن زیرنویس (مستقل از زبان برنامه)" : "Subtitle direction (independent of UI)";
+                                text: root.is-persian ? "جهت متن زیرنویس · مستقل از زبان برنامه" : "Subtitle direction (independent of UI)";
                             }
                             Rectangle {
                                 border-radius: Tokens.radius-lg;
@@ -816,7 +816,7 @@ export component SettingsSheet inherits Rectangle {
                                         border-width: root.sub-dir-mode == 0 ? 1px : 0px;
                                         border-color: Tokens.border-strong;
                                         Text {
-                                            text: root.is-persian ? "خودکار (BiDi)" : "Auto (BiDi)";
+                                            text: root.is-persian ? "خودکار · BiDi" : "Auto (BiDi)";
                                             font-family: root.ui-font-family;
                                             font-size: 12px;
                                             font-weight: root.sub-dir-mode == 0 ? 600 : 400;
@@ -879,10 +879,10 @@ export component SettingsSheet inherits Rectangle {
                                         is-persian: root.is-persian;
                                         ui-font-family: root.ui-font-family;
                                         title: root.is-persian
-                                            ? "شبیه‌سازی نمایش علائم فارسی در پلیرها (- ، ؟ ، .)"
+                                            ? "شبیه‌سازی نمایش علائم فارسی در پلیرها"
                                             : "Simulate player RTL punctuation (-, ?, .)";
                                         subtitle: root.is-persian
-                                            ? "بیشتر پلیرها خط فارسی را چپ‌به‌راست رندر می‌کنند؛ با روشن کردن این گزینه دقیقاً همان ظاهر نهایی را روی ویدیو و پیش‌نمایش می‌بینید (متن فایل تغییر نمی‌کند)."
+                                            ? "بیشتر پلیرها خط فارسی را چپ‌به‌راست رندر می‌کنند؛ با روشن کردن این گزینه دقیقاً همان ظاهر نهایی را روی ویدیو و پیش‌نمایش می‌بینید و متن فایل تغییر نمی‌کند."
                                             : "Most players render Persian lines with LTR base direction; enable to preview exact player punctuation placement without altering saved text.";
                                         checked: root.rtl-player-punct-preview;
                                         toggled => { root.toggle-rtl-player-punct-preview(); }
@@ -1408,7 +1408,7 @@ export component SettingsSheet inherits Rectangle {
                                     padding: 14px;
                                     spacing: 10px;
                                     Text {
-                                        text: root.is-persian ? "آدرس فید انتشار (GitHub API / update.json)" : "Release feed URL";
+                                        text: root.is-persian ? "آدرس فید انتشار · GitHub / update.json" : "Release feed URL";
                                         font-family: root.ui-font-family;
                                         font-size: 11px;
                                         color: Tokens.text-muted;
@@ -1437,7 +1437,7 @@ export component SettingsSheet inherits Rectangle {
 
                                     Text {
                                         text: root.is-persian
-                                            ? "توکن اختیاری GitHub (فقط برای ریپازیتوری پرایوت)"
+                                            ? "توکن اختیاری GitHub · ویژه مخزن خصوصی"
                                             : "Optional GitHub token (private repo only)";
                                         font-family: root.ui-font-family;
                                         font-size: 11px;

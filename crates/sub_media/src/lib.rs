@@ -269,21 +269,26 @@ impl WaveformMipmap {
         end_us: u64,
         viewport_px: usize,
     ) -> (u64, &[WaveformBin]) {
-        if self.levels.is_empty() || viewport_px == 0 || end_us <= start_us {
-            return (self.base_bin_us, &[]);
+        if self.levels.is_empty() || self.base_bin_us == 0 || viewport_px == 0 || end_us <= start_us
+        {
+            return (self.base_bin_us.max(1), &[]);
         }
         let span = end_us - start_us;
         let ideal_bin_us = (span / (viewport_px as u64)).max(1);
 
         let mut chosen_idx = 0usize;
         for (i, _) in self.levels.iter().enumerate() {
-            let bin_us = self.base_bin_us << i;
+            let Some(bin_us) = self.base_bin_us.checked_shl(i as u32) else {
+                break;
+            };
             if bin_us <= ideal_bin_us {
                 chosen_idx = i;
             }
         }
 
-        let bin_us = self.base_bin_us << chosen_idx;
+        let Some(bin_us) = self.base_bin_us.checked_shl(chosen_idx as u32).filter(|&v| v > 0) else {
+            return (self.base_bin_us.max(1), &[]);
+        };
         let bins = &self.levels[chosen_idx];
         let s_idx = (start_us / bin_us) as usize;
         let e_idx = (end_us.div_ceil(bin_us) as usize).min(bins.len());
@@ -324,16 +329,25 @@ impl WaveformMipmap {
         let level_count = u16::from_le_bytes([bytes[6], bytes[7]]) as usize;
         let base_bin_us = u64::from_le_bytes(bytes[8..16].try_into().ok()?);
         let duration_us = u64::from_le_bytes(bytes[16..24].try_into().ok()?);
+        if level_count == 0
+            || level_count > 16
+            || base_bin_us == 0
+            || base_bin_us.checked_shl((level_count - 1) as u32).is_none()
+        {
+            return None;
+        }
         let mut cursor = 24usize;
         let mut levels = Vec::with_capacity(level_count);
         for _ in 0..level_count {
-            if cursor + 4 > bytes.len() {
+            let hdr_end = cursor.checked_add(4)?;
+            if hdr_end > bytes.len() {
                 return None;
             }
-            let count = u32::from_le_bytes(bytes[cursor..cursor + 4].try_into().ok()?) as usize;
-            cursor += 4;
+            let count = u32::from_le_bytes(bytes[cursor..hdr_end].try_into().ok()?) as usize;
+            cursor = hdr_end;
             let byte_len = count.checked_mul(3)?;
-            if cursor + byte_len > bytes.len() {
+            let data_end = cursor.checked_add(byte_len)?;
+            if data_end > bytes.len() {
                 return None;
             }
             let mut bins = Vec::with_capacity(count);
@@ -344,7 +358,7 @@ impl WaveformMipmap {
                     rms: bytes[cursor + i * 3 + 2],
                 });
             }
-            cursor += byte_len;
+            cursor = data_end;
             levels.push(bins);
         }
         Some(Self {

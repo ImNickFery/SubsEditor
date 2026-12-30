@@ -29,10 +29,16 @@ const STREAM_CHUNK: usize = 64 * 1024;
 const MAX_PLAYLIST_BYTES: usize = 4 * 1024 * 1024;
 const MAX_STREAM_RETRIES: usize = 3;
 
+fn has_http_scheme(s: &str) -> bool {
+    let t = s.trim();
+    t.len() >= 7
+        && (t[..7].eq_ignore_ascii_case("http://")
+            || (t.len() >= 8 && t[..8].eq_ignore_ascii_case("https://")))
+}
+
 /// Returns `true` when `s` is an `http://` or `https://` remote URL (or local proxy URL).
 pub fn is_remote_url(s: &str) -> bool {
-    let t = s.trim();
-    t.starts_with("http://") || t.starts_with("https://")
+    has_http_scheme(s)
 }
 
 /// Optional custom HTTP headers & in-memory Basic Auth credentials for protected video hosts.
@@ -299,6 +305,29 @@ fn same_origin(a: &str, b: &str) -> bool {
     }
 }
 
+fn is_loopback_url(url: &str) -> bool {
+    let Some((_, host, _)) = url_origin(url) else {
+        return false;
+    };
+    let h = host.trim_end_matches('.');
+    h == "localhost"
+        || h == "0.0.0.0"
+        || h == "[::1]"
+        || h == "[::]"
+        || h.starts_with("127.")
+        || h.starts_with("[::ffff:127.")
+}
+
+fn is_allowed_proxy_target(target_url: &str, auth_origin_url: &str) -> bool {
+    if !has_http_scheme(target_url) {
+        return false;
+    }
+    if is_loopback_url(target_url) && !is_loopback_url(auth_origin_url) {
+        return false;
+    }
+    true
+}
+
 /// Parses `WWW-Authenticate` header into `(realm, digest_only)`.
 fn parse_www_authenticate(header_val: &str) -> (String, bool) {
     let lower = header_val.to_ascii_lowercase();
@@ -442,7 +471,9 @@ fn extract_gdrive_confirm_url(html: &str) -> Option<String> {
     let get_attr = |name: &str| -> Option<String> {
         let needle = format!("name=\"{name}\"");
         let idx = html.find(&needle)?;
-        let window = &html[idx..html.len().min(idx + 300)];
+        let end_limit = html.floor_char_boundary(html.len().min(idx + 300));
+        let slice = &html[idx..end_limit];
+        let window = slice.split_once('>').map(|(before, _)| before).unwrap_or(slice);
         let val_pos = window.find("value=\"")? + 7;
         let end = window[val_pos..].find('"')?;
         Some(window[val_pos..val_pos + end].to_string())
@@ -630,7 +661,7 @@ fn base64url_decode(input: &str) -> Option<Vec<u8>> {
 /// Resolves a relative URI against a base HTTP(S) URL cleanly (preserving query tokens).
 pub fn resolve_relative_url(base: &str, reference: &str) -> String {
     let r = reference.trim();
-    if r.starts_with("http://") || r.starts_with("https://") {
+    if has_http_scheme(r) {
         return r.to_string();
     }
     let Some((scheme, rest)) = base.split_once("://") else {
@@ -638,6 +669,14 @@ pub fn resolve_relative_url(base: &str, reference: &str) -> String {
     };
     if r.starts_with("//") {
         return format!("{scheme}:{r}");
+    }
+    if r.starts_with('?') {
+        let base_no_q = base.split(['?', '#']).next().unwrap_or(base);
+        return format!("{base_no_q}{r}");
+    }
+    if r.starts_with('#') {
+        let base_no_f = base.split('#').next().unwrap_or(base);
+        return format!("{base_no_f}{r}");
     }
     let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
     if r.starts_with('/') {
@@ -666,10 +705,15 @@ pub fn resolve_relative_url(base: &str, reference: &str) -> String {
             stack.push(seg);
         }
     }
+    let trailing_slash = rel_path.ends_with('/') && !stack.is_empty();
+    let slash_suffix = if trailing_slash { "/" } else { "" };
     if stack.is_empty() {
         format!("{scheme}://{authority}/{rel_suffix}")
     } else {
-        format!("{scheme}://{authority}/{}{rel_suffix}", stack.join("/"))
+        format!(
+            "{scheme}://{authority}/{}{slash_suffix}{rel_suffix}",
+            stack.join("/")
+        )
     }
 }
 
@@ -745,8 +789,13 @@ fn filter_hls_master_to_variant(
         }
         if line.starts_with("#EXT-X-STREAM-INF:") {
             pending_stream_inf = Some(line);
-        } else if let Some(inf) = pending_stream_inf.take() {
-            if !line.starts_with('#') && resolve_relative_url(base_url, line) == chosen_variant_url
+        } else if pending_stream_inf.is_some() {
+            if line.starts_with('#') {
+                // Ignore comments/tags between `#EXT-X-STREAM-INF:` and its variant URI line.
+                continue;
+            }
+            if let Some(inf) = pending_stream_inf.take()
+                && resolve_relative_url(base_url, line) == chosen_variant_url
             {
                 out.push_str(inf);
                 out.push('\n');
@@ -770,17 +819,17 @@ pub fn rewrite_hls_playlist(
     proxy_origin: &str,
     token: &str,
 ) -> String {
-    let make_proxied = |target: &str| -> String {
+    let make_proxied = |target: &str, as_playlist: bool| -> String {
         let abs = resolve_relative_url(base_url, target);
         let enc = base64url_encode(abs.as_bytes());
-        if abs.to_ascii_lowercase().contains(".m3u8") {
+        if as_playlist {
             format!("{proxy_origin}/s/{token}/hls?u={enc}")
         } else {
             format!("{proxy_origin}/s/{token}/seg?u={enc}")
         }
     };
 
-    let rewrite_uri_attr = |line: &str| -> String {
+    let rewrite_uri_attr = |line: &str, as_playlist: bool| -> String {
         let Some(pos) = line.find("URI=\"") else {
             return line.to_string();
         };
@@ -789,11 +838,12 @@ pub fn rewrite_hls_playlist(
             return line.to_string();
         };
         let orig = &line[start..start + end_rel];
-        let proxied = make_proxied(orig);
+        let proxied = make_proxied(orig, as_playlist);
         format!("{}{}{}", &line[..start], proxied, &line[start + end_rel..])
     };
 
     let mut out = String::with_capacity(playlist.len() + 256);
+    let mut next_uri_is_playlist = false;
     for raw_line in playlist.lines() {
         let line = raw_line.trim_end_matches('\r');
         let trim = line.trim();
@@ -802,14 +852,22 @@ pub fn rewrite_hls_playlist(
             continue;
         }
         if trim.starts_with('#') {
+            if trim.starts_with("#EXT-X-STREAM-INF:") {
+                next_uri_is_playlist = true;
+            }
             if trim.contains("URI=\"") {
-                out.push_str(&rewrite_uri_attr(trim));
+                let is_pl_tag = trim.starts_with("#EXT-X-MEDIA:")
+                    || trim.starts_with("#EXT-X-I-FRAME-STREAM-INF:");
+                out.push_str(&rewrite_uri_attr(trim, is_pl_tag));
             } else {
                 out.push_str(trim);
             }
             out.push('\n');
         } else {
-            out.push_str(&make_proxied(trim));
+            let abs = resolve_relative_url(base_url, trim);
+            let is_pl = next_uri_is_playlist || is_hls_content_type_or_url(&abs, "");
+            next_uri_is_playlist = false;
+            out.push_str(&make_proxied(trim, is_pl));
             out.push('\n');
         }
     }
@@ -891,10 +949,10 @@ impl BlockCache {
         }
     }
 
-    fn clear_session(&mut self, session_id: u64) {
-        self.blocks.retain(|&(sid, _), _| sid != session_id);
-        self.order.retain(|&(sid, _)| sid != session_id);
-        self.pinned.retain(|&(sid, _)| sid != session_id);
+    fn clear_all(&mut self) {
+        self.blocks.clear();
+        self.order.clear();
+        self.pinned.clear();
     }
 
     fn get(&mut self, key: (u64, u64)) -> Option<Vec<u8>> {
@@ -941,6 +999,8 @@ struct ActiveStream {
     supports_seek: bool,
     preferred_max_height: u32,
     headers: OnlineStreamHeaders,
+    bytes_downloaded: Arc<AtomicU64>,
+    in_flight_reads: Arc<AtomicU64>,
 }
 
 type SharedInFlightBlocks = Arc<(Mutex<HashSet<(u64, u64)>>, Condvar)>;
@@ -951,8 +1011,6 @@ pub struct OnlineStreamProxy {
     agent: ureq::Agent,
     active: Arc<Mutex<Option<ActiveStream>>>,
     cache: Arc<Mutex<BlockCache>>,
-    bytes_downloaded: Arc<AtomicU64>,
-    in_flight_reads: Arc<AtomicU64>,
     next_session_id: AtomicU64,
 }
 
@@ -995,14 +1053,10 @@ impl OnlineStreamProxy {
         let active = Arc::new(Mutex::new(None));
         let cache = Arc::new(Mutex::new(BlockCache::new()));
         let in_flight_blocks: SharedInFlightBlocks = Arc::new((Mutex::new(HashSet::new()), Condvar::new()));
-        let bytes_downloaded = Arc::new(AtomicU64::new(0));
-        let in_flight_reads = Arc::new(AtomicU64::new(0));
 
         let active_bg = Arc::clone(&active);
         let cache_bg = Arc::clone(&cache);
         let ifb_bg = Arc::clone(&in_flight_blocks);
-        let dl_bg = Arc::clone(&bytes_downloaded);
-        let flight_bg = Arc::clone(&in_flight_reads);
         let agent_bg = agent.clone();
 
         std::thread::spawn(move || {
@@ -1017,11 +1071,9 @@ impl OnlineStreamProxy {
                 let act = Arc::clone(&active_bg);
                 let cch = Arc::clone(&cache_bg);
                 let ifb = Arc::clone(&ifb_bg);
-                let dl = Arc::clone(&dl_bg);
-                let fl = Arc::clone(&flight_bg);
                 let ag = agent_bg.clone();
                 std::thread::spawn(move || {
-                    handle_client_conn(stream, ag, act, cch, ifb, dl, fl);
+                    handle_client_conn(stream, ag, act, cch, ifb);
                 });
             }
         });
@@ -1031,20 +1083,26 @@ impl OnlineStreamProxy {
             agent,
             active,
             cache,
-            bytes_downloaded,
-            in_flight_reads,
             next_session_id: AtomicU64::new(1),
         })
     }
 
     /// Total upstream media bytes downloaded for the currently active online video.
     pub fn bytes_downloaded(&self) -> u64 {
-        self.bytes_downloaded.load(Ordering::Relaxed)
+        self.active
+            .lock()
+            .ok()
+            .and_then(|g| g.as_ref().map(|st| st.bytes_downloaded.load(Ordering::Relaxed)))
+            .unwrap_or(0)
     }
 
     /// Returns `true` when at least one upstream network read is currently in progress.
     pub fn is_buffering(&self) -> bool {
-        self.in_flight_reads.load(Ordering::Relaxed) > 0
+        self.active
+            .lock()
+            .ok()
+            .and_then(|g| g.as_ref().map(|st| st.in_flight_reads.load(Ordering::Relaxed) > 0))
+            .unwrap_or(false)
     }
 
     /// Probes, validates, normalizes, and activates an online video URL on the loopback proxy.
@@ -1135,12 +1193,25 @@ impl OnlineStreamProxy {
         match status {
             200 | 206 => {}
             401 => {
-                let www_auth = resp
-                    .headers()
-                    .get("www-authenticate")
-                    .and_then(|v| v.to_str().ok())
-                    .unwrap_or("");
-                let (realm, digest_only) = parse_www_authenticate(www_auth);
+                let mut realm = String::new();
+                let mut saw_basic = false;
+                let mut saw_digest = false;
+                for hdr_val in resp.headers().get_all("www-authenticate") {
+                    if let Ok(s) = hdr_val.to_str() {
+                        let lower = s.to_ascii_lowercase();
+                        if lower.contains("basic") {
+                            saw_basic = true;
+                        }
+                        if lower.contains("digest") {
+                            saw_digest = true;
+                        }
+                        let (r, _) = parse_www_authenticate(s);
+                        if realm.is_empty() && !r.is_empty() {
+                            realm = r;
+                        }
+                    }
+                }
+                let digest_only = saw_digest && !saw_basic;
                 return Err(OnlineErrorKind::AuthChallenge {
                     realm,
                     digest_only,
@@ -1186,19 +1257,30 @@ impl OnlineStreamProxy {
         }
 
         // Check whether response is an HLS playlist (by URL/MIME or sniffing `#EXTM3U` magic).
+        let ct_lower = ct.to_ascii_lowercase();
         let mut is_hls = is_hls_content_type_or_url(&target_url, &ct);
         if !is_hls
-            && (ct.contains("text/plain")
-                || ct.contains("octet-stream")
-                || ct.contains("application/x-"))
+            && (ct_lower.contains("text/plain")
+                || ct_lower.contains("octet-stream")
+                || ct_lower.contains("application/x-"))
         {
             let mut sniff = [0u8; 16];
-            let n = resp.body_mut().as_reader().read(&mut sniff).unwrap_or(0);
-            let head = &sniff[..n];
-            let trimmed_start = head
+            let mut filled = 0usize;
+            let mut rdr = resp.body_mut().as_reader();
+            while filled < sniff.len() {
+                match rdr.read(&mut sniff[filled..]) {
+                    Ok(0) => break,
+                    Ok(k) => filled += k,
+                    Err(ref e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                    Err(_) => break,
+                }
+            }
+            let head = &sniff[..filled];
+            let head_no_bom = head.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(head);
+            let trimmed_start = head_no_bom
                 .iter()
                 .position(|b| !b.is_ascii_whitespace())
-                .map(|i| &head[i..])
+                .map(|i| &head_no_bom[i..])
                 .unwrap_or(&[]);
             if trimmed_start.starts_with(b"#EXTM3U") {
                 is_hls = true;
@@ -1240,10 +1322,8 @@ impl OnlineStreamProxy {
         };
 
         if let Ok(mut c) = self.cache.lock() {
-            c.clear_session(session_id.saturating_sub(1));
+            c.clear_all();
         }
-        self.bytes_downloaded.store(0, Ordering::SeqCst);
-        self.in_flight_reads.store(0, Ordering::SeqCst);
 
         if let Ok(mut slot) = self.active.lock() {
             *slot = Some(ActiveStream {
@@ -1256,6 +1336,8 @@ impl OnlineStreamProxy {
                 supports_seek,
                 preferred_max_height: pref_h,
                 headers,
+                bytes_downloaded: Arc::new(AtomicU64::new(0)),
+                in_flight_reads: Arc::new(AtomicU64::new(0)),
             });
         }
 
@@ -1329,16 +1411,17 @@ fn fetch_following_redirects(
             .get(&cur_url)
             .header("User-Agent", ua)
             .header("Accept-Encoding", "identity");
-        // Security & S3/R2 compatibility: only attach Authorization on the exact original origin.
+        // Security & S3/R2 compatibility: only attach Authorization & Cookie on the exact original origin.
+        let is_same_origin = same_origin(&cur_url, auth_origin_url);
         if let Some(ref auth) = basic_auth
-            && same_origin(&cur_url, auth_origin_url)
+            && is_same_origin
         {
             req = req.header("Authorization", auth.as_str());
         }
         if !headers.referer.trim().is_empty() {
             req = req.header("Referer", headers.referer.trim());
         }
-        if !headers.cookie.trim().is_empty() {
+        if !headers.cookie.trim().is_empty() && is_same_origin {
             req = req.header("Cookie", headers.cookie.trim());
         }
         if let Some(r) = range {
@@ -1350,7 +1433,7 @@ fn fetch_following_redirects(
             && let Some(loc) = resp.headers().get("location").and_then(|v| v.to_str().ok())
         {
             cur_url = resolve_relative_url(&cur_url, loc);
-            if !cur_url.starts_with("http://") && !cur_url.starts_with("https://") {
+            if !is_allowed_proxy_target(&cur_url, auth_origin_url) {
                 return Err(OnlineErrorKind::InvalidUrl);
             }
             continue;
@@ -1376,8 +1459,6 @@ fn handle_client_conn(
     active_slot: Arc<Mutex<Option<ActiveStream>>>,
     cache: Arc<Mutex<BlockCache>>,
     in_flight_blocks: SharedInFlightBlocks,
-    bytes_dl: Arc<AtomicU64>,
-    in_flight: Arc<AtomicU64>,
 ) {
     let mut reader = match stream.try_clone() {
         Ok(c) => BufReader::new(c),
@@ -1431,6 +1512,8 @@ fn handle_client_conn(
         supports_seek,
         pref_h,
         headers,
+        bytes_dl,
+        in_flight,
     ) = {
         let Ok(g) = active_slot.lock() else {
             return;
@@ -1449,6 +1532,8 @@ fn handle_client_conn(
             st.supports_seek,
             st.preferred_max_height,
             st.headers.clone(),
+            Arc::clone(&st.bytes_downloaded),
+            Arc::clone(&st.in_flight_reads),
         )
     };
 
@@ -1473,6 +1558,10 @@ fn handle_client_conn(
             send_simple_status(&mut stream, 400, "Bad Request", "invalid utf8 target");
             return;
         };
+        if !is_allowed_proxy_target(&hls_url, &auth_origin_url) {
+            send_simple_status(&mut stream, 403, "Forbidden", "disallowed hls target");
+            return;
+        }
         serve_hls_playlist(
             &mut stream,
             method == "HEAD",
@@ -1501,6 +1590,10 @@ fn handle_client_conn(
             send_simple_status(&mut stream, 400, "Bad Request", "invalid utf8 target");
             return;
         };
+        if !is_allowed_proxy_target(&seg_url, &auth_origin_url) {
+            send_simple_status(&mut stream, 403, "Forbidden", "disallowed seg target");
+            return;
+        }
         serve_passthrough_stream(
             &mut stream,
             method == "HEAD",
@@ -1522,6 +1615,7 @@ fn handle_client_conn(
             &mut stream,
             method == "HEAD",
             session_id,
+            &active_slot,
             &agent,
             &upstream_url,
             &auth_origin_url,
@@ -1694,6 +1788,7 @@ fn serve_direct_cached(
     stream: &mut TcpStream,
     head_only: bool,
     session_id: u64,
+    active_slot: &Arc<Mutex<Option<ActiveStream>>>,
     agent: &ureq::Agent,
     upstream_url: &str,
     auth_origin_url: &str,
@@ -1761,6 +1856,7 @@ fn serve_direct_cached(
             let blk_off = (cursor % (BLOCK_SIZE as u64)) as usize;
             let Some(blk) = fetch_cached_block(
                 session_id,
+                active_slot,
                 blk_idx,
                 total,
                 agent,
@@ -1858,6 +1954,7 @@ impl Drop for BlockFlightGuard {
 #[allow(clippy::too_many_arguments)]
 fn fetch_cached_block(
     session_id: u64,
+    active_slot: &Arc<Mutex<Option<ActiveStream>>>,
     blk_idx: u64,
     total_size: u64,
     agent: &ureq::Agent,
@@ -1902,42 +1999,62 @@ fn fetch_cached_block(
     };
 
     let blk_end = (blk_start + BLOCK_SIZE as u64 - 1).min(total_size - 1);
-    let range_str = format!("bytes={blk_start}-{blk_end}");
     let expected = (blk_end - blk_start + 1) as usize;
-    let expected_cr_prefix = format!("bytes {blk_start}-");
     let mut data = Vec::with_capacity(expected);
     for attempt in 0..=MAX_STREAM_RETRIES {
-        let (status, resp) = match fetch_following_redirects(
-            agent,
-            upstream_url,
-            auth_origin_url,
-            headers,
-            ua,
-            Some(&range_str),
-        ) {
-            Ok((_, 206, r)) => (206u16, r),
-            // Only accept 200 OK for block 0 — never cache bytes 0..256KB into block > 0!
-            Ok((_, 200, r)) if blk_start == 0 => (200u16, r),
-            Ok((_, 200, _)) => return None,
-            _ if attempt < MAX_STREAM_RETRIES => {
-                std::thread::sleep(Duration::from_millis(200 * (attempt as u64 + 1)));
-                continue;
-            }
-            _ => return None,
-        };
-        if status == 206
-            && let Some(cr) = resp.headers().get("content-range").and_then(|v| v.to_str().ok())
-            && !cr.trim_start().starts_with(&expected_cr_prefix)
-        {
-            return None;
-        }
         data.clear();
-        let mut r = resp;
-        let _ = r.body_mut().as_reader().take(expected as u64).read_to_end(&mut data);
-        if data.len() == expected {
-            break;
+        let mut sub_reqs = 0usize;
+        let mut ok_complete = true;
+        while data.len() < expected && sub_reqs < 16 {
+            sub_reqs += 1;
+            let cur_start = blk_start + data.len() as u64;
+            let range_str = format!("bytes={cur_start}-{blk_end}");
+            let expected_cr_prefix = format!("bytes {cur_start}-");
+            let remaining = expected - data.len();
+            let (status, mut resp) = match fetch_following_redirects(
+                agent,
+                upstream_url,
+                auth_origin_url,
+                headers,
+                ua,
+                Some(&range_str),
+            ) {
+                Ok((_, 206, r)) => (206u16, r),
+                // Only accept 200 OK when reading from byte 0 — never cache offset 0 into block > 0!
+                Ok((_, 200, r)) if cur_start == 0 => (200u16, r),
+                Ok((_, 200, _)) => return None,
+                _ => {
+                    ok_complete = false;
+                    break;
+                }
+            };
+            if status == 206
+                && let Some(cr) = resp.headers().get("content-range").and_then(|v| v.to_str().ok())
+                && !cr.trim_start().starts_with(&expected_cr_prefix)
+            {
+                return None;
+            }
+            let mut piece = Vec::with_capacity(remaining);
+            if resp
+                .body_mut()
+                .as_reader()
+                .take(remaining as u64)
+                .read_to_end(&mut piece)
+                .is_err()
+                || piece.is_empty()
+            {
+                ok_complete = false;
+                break;
+            }
+            data.extend_from_slice(&piece);
+            if status == 200 {
+                if data.len() < expected {
+                    ok_complete = false;
+                }
+                break;
+            }
         }
-        if !data.is_empty() && blk_end + 1 >= total_size {
+        if ok_complete && data.len() == expected {
             break;
         }
         if attempt < MAX_STREAM_RETRIES {
@@ -1947,15 +2064,22 @@ fn fetch_cached_block(
     if data.is_empty() {
         return None;
     }
-    // Never cache a truncated non-final block (avoid poisoning future reads).
-    if data.len() < expected && blk_end + 1 < total_size {
+    bytes_dl.fetch_add(data.len() as u64, Ordering::Relaxed);
+    // Never cache a truncated block (even the final block) to avoid poisoning future reads.
+    if data.len() < expected {
         return Some(data);
     }
-    bytes_dl.fetch_add(data.len() as u64, Ordering::Relaxed);
-    let is_header_or_tail =
-        blk_start < 4 * 1024 * 1024 || blk_end + 2 * 1024 * 1024 >= total_size;
-    if let Ok(mut c) = cache.lock() {
-        c.insert(key, data.clone(), is_header_or_tail);
+    let still_active = active_slot
+        .lock()
+        .ok()
+        .and_then(|g| g.as_ref().map(|st| st.session_id))
+        == Some(session_id);
+    if still_active {
+        let is_header_or_tail =
+            blk_start < 4 * 1024 * 1024 || blk_end + 2 * 1024 * 1024 >= total_size;
+        if let Ok(mut c) = cache.lock() {
+            c.insert(key, data.clone(), is_header_or_tail);
+        }
     }
     Some(data)
 }

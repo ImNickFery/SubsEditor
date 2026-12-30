@@ -94,7 +94,7 @@ component PillarLine inherits HorizontalLayout {
 export component AboutSheet inherits Rectangle {
     in property <bool> is-persian: false;
     in property <string> ui-font-family: "";
-    in property <string> current-version: "V0.1.5";
+    in property <string> current-version: "V0.1.6";
 
     callback close();
     callback open-guide();
@@ -241,7 +241,7 @@ export component AboutSheet inherits Rectangle {
                                             border-radius: Tokens.radius-xs;
                                             background: Tokens.bg-raised;
                                             border-width: 1px;
-                                            border-color: #4cc38a55;
+                                            border-color: Tokens.chip-ok-border;
                                             HorizontalLayout {
                                                 padding-left: 6px; padding-right: 6px;
                                                 Text {
@@ -268,7 +268,7 @@ export component AboutSheet inherits Rectangle {
                                             border-radius: Tokens.radius-xs;
                                             background: Tokens.bg-raised;
                                             border-width: 1px;
-                                            border-color: #4cc38a55;
+                                            border-color: Tokens.chip-ok-border;
                                             HorizontalLayout {
                                                 padding-left: 6px; padding-right: 6px;
                                                 Text {
@@ -374,7 +374,7 @@ export component AboutSheet inherits Rectangle {
                                     is-persian: root.is-persian;
                                     ui-font-family: root.ui-font-family;
                                     text: root.is-persian
-                                        ? "طراحی دوزبانه با پشتیبانی کامل RTL/LTR، سپر تگ (Tag Shield)، مدیریت استایل‌های ASS و انتخاب فونت مجزا برای هر زبان"
+                                        ? "طراحی دوزبانه با پشتیبانی کامل RTL/LTR، سپر تگ Tag Shield، مدیریت استایل‌های ASS و انتخاب فونت مجزا برای هر زبان"
                                         : "Bilingual RTL/LTR workspace with Tag Shield styling, full ASS style management, and per-language typography";
                                 }
                                 PillarLine {
@@ -422,7 +422,7 @@ export component AboutSheet inherits Rectangle {
                                 SpecRow {
                                     is-persian: root.is-persian; ui-font-family: root.ui-font-family;
                                     label: root.is-persian ? "موتور رابط کاربری" : "UI engine";
-                                    value: "Slint 1.19.1 (100% Native)";
+                                    value: "Slint 1.19.1 · Native";
                                 }
                                 SpecRow {
                                     is-persian: root.is-persian; ui-font-family: root.ui-font-family;

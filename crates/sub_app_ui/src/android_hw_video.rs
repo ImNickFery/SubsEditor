@@ -19,6 +19,8 @@ pub enum YuvLayout {
     I420,
     /// Semi-planar 2-plane Y + interleaved UV (`COLOR_FormatYUV420SemiPlanar = 21`).
     Nv12,
+    /// Semi-planar 2-plane Y + interleaved VU (`COLOR_QCOM_FormatYUV420SemiPlanar = 0x7FA30C00`).
+    Nv21,
 }
 
 /// Decoded YUV420 frame geometry extracted from `AMediaCodec_getOutputFormat`.
@@ -46,7 +48,7 @@ impl YuvFrameSpec {
         let y_plane = self.stride.checked_mul(self.slice_height)?;
         let chroma_h = self.slice_height.div_ceil(2);
         let chroma_bytes = match self.layout {
-            YuvLayout::Nv12 => self.stride.checked_mul(chroma_h)?,
+            YuvLayout::Nv12 | YuvLayout::Nv21 => self.stride.checked_mul(chroma_h)?,
             YuvLayout::I420 => {
                 let half_stride = self.stride.div_ceil(2);
                 half_stride.checked_mul(chroma_h)?.checked_mul(2)?
@@ -124,6 +126,9 @@ pub fn convert_yuv420_scaled_to_rgba(
     if ow == 0 || oh == 0 || spec.crop_w == 0 || spec.crop_h == 0 || spec.stride == 0 {
         return false;
     }
+    if matches!(spec.layout, YuvLayout::Nv12 | YuvLayout::Nv21) && (spec.stride & 1) != 0 {
+        return false;
+    }
     let Some(min_bytes) = spec.min_required_bytes() else {
         return false;
     };
@@ -155,7 +160,8 @@ pub fn convert_yuv420_scaled_to_rgba(
     };
 
     match spec.layout {
-        YuvLayout::Nv12 => {
+        YuvLayout::Nv12 | YuvLayout::Nv21 => {
+            let swap_uv = spec.layout == YuvLayout::Nv21;
             let uv_base = y_plane_len;
             for (oy, &sy_rel) in lut.y_src.iter().enumerate() {
                 let sy = spec.crop_top + sy_rel;
@@ -166,8 +172,11 @@ pub fn convert_yuv420_scaled_to_rgba(
                     let sx = spec.crop_left + sx_rel;
                     let yv = i32::from(src[y_row + sx]);
                     let uv_idx = uv_row + (sx & !1);
-                    let u = i32::from(src[uv_idx]) - 128;
-                    let v = i32::from(src[uv_idx + 1]) - 128;
+                    let (u, v) = if swap_uv {
+                        (i32::from(src[uv_idx + 1]) - 128, i32::from(src[uv_idx]) - 128)
+                    } else {
+                        (i32::from(src[uv_idx]) - 128, i32::from(src[uv_idx + 1]) - 128)
+                    };
 
                     let c = (yv - 16) * 298 + 128;
                     let r = ((c + c_rv * v) >> 8).clamp(0, 255) as u8;
@@ -268,6 +277,9 @@ mod ndk_mediacodec {
     const AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED: isize = -2;
     const AMEDIACODEC_INFO_OUTPUT_BUFFERS_CHANGED: isize = -3;
     const AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM: u32 = 4;
+    const AMEDIACODEC_BUFFER_FLAG_PARTIAL_FRAME: u32 = 8;
+    const AMEDIAEXTRACTOR_SAMPLE_FLAG_ENCRYPTED: u32 = 2;
+    const AMEDIAEXTRACTOR_SAMPLE_FLAG_PARTIAL_FRAME: u32 = 4;
 
     const COLOR_FORMAT_YUV420_PLANAR: i32 = 19;
     const COLOR_FORMAT_YUV420_SEMI_PLANAR: i32 = 21;
@@ -422,24 +434,33 @@ mod ndk_mediacodec {
         let color_fmt = fmt_get_i32(fmt, c"color-format")?;
         let layout = match color_fmt {
             COLOR_FORMAT_YUV420_PLANAR => YuvLayout::I420,
-            COLOR_FORMAT_YUV420_SEMI_PLANAR
-            | COLOR_FORMAT_TI_YUV420_PACKED_SEMI_PLANAR
-            | COLOR_FORMAT_QCOM_YUV420_SEMI_PLANAR => YuvLayout::Nv12,
+            COLOR_FORMAT_YUV420_SEMI_PLANAR | COLOR_FORMAT_TI_YUV420_PACKED_SEMI_PLANAR => {
+                YuvLayout::Nv12
+            }
+            COLOR_FORMAT_QCOM_YUV420_SEMI_PLANAR => YuvLayout::Nv21,
             _ => return None,
         };
         let stride = fmt_get_i32(fmt, c"stride").unwrap_or(width).max(width) as usize;
+        if matches!(layout, YuvLayout::Nv12 | YuvLayout::Nv21) && (stride & 1) != 0 {
+            return None;
+        }
         let slice_height = fmt_get_i32(fmt, c"slice-height")
             .unwrap_or(height)
             .max(height) as usize;
 
-        let crop_left = fmt_get_i32(fmt, c"crop-left").unwrap_or(0).max(0) as usize;
-        let crop_top = fmt_get_i32(fmt, c"crop-top").unwrap_or(0).max(0) as usize;
+        let crop_left_i = fmt_get_i32(fmt, c"crop-left").unwrap_or(0).max(0);
+        let crop_top_i = fmt_get_i32(fmt, c"crop-top").unwrap_or(0).max(0);
+        if crop_left_i >= width || crop_top_i >= height {
+            return None;
+        }
+        let crop_left = crop_left_i as usize;
+        let crop_top = crop_top_i as usize;
         let crop_right = fmt_get_i32(fmt, c"crop-right")
             .unwrap_or(width - 1)
-            .clamp(crop_left as i32, width - 1) as usize;
+            .clamp(crop_left_i, width - 1) as usize;
         let crop_bottom = fmt_get_i32(fmt, c"crop-bottom")
             .unwrap_or(height - 1)
-            .clamp(crop_top as i32, height - 1) as usize;
+            .clamp(crop_top_i, height - 1) as usize;
 
         let crop_w = crop_right - crop_left + 1;
         let crop_h = crop_bottom - crop_top + 1;
@@ -616,9 +637,13 @@ mod ndk_mediacodec {
             };
         }
 
-        // Guard against unusual container base timestamps (e.g., MPEG-TS starting at arbitrary PTS)
+        // Guard against unusual container base timestamps (e.g., MPEG-TS starting at arbitrary PTS
+        // or non-zero start_time clips that would skew against FFmpeg audio `-ss 0`).
         let first_sample_us = unsafe { AMediaExtractor_getSampleTime(ex.0) };
-        if first_sample_us < 0 || (first_sample_us - start_us).abs() > 25_000_000 {
+        if first_sample_us < 0
+            || (start_us == 0 && first_sample_us > 500_000)
+            || (first_sample_us - start_us).abs() > 25_000_000
+        {
             return HwVideoOutcome::FallbackToFfmpeg;
         }
 
@@ -629,7 +654,9 @@ mod ndk_mediacodec {
         let mut last_delivered_pts_us: i64 = i64::MIN;
         let mut consecutive_skips: u32 = 0;
         let min_frame_interval_us: i64 = (1_000_000 / target_fps.clamp(12, 30)) as i64;
-        let preroll_deadline = Instant::now() + Duration::from_millis(1600);
+        // Keep preroll timeout shorter than the 1500ms audio barrier so FFmpeg fallback still
+        // catches Frame 0 cleanly if hardware initialization stalls.
+        let preroll_deadline = Instant::now() + Duration::from_millis(1000);
 
         while gen_counter.load(Ordering::SeqCst) == my_gen {
             if !delivered_first && Instant::now() >= preroll_deadline {
@@ -661,7 +688,17 @@ mod ndk_mediacodec {
                             };
                         } else {
                             let pts = unsafe { AMediaExtractor_getSampleTime(ex.0) }.max(0) as u64;
-                            let flags = unsafe { AMediaExtractor_getSampleFlags(ex.0) };
+                            let ex_flags = unsafe { AMediaExtractor_getSampleFlags(ex.0) };
+                            if (ex_flags & AMEDIAEXTRACTOR_SAMPLE_FLAG_ENCRYPTED) != 0 {
+                                if !delivered_first {
+                                    return HwVideoOutcome::FallbackToFfmpeg;
+                                }
+                                break;
+                            }
+                            let mut codec_flags = 0u32;
+                            if (ex_flags & AMEDIAEXTRACTOR_SAMPLE_FLAG_PARTIAL_FRAME) != 0 {
+                                codec_flags |= AMEDIACODEC_BUFFER_FLAG_PARTIAL_FRAME;
+                            }
                             let _ = unsafe {
                                 AMediaCodec_queueInputBuffer(
                                     codec.ptr,
@@ -669,7 +706,7 @@ mod ndk_mediacodec {
                                     0,
                                     sample_size as usize,
                                     pts,
-                                    flags,
+                                    codec_flags,
                                 )
                             };
                             let _ = unsafe { AMediaExtractor_advance(ex.0) };
@@ -938,5 +975,41 @@ mod tests {
         let mut lut = YuvScaleLut::default();
         let mut rgba = Vec::new();
         assert!(!convert_yuv420_scaled_to_rgba(&[0u8; 64], &spec, 720, 404, &mut lut, &mut rgba));
+
+        // Odd stride on semi-planar NV12/NV21 must return false safely without OOB indexing
+        let odd_spec = YuvFrameSpec {
+            crop_left: 0,
+            crop_top: 0,
+            crop_w: 4,
+            crop_h: 4,
+            stride: 5,
+            slice_height: 4,
+            layout: YuvLayout::Nv21,
+        };
+        assert!(!convert_yuv420_scaled_to_rgba(&[128u8; 64], &odd_spec, 4, 4, &mut lut, &mut rgba));
+
+        // NV21 swaps V/U relative to NV12: high V (first byte), low U (second byte) -> strong Red
+        let stride = 8usize;
+        let slice_h = 4usize;
+        let mut nv21 = vec![81u8; stride * slice_h + stride * (slice_h / 2)];
+        let uv_base = stride * slice_h;
+        for y in 0..2 {
+            for x in (0..stride).step_by(2) {
+                nv21[uv_base + y * stride + x] = 240; // V
+                nv21[uv_base + y * stride + x + 1] = 90; // U
+            }
+        }
+        let spec_nv21 = YuvFrameSpec {
+            crop_left: 0,
+            crop_top: 0,
+            crop_w: 8,
+            crop_h: 4,
+            stride,
+            slice_height: slice_h,
+            layout: YuvLayout::Nv21,
+        };
+        assert!(convert_yuv420_scaled_to_rgba(&nv21, &spec_nv21, 4, 2, &mut lut, &mut rgba));
+        let px = &rgba[0..4];
+        assert!(px[0] > 200 && px[1] < 40 && px[2] < 40 && px[3] == 255);
     }
 }

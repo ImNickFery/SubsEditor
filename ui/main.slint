@@ -55,6 +55,7 @@ export component AppWindow inherits Window {
     in-out property <bool> editor-drawer-open: false;
     in-out property <bool> editor-qc-open: false;
     in-out property <bool> settings-open: false;
+    in-out property <int> settings-active-tab: 0;
     in-out property <bool> import-open: false;
     in-out property <bool> browser-open: false;
     in-out property <bool> export-open: false;
@@ -112,7 +113,7 @@ export component AppWindow inherits Window {
     in property <int> sub-font-en-idx: 0;
 
     // Auto-update state
-    in property <string> current-version: "V0.1.5";
+    in property <string> current-version: "V0.1.6";
     in property <bool> follow-timeline: true;
     in property <bool> editor-auto-correct: false;
     in property <int> playback-quality: 1;
@@ -334,6 +335,7 @@ export component AppWindow inherits Window {
     in property <int> overlay-overlap-count: 0;
     in property <int> browse-scroll-row: -1;
     in property <length> browse-scroll-y: 0px;
+    in property <length> desktop-browse-scroll-y: 0px;
     in property <int> browse-scroll-seq: 0;
     in property <string> active-start-tc: "00:00:00,000";
     in property <string> active-end-tc: "00:00:00,000";
@@ -529,10 +531,13 @@ export component AppWindow inherits Window {
     callback toggle-snap-cut();
     callback toggle-snap-vad();
     callback scrub-ratio(float);
+    callback scroll-timeline-down();
     callback scroll-timeline(float);
+    callback scroll-timeline-up();
     callback waveform-down(float, float);
     callback waveform-move(float);
     callback waveform-up();
+    callback waveform-cancel();
     callback waveform-resized(int, int);
     callback toggle-online-waveform();
     callback open-guide();
@@ -706,6 +711,7 @@ export component AppWindow inherits Window {
                 overlay-overlap-count: root.overlay-overlap-count;
                 browse-scroll-row: root.browse-scroll-row;
                 browse-scroll-y: root.browse-scroll-y;
+                desktop-browse-scroll-y: root.desktop-browse-scroll-y;
                 browse-scroll-seq: root.browse-scroll-seq;
                 active-start-tc: root.active-start-tc;
                 active-end-tc: root.active-end-tc;
@@ -799,10 +805,13 @@ export component AppWindow inherits Window {
                 toggle-snap-cut => { root.toggle-snap-cut(); }
                 toggle-snap-vad => { root.toggle-snap-vad(); }
                 scrub-ratio(r) => { root.scrub-ratio(r); }
+                scroll-timeline-down => { root.scroll-timeline-down(); }
                 scroll-timeline(r) => { root.scroll-timeline(r); }
+                scroll-timeline-up => { root.scroll-timeline-up(); }
                 waveform-down(rx, ry) => { root.waveform-down(rx, ry); }
                 waveform-move(r) => { root.waveform-move(r); }
                 waveform-up => { root.waveform-up(); }
+                waveform-cancel => { root.waveform-cancel(); }
                 waveform-resized(w, h) => { root.waveform-resized(w, h); }
                 toggle-online-waveform => { root.toggle-online-waveform(); }
             }
@@ -1039,6 +1048,7 @@ export component AppWindow inherits Window {
 
             if root.settings-open: SettingsSheet {
                 width: 100%; height: 100%;
+                active-tab <=> root.settings-active-tab;
                 is-persian: root.is-persian;
                 ui-font-family: root.ui-font-family;
                 fa-fonts: root.fa-fonts;
@@ -1110,6 +1120,7 @@ export component AppWindow inherits Window {
                 close => { root.close-about(); }
                 open-guide => { root.open-guide(); }
                 check-updates => {
+                    root.settings-active-tab = 3;
                     root.open-settings();
                     root.check-updates-now();
                 }
@@ -1208,9 +1219,9 @@ export component AppWindow inherits Window {
                 border-radius: Tokens.radius-md;
                 background: Tokens.scroll-pill-bg;
                 border-width: 1px;
-                border-color: root.toast-kind == 1 ? #4cc38a99 :
-                              root.toast-kind == 2 ? #d9a44199 :
-                              root.toast-kind == 3 ? #e5484d99 : Tokens.border-strong;
+                border-color: root.toast-kind == 1 ? Tokens.qc-ok :
+                              root.toast-kind == 2 ? Tokens.qc-warn :
+                              root.toast-kind == 3 ? Tokens.qc-err : Tokens.border-strong;
                 opacity: root.toast-visible ? 1.0 : 0.0;
                 animate opacity, y { duration: 180ms; easing: ease-out; }
                 clip: true;

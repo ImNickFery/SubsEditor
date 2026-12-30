@@ -27,7 +27,9 @@ pub(crate) const BACKEND_HW_MEDIACODEC: u8 = 1;
 pub(crate) const BACKEND_SW_FFMPEG: u8 = 2;
 
 #[cfg(target_os = "android")]
-type TrackSlot = Arc<Mutex<Option<jni::refs::Global<jni::objects::JObject<'static>>>>>;
+type TrackSlot = Arc<Mutex<Option<(u64, jni::refs::Global<jni::objects::JObject<'static>>)>>>;
+
+type ChildSlot = Arc<Mutex<Option<(u64, Child)>>>;
 
 pub(crate) type SharedSyncGate = Arc<(Mutex<SyncGate>, Condvar)>;
 
@@ -166,6 +168,18 @@ impl MediaClock {
         }
     }
 
+    /// Seamlessly transitions an active Audio-Master clock to wall-clock progression when the
+    /// audio track finishes early (EOF) or errors out before video reaches EOF.
+    #[cfg(any(target_os = "android", test))]
+    pub(crate) fn transition_to_video_only(&self) {
+        if let Ok(mut g) = self.inner.lock() {
+            g.anchor_media_ms = g.last_reported_ms.max(g.anchor_media_ms);
+            g.anchor_instant = Instant::now();
+            g.active = true;
+            g.video_only = true;
+        }
+    }
+
     /// Publishes an authoritative hardware audio presentation timestamp (in media ms).
     #[cfg(any(target_os = "android", test))]
     fn update_audio_anchor(&self, media_ms: f64) {
@@ -173,11 +187,12 @@ impl MediaClock {
             let clamped = media_ms.max(0.0);
             g.active = true;
             g.video_only = false;
-            // Anchor cleanly without allowing jittery backward jumps on the UI playhead
-            g.anchor_media_ms = clamped.max(g.last_reported_ms - 8.0);
+            // Always anchor strictly to hardware audio (never ratchet anchor upward from
+            // extrapolated guesses; `last_reported_ms` remains the display monotonic floor).
+            g.anchor_media_ms = clamped;
             g.anchor_instant = Instant::now();
-            if g.anchor_media_ms > g.last_reported_ms {
-                g.last_reported_ms = g.anchor_media_ms;
+            if clamped > g.last_reported_ms {
+                g.last_reported_ms = clamped;
             }
         }
     }
@@ -217,10 +232,10 @@ impl MediaClock {
 /// Manages synchronized continuous background audio + video streaming with instant teardown.
 pub struct PlaybackEngine {
     generation: Arc<AtomicU64>,
-    clock: Arc<MediaClock>,
+    clock: Mutex<Arc<MediaClock>>,
     active_gate: Mutex<Option<SharedSyncGate>>,
-    audio_child: Arc<Mutex<Option<Child>>>,
-    video_child: Arc<Mutex<Option<Child>>>,
+    audio_child: ChildSlot,
+    video_child: ChildSlot,
     latest_frame: Arc<Mutex<Option<RawRgbaFrame>>>,
     frame_pool: Arc<FrameBufferPool>,
     active_backend: Arc<AtomicU8>,
@@ -232,7 +247,7 @@ impl PlaybackEngine {
     pub fn new() -> Self {
         Self {
             generation: Arc::new(AtomicU64::new(0)),
-            clock: Arc::new(MediaClock::new()),
+            clock: Mutex::new(Arc::new(MediaClock::new())),
             active_gate: Mutex::new(None),
             audio_child: Arc::new(Mutex::new(None)),
             video_child: Arc::new(Mutex::new(None)),
@@ -255,7 +270,12 @@ impl PlaybackEngine {
             }
             gate.1.notify_all();
         }
-        self.clock.reset();
+        // Swap to a fresh MediaClock instance so stale threads from prior generations can never
+        // update or poison a future playback run.
+        if let Ok(mut clk) = self.clock.lock() {
+            clk.reset();
+            *clk = Arc::new(MediaClock::new());
+        }
         #[cfg(target_os = "android")]
         flush_active_audio_track(&self.active_audio_track);
         kill_child_slot(&self.audio_child);
@@ -269,7 +289,8 @@ impl PlaybackEngine {
 
     /// Returns elapsed media time in milliseconds since `start_ms` locked to hardware audio presentation.
     pub fn media_elapsed_ms(&self, speed: f32) -> i64 {
-        self.clock.media_elapsed_ms(speed)
+        let clk = self.clock.lock().ok().map(|g| Arc::clone(&g));
+        clk.map(|c| c.media_elapsed_ms(speed)).unwrap_or(0)
     }
 
     /// Takes the most recently decoded video frame (if a new one arrived since last tick).
@@ -336,6 +357,11 @@ impl PlaybackEngine {
         let target_fps = quality.target_fps();
         let ss = format!("{:.3}", (start_ms.max(0) as f64) / 1000.0);
 
+        let run_clock = Arc::new(MediaClock::new());
+        if let Ok(mut clk_slot) = self.clock.lock() {
+            *clk_slot = Arc::clone(&run_clock);
+        }
+
         let has_audio_thread = cfg!(target_os = "android") && ffmpeg.is_some();
         let gate = Arc::new((Mutex::new(SyncGate::new(has_audio_thread)), Condvar::new()));
         if let Ok(mut slot) = self.active_gate.lock() {
@@ -345,7 +371,7 @@ impl PlaybackEngine {
         // 1. Spawn Video Stream Thread (Android NDK Hardware MediaCodec first, automatic FFmpeg fallback)
         {
             let gen_counter = Arc::clone(&self.generation);
-            let clock = Arc::clone(&self.clock);
+            let clock = Arc::clone(&run_clock);
             let gate_v = Arc::clone(&gate);
             let v_slot = Arc::clone(&self.video_child);
             let frame_slot = Arc::clone(&self.latest_frame);
@@ -381,7 +407,7 @@ impl PlaybackEngine {
         #[cfg(target_os = "android")]
         if let Some(ffmpeg_audio) = ffmpeg {
             let gen_counter = Arc::clone(&self.generation);
-            let clock = Arc::clone(&self.clock);
+            let clock = Arc::clone(&run_clock);
             let gate_a = Arc::clone(&gate);
             let a_slot = Arc::clone(&self.audio_child);
             let track_slot = Arc::clone(&self.active_audio_track);
@@ -458,9 +484,19 @@ fn signal_audio_ready_and_wait(
     !g.aborted
 }
 
-fn kill_child_slot(slot: &Arc<Mutex<Option<Child>>>) {
+fn kill_child_slot(slot: &ChildSlot) {
     if let Ok(mut guard) = slot.lock()
-        && let Some(mut child) = guard.take()
+        && let Some((_, mut child)) = guard.take()
+    {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+}
+
+fn kill_child_if_gen(slot: &ChildSlot, my_gen: u64) {
+    if let Ok(mut guard) = slot.lock()
+        && guard.as_ref().is_some_and(|(g, _)| *g == my_gen)
+        && let Some((_, mut child)) = guard.take()
     {
         let _ = child.kill();
         let _ = child.wait();
@@ -477,7 +513,7 @@ fn flush_active_audio_track(track_slot: &TrackSlot) {
     let Ok(guard) = track_slot.lock() else {
         return;
     };
-    let Some(ref global_track) = *guard else {
+    let Some((_, ref global_track)) = *guard else {
         return;
     };
     let obj = global_track.as_obj();
@@ -505,7 +541,7 @@ fn run_video_stream(
     gen_counter: Arc<AtomicU64>,
     clock: Arc<MediaClock>,
     gate: SharedSyncGate,
-    v_slot: Arc<Mutex<Option<Child>>>,
+    v_slot: ChildSlot,
     frame_slot: Arc<Mutex<Option<RawRgbaFrame>>>,
     pool: Arc<FrameBufferPool>,
     active_backend: Arc<AtomicU8>,
@@ -546,7 +582,11 @@ fn run_video_stream(
         return;
     };
 
-    let out_w = (max_width.min(src_w.max(2)) & !1).max(2);
+    let out_w = if src_w > 0 {
+        (max_width.min(src_w) & !1).max(2)
+    } else {
+        (max_width & !1).max(2)
+    };
     let out_h = if src_w > 0 && src_h > 0 {
         ((out_w as u64 * src_h as u64 / src_w as u64) as u32 & !1).max(2)
     } else {
@@ -624,7 +664,7 @@ fn run_video_stream(
             let _ = child.wait();
             return;
         }
-        *slot = Some(child);
+        *slot = Some((my_gen, child));
     }
 
     // Decode Frame 0 first and meet Audio Chunk 0 at the pre-roll sync barrier
@@ -632,9 +672,7 @@ fn run_video_stream(
     if stdout.read_exact(&mut buf0).is_err() || gen_counter.load(Ordering::SeqCst) != my_gen {
         pool.recycle(buf0);
         let _ = signal_video_ready_and_wait(&gate, Duration::from_millis(1));
-        if gen_counter.load(Ordering::SeqCst) == my_gen {
-            kill_child_slot(&v_slot);
-        }
+        kill_child_if_gen(&v_slot, my_gen);
         return;
     }
 
@@ -656,9 +694,7 @@ fn run_video_stream(
     if !signal_video_ready_and_wait(&gate, Duration::from_millis(1200))
         || gen_counter.load(Ordering::SeqCst) != my_gen
     {
-        if gen_counter.load(Ordering::SeqCst) == my_gen {
-            kill_child_slot(&v_slot);
-        }
+        kill_child_if_gen(&v_slot, my_gen);
         return;
     }
 
@@ -735,9 +771,7 @@ fn run_video_stream(
         frame_idx += 1;
     }
 
-    if gen_counter.load(Ordering::SeqCst) == my_gen {
-        kill_child_slot(&v_slot);
-    }
+    kill_child_if_gen(&v_slot, my_gen);
 }
 
 #[cfg(target_os = "android")]
@@ -751,7 +785,7 @@ fn run_android_audio_stream(
     gen_counter: Arc<AtomicU64>,
     clock: Arc<MediaClock>,
     gate: SharedSyncGate,
-    a_slot: Arc<Mutex<Option<Child>>>,
+    a_slot: ChildSlot,
     track_slot: TrackSlot,
 ) {
     use jni::objects::JValue;
@@ -974,17 +1008,17 @@ fn run_android_audio_stream(
                 let _ = env.call_method(&track, jni_str!("release"), jni_sig!("()V"), &[]);
                 return Ok(());
             }
-            *slot = Some(child);
+            *slot = Some((my_gen, child));
         }
 
         // Register active AudioTrack so `stop()` can immediately pause+flush it before teardown
         if let Ok(mut tslot) = track_slot.lock() {
             if gen_counter.load(Ordering::SeqCst) != my_gen {
                 let _ = env.call_method(&track, jni_str!("release"), jni_sig!("()V"), &[]);
-                kill_child_slot(&a_slot);
+                kill_child_if_gen(&a_slot, my_gen);
                 return Ok(());
             }
-            *tslot = Some(global_track);
+            *tslot = Some((my_gen, global_track));
         }
 
         // 40ms chunks (1920 bytes @ 24kHz mono s16le) for crisp stop/seek responsiveness
@@ -995,13 +1029,13 @@ fn run_android_audio_stream(
                 // Silent video (no audio track) — cleanly release video barrier in video-only mode
                 release_gate_video_only(&gate, &clock);
                 if let Ok(mut tslot) = track_slot.lock() {
-                    let _ = tslot.take();
+                    if tslot.as_ref().is_some_and(|(g, _)| *g == my_gen) {
+                        let _ = tslot.take();
+                    }
                     let _ = env.call_method(&track, jni_str!("release"), jni_sig!("()V"), &[]);
                     env.exception_clear();
                 }
-                if gen_counter.load(Ordering::SeqCst) == my_gen {
-                    kill_child_slot(&a_slot);
-                }
+                kill_child_if_gen(&a_slot, my_gen);
                 return Ok(());
             }
         };
@@ -1016,39 +1050,70 @@ fn run_android_audio_stream(
 
             let mut written_bytes: u64 = 0;
             let mut pending_first: Option<usize> = Some(first_n);
+            let mut pending_odd_byte: Option<u8> = None;
+            let mut frame_buf: Vec<u8> = Vec::with_capacity(1922);
 
             while gen_counter.load(Ordering::SeqCst) == my_gen {
                 let n = if let Some(n0) = pending_first.take() {
                     n0
                 } else {
                     match stdout.read(&mut chunk) {
-                        Ok(0) | Err(_) => break,
+                        Ok(0) => break,
                         Ok(n) => n,
+                        Err(ref e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                        Err(_) => break,
                     }
                 };
                 if gen_counter.load(Ordering::SeqCst) != my_gen {
                     break;
                 }
 
-                if let Ok(jarr) = env.byte_array_from_slice(&chunk[..n]) {
-                    let written = env
-                        .call_method(
-                            &track,
-                            jni_str!("write"),
-                            jni_sig!("([BII)I"),
-                            &[
-                                JValue::Object(jarr.as_ref()),
-                                JValue::Int(0),
-                                JValue::Int(n as i32),
-                            ],
-                        )
-                        .and_then(|v| v.i())
-                        .unwrap_or(0);
-                    env.exception_clear();
-                    env.delete_local_ref(jarr);
-                    if written > 0 {
+                // Preserve strict 2-byte PCM16 sample alignment across arbitrary pipe read boundaries
+                frame_buf.clear();
+                if let Some(b) = pending_odd_byte.take() {
+                    frame_buf.push(b);
+                }
+                frame_buf.extend_from_slice(&chunk[..n]);
+                if (frame_buf.len() & 1) == 1 {
+                    pending_odd_byte = frame_buf.pop();
+                }
+                if frame_buf.is_empty() {
+                    continue;
+                }
+
+                let mut write_failed = false;
+                if let Ok(jarr) = env.byte_array_from_slice(&frame_buf) {
+                    let mut off = 0usize;
+                    while off < frame_buf.len() && gen_counter.load(Ordering::SeqCst) == my_gen {
+                        let rem = frame_buf.len() - off;
+                        let written = env
+                            .call_method(
+                                &track,
+                                jni_str!("write"),
+                                jni_sig!("([BII)I"),
+                                &[
+                                    JValue::Object(jarr.as_ref()),
+                                    JValue::Int(off as i32),
+                                    JValue::Int(rem as i32),
+                                ],
+                            )
+                            .and_then(|v| v.i())
+                            .unwrap_or(-1);
+                        env.exception_clear();
+                        if written < 0 {
+                            write_failed = true;
+                            break;
+                        }
+                        if written == 0 {
+                            break;
+                        }
+                        off += written as usize;
                         written_bytes += written as u64;
                     }
+                    env.delete_local_ref(jarr);
+                }
+                if write_failed {
+                    break;
                 }
 
                 // Sample authoritative hardware presentation timestamp for A/V + waveform master clock.
@@ -1125,11 +1190,19 @@ fn run_android_audio_stream(
                     clock.update_audio_anchor((written_media_ms - 160.0 * spd_f64).max(0.0));
                 }
             }
+
+            // If audio reached EOF/error while this playback generation is still active,
+            // seamlessly hand off the master clock to wall-clock progression so video never freezes.
+            if gen_counter.load(Ordering::SeqCst) == my_gen {
+                clock.transition_to_video_only();
+            }
         }
 
         // Synchronized teardown under track_slot lock so `stop()` never races with `release()`
         if let Ok(mut tslot) = track_slot.lock() {
-            let _ = tslot.take();
+            if tslot.as_ref().is_some_and(|(g, _)| *g == my_gen) {
+                let _ = tslot.take();
+            }
             let _ = env.call_method(&track, jni_str!("pause"), jni_sig!("()V"), &[]);
             env.exception_clear();
             let _ = env.call_method(&track, jni_str!("flush"), jni_sig!("()V"), &[]);
@@ -1139,9 +1212,7 @@ fn run_android_audio_stream(
             let _ = env.call_method(&track, jni_str!("release"), jni_sig!("()V"), &[]);
             env.exception_clear();
         }
-        if gen_counter.load(Ordering::SeqCst) == my_gen {
-            kill_child_slot(&a_slot);
-        }
+        kill_child_if_gen(&a_slot, my_gen);
         Ok(())
     });
 }

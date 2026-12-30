@@ -42,11 +42,11 @@ component MobileEditorTabBar inherits Rectangle {
         }
 
         if root.swap-sides: Rectangle {
-            width: 46px;
+            width: Math.max(48px, qc-row-l.preferred-width + 10px);
             height: parent.height;
             border-radius: Tokens.radius-sm;
             background: root.qc-sheet-open ? Tokens.bg-active : transparent;
-            HorizontalLayout {
+            qc-row-l := HorizontalLayout {
                 alignment: center;
                 spacing: 3px;
                 QcFlagIcon {
@@ -137,11 +137,11 @@ component MobileEditorTabBar inherits Rectangle {
         }
 
         if !root.swap-sides: Rectangle {
-            width: 46px;
+            width: Math.max(48px, qc-row-r.preferred-width + 10px);
             height: parent.height;
             border-radius: Tokens.radius-sm;
             background: root.qc-sheet-open ? Tokens.bg-active : transparent;
-            HorizontalLayout {
+            qc-row-r := HorizontalLayout {
                 alignment: center;
                 spacing: 3px;
                 QcFlagIcon {
@@ -223,6 +223,7 @@ component MobileVideoBlock inherits VerticalLayout {
             bot-cues: root.overlay-bot-cues;
             pos-cues: root.overlay-pos-cues;
             overlap-count: root.overlay-overlap-count;
+            video-is-online: root.video-is-online;
             rtl-player-punct-preview: root.rtl-player-punct-preview;
             is-persian: root.is-persian;
             ui-font-family: root.ui-font-family;
@@ -278,12 +279,12 @@ component MobileVideoBlock inherits VerticalLayout {
     }
     if root.has-video-frame && !root.video-collapsed: Rectangle { height: 1px; background: Tokens.border-hairline; }
     if root.has-video-frame: Rectangle {
-        height: 32px;
+        height: Math.max(32px, 32px * Math.min(1.15, Tokens.fs));
         background: Tokens.bg-deep;
         HorizontalLayout {
             padding-left: 8px; padding-right: 10px; spacing: 5px;
             Rectangle {
-                width: 42px; height: 24px; y: 4px; border-radius: Tokens.radius-xs; background: Tokens.bg-raised;
+                width: 42px; height: 24px; y: (parent.height - self.height) / 2; border-radius: Tokens.radius-xs; background: Tokens.bg-raised;
                 HorizontalLayout {
                     alignment: center; spacing: 2px;
                     RewindIcon { width: 13px; height: 13px; y: (parent.height - self.height) / 2; icon-color: Tokens.text-secondary; }
@@ -292,7 +293,7 @@ component MobileVideoBlock inherits VerticalLayout {
                 TouchArea { clicked => { root.rewind-2s(); } }
             }
             Rectangle {
-                width: 46px; height: 24px; y: 4px; border-radius: Tokens.radius-xs;
+                width: 46px; height: 24px; y: (parent.height - self.height) / 2; border-radius: Tokens.radius-xs;
                 background: root.is-playing ? Tokens.qc-ok : Tokens.text-primary;
                 animate background { duration: 140ms; easing: ease-out; }
                 if !root.is-playing: PlayIcon { width: 13px; height: 13px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.text-on-primary; }
@@ -300,15 +301,15 @@ component MobileVideoBlock inherits VerticalLayout {
                 TouchArea { clicked => { root.toggle-play(); } }
             }
             Rectangle {
-                height: 24px; y: 4px; border-radius: Tokens.radius-xs; background: Tokens.bg-raised; border-width: 1px; border-color: Tokens.border-hairline;
+                height: Math.max(24px, 24px * Math.min(1.12, Tokens.fs)); y: (parent.height - self.height) / 2; border-radius: Tokens.radius-xs; background: Tokens.bg-raised; border-width: 1px; border-color: Tokens.border-hairline;
                 HorizontalLayout {
                     padding-left: 7px; padding-right: 7px;
-                    Text { text: root.is-persian ? "پخش خط" : "Play Cue"; font-family: root.ui-font-family; font-size: 10px * Tokens.fs; color: Tokens.text-primary; vertical-alignment: center; }
+                    Text { text: root.is-persian ? "پخش خط" : "Play Cue"; font-family: root.ui-font-family; font-size: 10px * Math.min(1.12, Tokens.fs); color: Tokens.text-primary; vertical-alignment: center; overflow: elide; }
                 }
                 TouchArea { clicked => { root.play-active-cue(); } }
             }
             Rectangle {
-                min-width: 42px; height: 24px; y: 4px; border-radius: Tokens.radius-xs;
+                min-width: 42px; height: 24px; y: (parent.height - self.height) / 2; border-radius: Tokens.radius-xs;
                 background: root.playback-speed-label != "1.0x" ? Tokens.chip-ok-bg : Tokens.bg-raised;
                 border-width: root.playback-speed-label != "1.0x" ? 1px : 0px;
                 border-color: Tokens.chip-ok-border;
@@ -335,7 +336,7 @@ component MobileVideoBlock inherits VerticalLayout {
                 overflow: elide;
             }
             Rectangle {
-                width: 26px; height: 24px; y: 4px; border-radius: Tokens.radius-xs;
+                width: 26px; height: 24px; y: (parent.height - self.height) / 2; border-radius: Tokens.radius-xs;
                 background: root.video-collapsed ? Tokens.bg-active : Tokens.bg-raised;
                 border-width: 1px; border-color: root.video-collapsed ? Tokens.qc-ok : Tokens.border-hairline;
                 ChevronIcon {
@@ -375,12 +376,13 @@ component TranslateRefBlock inherits Rectangle {
             HorizontalLayout {
                 spacing: 6px;
                 Text {
-                    text: root.is-persian ? "متن اصلی (مرجع)" : "Reference (Source)";
+                    text: root.is-persian ? "متن اصلی · مرجع" : "Reference (Source)";
                     font-family: root.ui-font-family;
                     font-size: 10px * Tokens.fs;
                     font-weight: 500;
                     color: Tokens.ref-label;
                     horizontal-stretch: 1;
+                    horizontal-alignment: root.is-persian ? right : left;
                     vertical-alignment: center;
                     overflow: elide;
                 }
@@ -436,7 +438,7 @@ component TranslateRefBlock inherits Rectangle {
                 padding-left: 12px; padding-right: 12px;
                 Text {
                     text: root.is-persian
-                        ? "+ اتصال زیرنویس انگلیسی (مرجع) برای نمایش هم‌زمان دوزبانه"
+                        ? "+ اتصال زیرنویس انگلیسی برای نمایش هم‌زمان دوزبانه"
                         : "+ Attach English / Original reference for side-by-side translation";
                     font-family: root.ui-font-family;
                     font-size: 11px * Tokens.fs;
@@ -469,7 +471,7 @@ export component EditorScreen inherits Rectangle {
     in property <bool> has-unsaved-changes: false;
     in property <bool> has-disk-sub-path: false;
     in property <bool> rtl-player-punct-preview: false;
-    in property <string> current-version: "V0.1.5";
+    in property <string> current-version: "V0.1.6";
     in-out property <bool> top-bar-collapsed: false;
     in-out property <bool> drawer-open: false;
     in-out property <bool> qc-sheet-open: false;
@@ -524,6 +526,7 @@ export component EditorScreen inherits Rectangle {
     // Browse list auto-scroll trigger (pixel-exact cumulative Y offset computed in Rust)
     in property <int> browse-scroll-row: -1;
     in property <length> browse-scroll-y: 0px;
+    in property <length> desktop-browse-scroll-y: 0px;
     in property <int> browse-scroll-seq: 0;
     in property <string> active-start-tc: "00:00:00,000";
     in property <string> active-end-tc: "00:00:00,000";
@@ -621,9 +624,12 @@ export component EditorScreen inherits Rectangle {
     callback toggle-snap-vad();
     callback scrub-ratio(float);
     callback scroll-timeline(float);
+    callback scroll-timeline-down();
+    callback scroll-timeline-up();
     callback waveform-down(float, float);
     callback waveform-move(float);
     callback waveform-up();
+    callback waveform-cancel();
     callback waveform-resized(int, int);
     callback toggle-online-waveform();
 
@@ -965,17 +971,28 @@ export component EditorScreen inherits Rectangle {
                         height: 40px;
                         background: Tokens.bg-deep;
                         HorizontalLayout {
-                            padding-left: 12px;
-                            padding-right: 4px;
+                            padding-left: root.is-persian ? 4px : 12px;
+                            padding-right: root.is-persian ? 12px : 4px;
+                            if root.is-persian: Rectangle {
+                                width: 36px; height: 36px;
+                                CloseIcon {
+                                    x: (parent.width - self.width) / 2;
+                                    y: (parent.height - self.height) / 2;
+                                    icon-color: Tokens.text-secondary;
+                                }
+                                TouchArea { clicked => { root.toggle-inspector(); } }
+                            }
                             Text {
                                 text: (root.is-persian ? "بازرسی کیفیت: " : "QC Inspector: ") + root.issue-count;
+                                font-family: root.ui-font-family;
                                 font-size: 13px;
                                 font-weight: 500;
                                 color: Tokens.text-primary;
                                 vertical-alignment: center;
                                 horizontal-stretch: 1;
+                                horizontal-alignment: root.is-persian ? right : left;
                             }
-                            Rectangle {
+                            if !root.is-persian: Rectangle {
                                 width: 36px; height: 36px;
                                 CloseIcon {
                                     x: (parent.width - self.width) / 2;
@@ -1015,8 +1032,10 @@ export component EditorScreen inherits Rectangle {
                                         }
                                         Text {
                                             text: iss.message;
+                                            font-family: root.ui-font-family;
                                             font-size: 12px;
                                             color: Tokens.text-primary;
+                                            horizontal-alignment: root.is-persian ? right : left;
                                             overflow: elide;
                                         }
                                     }
@@ -1072,6 +1091,7 @@ export component EditorScreen inherits Rectangle {
                                         bot-cues: root.overlay-bot-cues;
                                         pos-cues: root.overlay-pos-cues;
                                         overlap-count: root.overlay-overlap-count;
+                                        video-is-online: root.video-is-online;
                                         rtl-player-punct-preview: root.rtl-player-punct-preview;
                                         is-persian: root.is-persian;
                                         ui-font-family: root.ui-font-family;
@@ -1193,7 +1213,7 @@ export component EditorScreen inherits Rectangle {
                                     vertical-stretch: 45;
                                     background: Tokens.bg-card;
                                     border-width: 1px;
-                                    border-color: root.active-raw-mode ? #34d39977 : Tokens.border-strong;
+                                    border-color: root.active-raw-mode ? Tokens.chip-ok-border : Tokens.border-strong;
                                     clip: true;
 
                                     desktop-edit-flick := Flickable {
@@ -1242,7 +1262,7 @@ export component EditorScreen inherits Rectangle {
                                 if root.rtl-player-punct-preview && root.active-player-preview != "": Rectangle {
                                     background: #0a0c10;
                                     border-width: 1px;
-                                    border-color: #34d39955;
+                                    border-color: Tokens.chip-ok-border;
                                     height: desk-pp-col.preferred-height;
                                     clip: true;
                                     desk-pp-col := VerticalLayout {
@@ -1289,14 +1309,15 @@ export component EditorScreen inherits Rectangle {
                                         Rectangle {
                                             width: 72px; height: 32px; y: 6px;
                                             border-radius: Tokens.radius-xs; background: Tokens.bg-raised;
-                                            Text { text: root.is-persian ? "تراز" : "Balance"; font-size: 11px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
+                                            Text { text: root.is-persian ? "تراز" : "Balance"; font-family: root.ui-font-family; font-size: 11px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
                                             TouchArea { clicked => { root.auto-balance(); } }
                                         }
                                         Rectangle {
                                             width: 64px; height: 32px; y: 6px;
                                             border-radius: Tokens.radius-xs; background: Tokens.bg-raised;
-                                            Text { text: root.is-persian ? "تقسیم" : "Split"; font-size: 11px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
-                                            TouchArea { clicked => { root.split-cue(); } }
+                                            opacity: root.lock-timing ? 0.42 : 1.0;
+                                            Text { text: root.is-persian ? "تقسیم" : "Split"; font-family: root.ui-font-family; font-size: 11px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
+                                            TouchArea { enabled: !root.lock-timing; clicked => { root.split-cue(); } }
                                         }
                                         Rectangle { horizontal-stretch: 1; }
                                         Rectangle {
@@ -1335,7 +1356,7 @@ export component EditorScreen inherits Rectangle {
                             changed sync-seq => {
                                 if (root.browse-scroll-row >= 0 && self.height > 0px && self.content-height > 0px && self.applied-scroll-seq != self.sync-seq) {
                                     self.content-y = -Math.clamp(
-                                        root.browse-scroll-row * 60px - self.height / 3,
+                                        root.desktop-browse-scroll-y - self.height / 3,
                                         0px,
                                         Math.max(0px, self.content-height - self.height)
                                     );
@@ -1345,7 +1366,7 @@ export component EditorScreen inherits Rectangle {
                             changed height => {
                                 if (root.browse-scroll-row >= 0 && self.height > 0px && self.content-height > 0px && self.applied-scroll-seq != self.sync-seq) {
                                     self.content-y = -Math.clamp(
-                                        root.browse-scroll-row * 60px - self.height / 3,
+                                        root.desktop-browse-scroll-y - self.height / 3,
                                         0px,
                                         Math.max(0px, self.content-height - self.height)
                                     );
@@ -1355,7 +1376,7 @@ export component EditorScreen inherits Rectangle {
                             changed content-height => {
                                 if (root.browse-scroll-row >= 0 && self.height > 0px && self.content-height > 0px && self.applied-scroll-seq != self.sync-seq) {
                                     self.content-y = -Math.clamp(
-                                        root.browse-scroll-row * 60px - self.height / 3,
+                                        root.desktop-browse-scroll-y - self.height / 3,
                                         0px,
                                         Math.max(0px, self.content-height - self.height)
                                     );
@@ -1390,13 +1411,15 @@ export component EditorScreen inherits Rectangle {
                                                     width: 7px; height: 7px; y: 4px;
                                                     border-radius: 4px;
                                                     background: c.text-color;
+                                                    border-width: 1px;
+                                                    border-color: #00000033;
                                                 }
                                                 if c.style-badge != "": Rectangle {
                                                     height: 15px;
                                                     border-radius: 3px;
                                                     background: Tokens.pill-bg;
                                                     border-width: 1px;
-                                                    border-color: #60a5fa44;
+                                                    border-color: Tokens.ref-border;
                                                     HorizontalLayout {
                                                         padding-left: 4px; padding-right: 4px;
                                                         Text { text: c.style-badge; font-size: 8.5px; font-weight: 600; color: Tokens.ref-label; vertical-alignment: center; }
@@ -1458,9 +1481,12 @@ export component EditorScreen inherits Rectangle {
                         toggle-snap-vad => { root.toggle-snap-vad(); }
                         scrub-ratio(r) => { root.scrub-ratio(r); }
                         scroll-timeline(r) => { root.scroll-timeline(r); }
+                        scroll-timeline-down => { root.scroll-timeline-down(); }
+                        scroll-timeline-up => { root.scroll-timeline-up(); }
                         waveform-down(rx, ry) => { root.waveform-down(rx, ry); }
                         waveform-move(r) => { root.waveform-move(r); }
                         waveform-up => { root.waveform-up(); }
+                        waveform-cancel => { root.waveform-cancel(); }
                         waveform-resized(w, h) => { root.waveform-resized(w, h); }
                     }
                 }
@@ -1474,22 +1500,34 @@ export component EditorScreen inherits Rectangle {
                     background: Tokens.bg-card;
                     border-width: 1px;
                     border-color: Tokens.border-strong;
+                    TouchArea {}
                     VerticalLayout {
                         Rectangle {
                             height: 40px;
                             background: Tokens.bg-deep;
                             HorizontalLayout {
-                                padding-left: 12px;
-                                padding-right: 4px;
+                                padding-left: root.is-persian ? 4px : 12px;
+                                padding-right: root.is-persian ? 12px : 4px;
+                                if root.is-persian: Rectangle {
+                                    width: 36px; height: 36px;
+                                    CloseIcon {
+                                        x: (parent.width - self.width) / 2;
+                                        y: (parent.height - self.height) / 2;
+                                        icon-color: Tokens.text-secondary;
+                                    }
+                                    TouchArea { clicked => { root.toggle-inspector(); } }
+                                }
                                 Text {
                                     text: (root.is-persian ? "بازرسی کیفیت: " : "QC Inspector: ") + root.issue-count;
+                                    font-family: root.ui-font-family;
                                     color: Tokens.text-primary;
                                     font-size: 13px;
                                     font-weight: 500;
                                     vertical-alignment: center;
                                     horizontal-stretch: 1;
+                                    horizontal-alignment: root.is-persian ? right : left;
                                 }
-                                Rectangle {
+                                if !root.is-persian: Rectangle {
                                     width: 36px; height: 36px;
                                     CloseIcon {
                                         x: (parent.width - self.width) / 2;
@@ -1521,7 +1559,7 @@ export component EditorScreen inherits Rectangle {
                                             spacing: 2px;
                                             horizontal-stretch: 1;
                                             Text { text: "#" + iss.cue-number; font-size: 11px; color: iss.severity >= 3 ? Tokens.qc-err-text : iss.severity == 2 ? Tokens.qc-warn : Tokens.text-secondary; }
-                                            Text { text: iss.message; font-size: 12px; color: Tokens.text-primary; overflow: elide; }
+                                            Text { text: iss.message; font-family: root.ui-font-family; font-size: 12px; color: Tokens.text-primary; horizontal-alignment: root.is-persian ? right : left; overflow: elide; }
                                         }
                                     }
                                     Rectangle { y: parent.height - 1px; height: 1px; background: Tokens.border-hairline; }
@@ -1607,9 +1645,12 @@ export component EditorScreen inherits Rectangle {
                     toggle-snap-vad => { root.toggle-snap-vad(); }
                     scrub-ratio(r) => { root.scrub-ratio(r); }
                     scroll-timeline(r) => { root.scroll-timeline(r); }
+                    scroll-timeline-down => { root.scroll-timeline-down(); }
+                    scroll-timeline-up => { root.scroll-timeline-up(); }
                     waveform-down(rx, ry) => { root.waveform-down(rx, ry); }
                     waveform-move(r) => { root.waveform-move(r); }
                     waveform-up => { root.waveform-up(); }
+                    waveform-cancel => { root.waveform-cancel(); }
                     waveform-resized(w, h) => { root.waveform-resized(w, h); }
                 }
                 if root.waveform-above-video: MobileVideoBlock {
@@ -1652,17 +1693,19 @@ export component EditorScreen inherits Rectangle {
 
                         Rectangle {
                             horizontal-stretch: 1;
+                            min-width: 0px;
                             border-radius: 4px;
                             background: root.browse-filter == 0 ? Tokens.chip-ok-bg : transparent;
                             animate background { duration: 120ms; easing: ease-out; }
                             Text {
-                                text: (root.is-persian ? "همه (" : "All (") + root.total-cue-count + ")";
+                                text: root.is-persian ? ("همه · " + root.total-cue-count) : ("All (" + root.total-cue-count + ")");
                                 font-family: root.ui-font-family;
                                 font-size: 9.5px;
                                 font-weight: root.browse-filter == 0 ? 600 : 400;
                                 color: root.browse-filter == 0 ? Tokens.qc-ok : Tokens.text-muted;
                                 horizontal-alignment: center;
                                 vertical-alignment: center;
+                                overflow: elide;
                             }
                             if root.browse-filter == 0: Rectangle {
                                 x: 8px;
@@ -1677,17 +1720,19 @@ export component EditorScreen inherits Rectangle {
 
                         Rectangle {
                             horizontal-stretch: 1;
+                            min-width: 0px;
                             border-radius: 4px;
                             background: root.browse-filter == 1 ? Tokens.chip-ok-bg : transparent;
                             animate background { duration: 120ms; easing: ease-out; }
                             Text {
-                                text: (root.is-persian ? "ترجمه‌نشده (" : "Empty (") + root.untranslated-count + ")";
+                                text: root.is-persian ? ("ترجمه‌نشده · " + root.untranslated-count) : ("Empty (" + root.untranslated-count + ")");
                                 font-family: root.ui-font-family;
                                 font-size: 9.5px;
                                 font-weight: root.browse-filter == 1 ? 600 : 400;
                                 color: root.browse-filter == 1 ? Tokens.qc-ok : Tokens.text-muted;
                                 horizontal-alignment: center;
                                 vertical-alignment: center;
+                                overflow: elide;
                             }
                             if root.browse-filter == 1: Rectangle {
                                 x: 8px;
@@ -1702,19 +1747,21 @@ export component EditorScreen inherits Rectangle {
 
                         Rectangle {
                             horizontal-stretch: 1;
+                            min-width: 0px;
                             border-radius: 4px;
                             background: root.browse-filter == 2
-                                ? (root.issue-count > 0 ? #d9a44128 : Tokens.chip-ok-bg)
+                                ? (root.issue-count > 0 ? Tokens.warn-tint-bg : Tokens.chip-ok-bg)
                                 : transparent;
                             animate background { duration: 120ms; easing: ease-out; }
                             Text {
-                                text: (root.is-persian ? "خطاها (" : "QC (") + root.issue-count + ")";
+                                text: root.is-persian ? ("خطاها · " + root.issue-count) : ("QC (" + root.issue-count + ")");
                                 font-family: root.ui-font-family;
                                 font-size: 9.5px;
                                 font-weight: root.browse-filter == 2 ? 600 : 400;
                                 color: root.issue-count > 0 ? Tokens.qc-warn : (root.browse-filter == 2 ? Tokens.qc-ok : Tokens.text-muted);
                                 horizontal-alignment: center;
                                 vertical-alignment: center;
+                                overflow: elide;
                             }
                             if root.browse-filter == 2: Rectangle {
                                 x: 8px;
@@ -1730,6 +1777,7 @@ export component EditorScreen inherits Rectangle {
                         // Compact 1-tap Timeline <-> List Auto-Follow toggle pill
                         Rectangle {
                             height: 20px;
+                            y: (parent.height - self.height) / 2;
                             border-radius: 4px;
                             background: root.follow-timeline ? Tokens.chip-ok-bg : Tokens.bg-raised;
                             border-width: 1px;
@@ -1922,6 +1970,8 @@ export component EditorScreen inherits Rectangle {
                                                 width: 7px; height: 7px; y: 4px;
                                                 border-radius: 4px;
                                                 background: c.text-color;
+                                                border-width: 1px;
+                                                border-color: #00000033;
                                             }
                                             if c.style-badge != "": Rectangle {
                                                 height: 15px;
@@ -1991,11 +2041,11 @@ export component EditorScreen inherits Rectangle {
                     }
 
                     // Slim interactive vertical scrollbar right next to the subtitle list
-                    // Wide 22px invisible touch zone + floating #line bubble during fast scrubbing
+                    // Strictly stays outside the 38px EditIcon tap column so taps never collide
                     list-sb := Rectangle {
-                        x: parent.width - 22px;
+                        x: parent.width - 14px;
                         y: 0;
-                        width: 22px;
+                        width: 14px;
                         height: parent.height;
                         background: transparent;
 
@@ -2010,7 +2060,7 @@ export component EditorScreen inherits Rectangle {
 
                         // Visual 12px rail anchored to right edge
                         Rectangle {
-                            x: 10px; y: 0; width: 12px; height: parent.height;
+                            x: 2px; y: 0; width: 12px; height: parent.height;
                             background: Tokens.bg-deep;
                             Rectangle {
                                 x: 0; y: 0; width: 1px; height: parent.height;
@@ -2019,12 +2069,12 @@ export component EditorScreen inherits Rectangle {
                         }
 
                         Rectangle {
-                            x: 13px;
+                            x: 5px;
                             y: parent.thumb-y;
                             width: 6px;
                             height: parent.thumb-h;
                             border-radius: 3px;
-                            background: list-sb-ta.pressed ? #34d399 : #52525b;
+                            background: list-sb-ta.pressed ? Tokens.qc-ok : Tokens.border-strong;
                             animate background { duration: 120ms; }
                         }
 
@@ -2042,7 +2092,7 @@ export component EditorScreen inherits Rectangle {
 
                     // Floating live line-number bubble while scrubbing the vertical scrollbar
                     if list-sb-ta.pressed && root.cues.length > 0: Rectangle {
-                        x: parent.width - self.width - 28px;
+                        x: parent.width - self.width - 20px;
                         y: Math.clamp(list-sb.thumb-y + (list-sb.thumb-h - self.height) / 2, 6px, parent.height - self.height - 6px);
                         width: 66px;
                         height: 28px;
@@ -2277,7 +2327,7 @@ export component EditorScreen inherits Rectangle {
                                     border-radius: Tokens.radius-md;
                                     background: Tokens.bg-base;
                                     border-width: 1px;
-                                    border-color: root.active-raw-mode ? #34d39977 : (root.active-line-over ? Tokens.qc-warn : Tokens.border-strong);
+                                    border-color: root.active-raw-mode ? Tokens.chip-ok-border : (root.active-line-over ? Tokens.qc-warn : Tokens.border-strong);
                                     clip: true;
 
                                     if root.active-text == "": Text {
@@ -2376,7 +2426,7 @@ export component EditorScreen inherits Rectangle {
                                 border-radius: Tokens.radius-md;
                                 background: #0a0c10;
                                 border-width: 1px;
-                                border-color: #34d39955;
+                                border-color: Tokens.chip-ok-border;
                                 height: mob-pp-col.preferred-height;
                                 clip: true;
                                 mob-pp-col := VerticalLayout {
@@ -2490,8 +2540,9 @@ export component EditorScreen inherits Rectangle {
                                     }
                                     Rectangle {
                                         height: 34px; horizontal-stretch: 1; border-radius: Tokens.radius-sm; background: Tokens.bg-raised;
+                                        opacity: root.lock-timing ? 0.42 : 1.0;
                                         Text { text: root.is-persian ? "تقسیم خط" : "Split Line"; font-family: root.ui-font-family; font-size: 11px; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; }
-                                        TouchArea { clicked => { root.split-cue(); } }
+                                        TouchArea { enabled: !root.lock-timing; clicked => { root.split-cue(); } }
                                     }
                                     Rectangle {
                                         height: 34px; horizontal-stretch: 1; border-radius: Tokens.radius-sm; background: Tokens.bg-base;
@@ -2587,6 +2638,7 @@ export component EditorScreen inherits Rectangle {
                             background: addc-ta.pressed ? Tokens.bg-active : Tokens.bg-raised;
                             border-width: 1px;
                             border-color: Tokens.border-hairline;
+                            opacity: root.lock-timing ? 0.42 : 1.0;
                             animate background { duration: 120ms; }
                             Text {
                                 text: root.is-persian ? "+ افزودن خط جدید بعد از این خط" : "+ Add new line after current";
@@ -2597,7 +2649,7 @@ export component EditorScreen inherits Rectangle {
                                 horizontal-alignment: center;
                                 vertical-alignment: center;
                             }
-                            addc-ta := TouchArea { clicked => { root.add-cue-after(); } }
+                            addc-ta := TouchArea { enabled: !root.lock-timing; clicked => { root.add-cue-after(); } }
                         }
                     }
                 }
@@ -2748,9 +2800,12 @@ export component EditorScreen inherits Rectangle {
                     toggle-snap-vad => { root.toggle-snap-vad(); }
                     scrub-ratio(r) => { root.scrub-ratio(r); }
                     scroll-timeline(r) => { root.scroll-timeline(r); }
+                    scroll-timeline-down => { root.scroll-timeline-down(); }
+                    scroll-timeline-up => { root.scroll-timeline-up(); }
                     waveform-down(rx, ry) => { root.waveform-down(rx, ry); }
                     waveform-move(r) => { root.waveform-move(r); }
                     waveform-up => { root.waveform-up(); }
+                    waveform-cancel => { root.waveform-cancel(); }
                     waveform-resized(w, h) => { root.waveform-resized(w, h); }
                 }
                 if root.waveform-above-video: MobileVideoBlock {
@@ -2805,11 +2860,13 @@ export component EditorScreen inherits Rectangle {
                             }
                             Rectangle {
                                 horizontal-stretch: 1; min-width: 30px; max-width: 44px; border-radius: Tokens.radius-xs; background: Tokens.bg-raised;
+                                opacity: root.lock-timing ? 0.42 : 1.0;
                                 Text { text: "-500"; font-size: 9.5px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
                                 TouchArea { enabled: !root.lock-timing; clicked => { root.nudge-start(-500); } }
                             }
                             Rectangle {
                                 horizontal-stretch: 1; min-width: 30px; max-width: 44px; border-radius: Tokens.radius-xs; background: Tokens.bg-raised;
+                                opacity: root.lock-timing ? 0.42 : 1.0;
                                 Text { text: "-100"; font-size: 9.5px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
                                 TouchArea { enabled: !root.lock-timing; clicked => { root.nudge-start(-100); } }
                             }
@@ -2825,16 +2882,19 @@ export component EditorScreen inherits Rectangle {
                             }
                             Rectangle {
                                 horizontal-stretch: 1; min-width: 30px; max-width: 44px; border-radius: Tokens.radius-xs; background: Tokens.bg-raised;
+                                opacity: root.lock-timing ? 0.42 : 1.0;
                                 Text { text: "+100"; font-size: 9.5px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
                                 TouchArea { enabled: !root.lock-timing; clicked => { root.nudge-start(100); } }
                             }
                             Rectangle {
                                 horizontal-stretch: 1; min-width: 30px; max-width: 44px; border-radius: Tokens.radius-xs; background: Tokens.bg-raised;
+                                opacity: root.lock-timing ? 0.42 : 1.0;
                                 Text { text: "+500"; font-size: 9.5px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
                                 TouchArea { enabled: !root.lock-timing; clicked => { root.nudge-start(500); } }
                             }
                             Rectangle {
                                 width: 38px; border-radius: Tokens.radius-xs; background: Tokens.chip-ok-bg; border-width: 1px; border-color: Tokens.chip-ok-border;
+                                opacity: root.lock-timing ? 0.42 : 1.0;
                                 Text { text: "In"; font-size: 10px; font-weight: 600; color: Tokens.chip-ok-text; horizontal-alignment: center; vertical-alignment: center; }
                                 TouchArea { enabled: !root.lock-timing; clicked => { root.set-start-playhead(); } }
                             }
@@ -2855,11 +2915,13 @@ export component EditorScreen inherits Rectangle {
                             }
                             Rectangle {
                                 horizontal-stretch: 1; min-width: 30px; max-width: 44px; border-radius: Tokens.radius-xs; background: Tokens.bg-raised;
+                                opacity: root.lock-timing ? 0.42 : 1.0;
                                 Text { text: "-500"; font-size: 9.5px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
                                 TouchArea { enabled: !root.lock-timing; clicked => { root.nudge-end(-500); } }
                             }
                             Rectangle {
                                 horizontal-stretch: 1; min-width: 30px; max-width: 44px; border-radius: Tokens.radius-xs; background: Tokens.bg-raised;
+                                opacity: root.lock-timing ? 0.42 : 1.0;
                                 Text { text: "-100"; font-size: 9.5px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
                                 TouchArea { enabled: !root.lock-timing; clicked => { root.nudge-end(-100); } }
                             }
@@ -2875,16 +2937,19 @@ export component EditorScreen inherits Rectangle {
                             }
                             Rectangle {
                                 horizontal-stretch: 1; min-width: 30px; max-width: 44px; border-radius: Tokens.radius-xs; background: Tokens.bg-raised;
+                                opacity: root.lock-timing ? 0.42 : 1.0;
                                 Text { text: "+100"; font-size: 9.5px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
                                 TouchArea { enabled: !root.lock-timing; clicked => { root.nudge-end(100); } }
                             }
                             Rectangle {
                                 horizontal-stretch: 1; min-width: 30px; max-width: 44px; border-radius: Tokens.radius-xs; background: Tokens.bg-raised;
+                                opacity: root.lock-timing ? 0.42 : 1.0;
                                 Text { text: "+500"; font-size: 9.5px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
                                 TouchArea { enabled: !root.lock-timing; clicked => { root.nudge-end(500); } }
                             }
                             Rectangle {
                                 width: 38px; border-radius: Tokens.radius-xs; background: Tokens.chip-ok-bg; border-width: 1px; border-color: Tokens.chip-ok-border;
+                                opacity: root.lock-timing ? 0.42 : 1.0;
                                 Text { text: "Out"; font-size: 10px; font-weight: 600; color: Tokens.chip-ok-text; horizontal-alignment: center; vertical-alignment: center; }
                                 TouchArea { enabled: !root.lock-timing; clicked => { root.set-end-playhead(); } }
                             }
@@ -2904,6 +2969,7 @@ export component EditorScreen inherits Rectangle {
                             background: root.spotting-armed ? Tokens.qc-err-bg : Tokens.bg-raised;
                             border-width: 1px;
                             border-color: root.spotting-armed ? Tokens.qc-err : Tokens.border-strong;
+                            opacity: root.lock-timing ? 0.42 : 1.0;
                             animate background, border-color { duration: 140ms; easing: ease-out; }
                             Text {
                                 text: root.spotting-armed ? (root.is-persian ? "ثبت پایان" : "Mark Out") : (root.is-persian ? "ثبت خط جدید" : "Mark In");
@@ -2914,7 +2980,7 @@ export component EditorScreen inherits Rectangle {
                                 horizontal-alignment: center;
                                 vertical-alignment: center;
                             }
-                            TouchArea { clicked => { root.mark-spot-toggle(); } }
+                            TouchArea { enabled: !root.lock-timing; clicked => { root.mark-spot-toggle(); } }
                         }
                         Rectangle {
                             width: 124px;
@@ -3214,7 +3280,7 @@ export component EditorScreen inherits Rectangle {
                                 }
                                 Text {
                                     text: root.has-disk-sub-path
-                                        ? (root.is-persian ? "ذخیره تغییرات (فایل اصلی)" : "Save changes")
+                                        ? (root.is-persian ? "ذخیره تغییرات · فایل اصلی" : "Save changes")
                                         : (root.is-persian ? "ذخیره زیرنویس" : "Save subtitle");
                                     font-family: root.ui-font-family;
                                     font-size: 13px * Math.min(1.14, Tokens.fs);
@@ -3564,7 +3630,7 @@ export component EditorScreen inherits Rectangle {
                                     }
                                 }
                                 Text {
-                                    text: root.is-persian ? "نمایش علائم (پلیرها)" : "Player punctuation";
+                                    text: root.is-persian ? "نمایش علائم در پلیرها" : "Player punctuation";
                                     font-family: root.ui-font-family;
                                     font-size: 13px * Math.min(1.14, Tokens.fs);
                                     color: Tokens.text-primary;
@@ -3640,7 +3706,7 @@ export component EditorScreen inherits Rectangle {
                                     }
                                 }
                                 Text {
-                                    text: root.is-persian ? "کنترل کیفیت (QC)" : "Quality issues (QC)";
+                                    text: root.is-persian ? "کنترل کیفیت · QC" : "Quality issues (QC)";
                                     font-family: root.ui-font-family;
                                     font-size: 13px * Math.min(1.14, Tokens.fs);
                                     color: Tokens.text-primary;
@@ -3876,17 +3942,28 @@ export component EditorScreen inherits Rectangle {
                     height: 52px;
                     background: Tokens.bg-deep;
                     HorizontalLayout {
-                        padding-left: 14px;
-                        padding-right: 4px;
+                        padding-left: root.is-persian ? 4px : 14px;
+                        padding-right: root.is-persian ? 14px : 4px;
                         spacing: 8px;
 
-                        QcFlagIcon {
+                        if root.is-persian: Rectangle {
+                            width: 44px; height: 44px;
+                            y: (parent.height - self.height) / 2;
+                            CloseIcon {
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                icon-color: Tokens.text-secondary;
+                            }
+                            TouchArea { clicked => { root.qc-sheet-open = false; } }
+                        }
+
+                        if !root.is-persian: QcFlagIcon {
                             width: 16px; height: 16px;
                             y: (parent.height - self.height) / 2;
                             icon-color: root.issue-count > 0 ? Tokens.qc-warn : Tokens.qc-ok;
                         }
                         Text {
-                            text: root.is-persian ? "بررسی کنترل کیفیت (QC)" : "Quality Control (QC)";
+                            text: root.is-persian ? "بررسی کنترل کیفیت · QC" : "Quality Control (QC)";
                             font-family: root.ui-font-family;
                             font-size: 14px;
                             font-weight: 600;
@@ -3895,8 +3972,14 @@ export component EditorScreen inherits Rectangle {
                             horizontal-stretch: 1;
                             horizontal-alignment: root.is-persian ? right : left;
                         }
-                        Rectangle {
-                            width: 48px; height: 48px;
+                        if root.is-persian: QcFlagIcon {
+                            width: 16px; height: 16px;
+                            y: (parent.height - self.height) / 2;
+                            icon-color: root.issue-count > 0 ? Tokens.qc-warn : Tokens.qc-ok;
+                        }
+                        if !root.is-persian: Rectangle {
+                            width: 44px; height: 44px;
+                            y: (parent.height - self.height) / 2;
                             CloseIcon {
                                 x: (parent.width - self.width) / 2;
                                 y: (parent.height - self.height) / 2;
@@ -3982,6 +4065,7 @@ export component EditorScreen inherits Rectangle {
                             font-size: 14px;
                             font-weight: 600;
                             color: Tokens.qc-ok;
+                            wrap: word-wrap;
                             horizontal-alignment: center;
                         }
                         Text {
@@ -4036,8 +4120,10 @@ export component EditorScreen inherits Rectangle {
                                     }
                                     Text {
                                         text: iss.message;
+                                        font-family: root.ui-font-family;
                                         font-size: 12px;
                                         color: Tokens.text-primary;
+                                        horizontal-alignment: root.is-persian ? right : left;
                                         overflow: elide;
                                     }
                                 }

@@ -68,13 +68,17 @@ pub fn platform_asset_hint() -> &'static str {
 static APP_DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
 
 #[cfg(target_os = "android")]
-static ANDROID_BRIDGE: OnceLock<(jni::JavaVM, jni::refs::Global<jni::objects::JObject<'static>>)> =
-    OnceLock::new();
+static ANDROID_VM: OnceLock<jni::JavaVM> = OnceLock::new();
+
+#[cfg(target_os = "android")]
+static ANDROID_ACTIVITY: OnceLock<
+    std::sync::Mutex<Option<jni::refs::Global<jni::objects::JObject<'static>>>>,
+> = OnceLock::new();
 
 /// Returns the cached Android `JavaVM` reference for pure Rust JNI audio playback.
 #[cfg(target_os = "android")]
 pub(crate) fn android_java_vm() -> Option<&'static jni::JavaVM> {
-    ANDROID_BRIDGE.get().map(|(vm, _)| vm)
+    ANDROID_VM.get()
 }
 
 #[cfg(target_os = "android")]
@@ -176,7 +180,8 @@ pub fn handle_install_callback_intent(app: &slint::android::AndroidApp) -> bool 
     .unwrap_or(false)
 }
 
-/// Captures Android runtime handles once during `android_main` for pure Rust `PackageInstaller` JNI.
+/// Captures/refreshes Android runtime handles during `android_main` so recreated
+/// `NativeActivity` instances always publish a live Activity reference for JNI calls.
 #[cfg(target_os = "android")]
 pub fn register_android_app(app: &slint::android::AndroidApp) {
     if let Some(dir) = app.internal_data_path() {
@@ -188,14 +193,20 @@ pub fn register_android_app(app: &slint::android::AndroidApp) {
         // SAFETY: `android-activity` guarantees these pointers remain valid for the activity lifetime.
         let vm =
             jni::JavaVM::singleton().unwrap_or_else(|_| unsafe { jni::JavaVM::from_raw(vm_ptr) });
-        let global_opt = vm
-            .attach_current_thread(|env| {
-                let act_obj = unsafe { jni::objects::JObject::from_raw(env, act_ptr) };
-                env.new_global_ref(&act_obj)
-            })
-            .ok();
-        if let Some(global) = global_opt {
-            let _ = ANDROID_BRIDGE.set((vm, global));
+        let _ = ANDROID_VM.set(vm);
+        if let Some(vm_ref) = ANDROID_VM.get() {
+            let global_opt = vm_ref
+                .attach_current_thread(|env| {
+                    let act_obj = unsafe { jni::objects::JObject::from_raw(env, act_ptr) };
+                    env.new_global_ref(&act_obj)
+                })
+                .ok();
+            if let Some(global) = global_opt {
+                let cell = ANDROID_ACTIVITY.get_or_init(|| std::sync::Mutex::new(None));
+                if let Ok(mut guard) = cell.lock() {
+                    *guard = Some(global);
+                }
+            }
         }
     }
 }
@@ -544,13 +555,21 @@ pub fn install_downloaded_package(apk_path: &std::path::Path, is_persian: bool) 
     use jni::objects::{JObject, JValue};
     use jni::{jni_sig, jni_str};
 
-    let (vm, activity_ref) = ANDROID_BRIDGE
+    let vm = ANDROID_VM
         .get()
         .ok_or_else(|| "Android runtime handle unavailable".to_string())?;
-    let activity = activity_ref.as_obj();
 
     let attached: Result<Result<String, String>, jni::errors::Error> =
         vm.attach_current_thread(|env| {
+            let activity_global = match ANDROID_ACTIVITY
+                .get()
+                .and_then(|m| m.lock().ok())
+                .and_then(|g| g.as_ref().and_then(|r| env.new_global_ref(r.as_obj()).ok()))
+            {
+                Some(g) => g,
+                None => return Ok(Err("Android runtime handle unavailable".to_string())),
+            };
+            let activity = activity_global.as_obj();
             // 1. Check PackageManager.canRequestPackageInstalls() (API 26+)
             let pm = match env
                 .call_method(
@@ -622,12 +641,16 @@ pub fn install_downloaded_package(apk_path: &std::path::Path, is_persian: bool) 
                 }));
             }
 
-            // 2. Stream APK into PackageInstaller.Session
-            let file_bytes = match fs::read(apk_path) {
-                Ok(b) => b,
-                Err(e) => return Ok(Err(format!("APK read failed: {e}"))),
+            // 2. Stream APK directly from disk in 64 KB chunks into PackageInstaller.Session
+            let mut apk_file = match File::open(apk_path) {
+                Ok(f) => f,
+                Err(e) => return Ok(Err(format!("APK open failed: {e}"))),
             };
-            let file_len = file_bytes.len() as i64;
+            let file_len = match apk_file.metadata() {
+                Ok(m) if m.len() > 0 => m.len() as i64,
+                Ok(_) => return Ok(Err("APK file is empty".to_string())),
+                Err(e) => return Ok(Err(format!("APK stat failed: {e}"))),
+            };
 
             let installer = match env
                 .call_method(
@@ -689,6 +712,8 @@ pub fn install_downloaded_package(apk_path: &std::path::Path, is_persian: bool) 
             };
 
             let Ok(entry_name) = env.new_string("base.apk") else {
+                let _ = env.call_method(&session, jni_str!("abandon"), jni_sig!("()V"), &[]);
+                let _ = env.call_method(&session, jni_str!("close"), jni_sig!("()V"), &[]);
                 return Ok(Err("new_string base.apk failed".to_string()));
             };
             let out_stream = match env
@@ -706,15 +731,35 @@ pub fn install_downloaded_package(apk_path: &std::path::Path, is_persian: bool) 
             {
                 Ok(v) => v,
                 Err(e) => {
+                    env.exception_clear();
                     let _ = env.call_method(&session, jni_str!("abandon"), jni_sig!("()V"), &[]);
+                    let _ = env.call_method(&session, jni_str!("close"), jni_sig!("()V"), &[]);
                     return Ok(Err(format!("openWrite failed: {e}")));
                 }
             };
 
-            for chunk in file_bytes.chunks(64 * 1024) {
-                let jbytes = match env.byte_array_from_slice(chunk) {
+            let mut io_buf = [0u8; 64 * 1024];
+            loop {
+                let n = match apk_file.read(&mut io_buf) {
+                    Ok(0) => break,
+                    Ok(n) => n,
+                    Err(ref e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                    Err(e) => {
+                        let _ = env.call_method(&out_stream, jni_str!("close"), jni_sig!("()V"), &[]);
+                        let _ = env.call_method(&session, jni_str!("abandon"), jni_sig!("()V"), &[]);
+                        let _ = env.call_method(&session, jni_str!("close"), jni_sig!("()V"), &[]);
+                        return Ok(Err(format!("APK read failed: {e}")));
+                    }
+                };
+                let jbytes = match env.byte_array_from_slice(&io_buf[..n]) {
                     Ok(v) => v,
-                    Err(e) => return Ok(Err(format!("byte_array_from_slice failed: {e}"))),
+                    Err(e) => {
+                        env.exception_clear();
+                        let _ = env.call_method(&out_stream, jni_str!("close"), jni_sig!("()V"), &[]);
+                        let _ = env.call_method(&session, jni_str!("abandon"), jni_sig!("()V"), &[]);
+                        let _ = env.call_method(&session, jni_str!("close"), jni_sig!("()V"), &[]);
+                        return Ok(Err(format!("byte_array_from_slice failed: {e}")));
+                    }
                 };
                 if let Err(e) = env.call_method(
                     &out_stream,
@@ -722,7 +767,11 @@ pub fn install_downloaded_package(apk_path: &std::path::Path, is_persian: bool) 
                     jni_sig!("([B)V"),
                     &[JValue::Object(jbytes.as_ref())],
                 ) {
+                    env.exception_clear();
                     env.delete_local_ref(jbytes);
+                    let _ = env.call_method(&out_stream, jni_str!("close"), jni_sig!("()V"), &[]);
+                    let _ = env.call_method(&session, jni_str!("abandon"), jni_sig!("()V"), &[]);
+                    let _ = env.call_method(&session, jni_str!("close"), jni_sig!("()V"), &[]);
                     return Ok(Err(format!("OutputStream.write failed: {e}")));
                 }
                 env.delete_local_ref(jbytes);
@@ -734,6 +783,10 @@ pub fn install_downloaded_package(apk_path: &std::path::Path, is_persian: bool) 
                 jni_sig!("(Ljava/io/OutputStream;)V"),
                 &[JValue::Object(&out_stream)],
             ) {
+                env.exception_clear();
+                let _ = env.call_method(&out_stream, jni_str!("close"), jni_sig!("()V"), &[]);
+                let _ = env.call_method(&session, jni_str!("abandon"), jni_sig!("()V"), &[]);
+                let _ = env.call_method(&session, jni_str!("close"), jni_sig!("()V"), &[]);
                 return Ok(Err(format!("session.fsync failed: {e}")));
             }
             let _ = env.call_method(&out_stream, jni_str!("close"), jni_sig!("()V"), &[]);
@@ -859,6 +912,9 @@ pub fn install_downloaded_package(apk_path: &std::path::Path, is_persian: bool) 
                 jni_sig!("(Landroid/content/IntentSender;)V"),
                 &[JValue::Object(&sender)],
             ) {
+                env.exception_clear();
+                let _ = env.call_method(&session, jni_str!("abandon"), jni_sig!("()V"), &[]);
+                let _ = env.call_method(&session, jni_str!("close"), jni_sig!("()V"), &[]);
                 return Ok(Err(format!("session.commit failed: {e}")));
             }
             let _ = env.call_method(&session, jni_str!("close"), jni_sig!("()V"), &[]);
@@ -891,9 +947,16 @@ pub fn install_downloaded_package(path: &std::path::Path, is_persian: bool) -> R
 pub fn android_native_lib_dir() -> Option<PathBuf> {
     use jni::{jni_sig, jni_str};
 
-    let (vm, activity_ref) = ANDROID_BRIDGE.get()?;
-    let activity = activity_ref.as_obj();
+    let vm = ANDROID_VM.get()?;
     vm.attach_current_thread(|env| -> jni::errors::Result<Option<PathBuf>> {
+        let Some(activity_global) = ANDROID_ACTIVITY
+            .get()
+            .and_then(|m| m.lock().ok())
+            .and_then(|g| g.as_ref().and_then(|r| env.new_global_ref(r.as_obj()).ok()))
+        else {
+            return Ok(None);
+        };
+        let activity = activity_global.as_obj();
         let app_info = env
             .call_method(
                 activity,
@@ -927,13 +990,21 @@ pub fn ensure_android_storage_access() -> Result<bool, String> {
     use jni::objects::JValue;
     use jni::{jni_sig, jni_str};
 
-    let (vm, activity_ref) = ANDROID_BRIDGE
+    let vm = ANDROID_VM
         .get()
         .ok_or_else(|| "Android runtime handle unavailable".to_string())?;
-    let activity = activity_ref.as_obj();
 
     let attached: Result<Result<bool, String>, jni::errors::Error> =
         vm.attach_current_thread(|env| {
+            let activity_global = match ANDROID_ACTIVITY
+                .get()
+                .and_then(|m| m.lock().ok())
+                .and_then(|g| g.as_ref().and_then(|r| env.new_global_ref(r.as_obj()).ok()))
+            {
+                Some(g) => g,
+                None => return Ok(Err("Android runtime handle unavailable".to_string())),
+            };
+            let activity = activity_global.as_obj();
             let env_cls = match env.find_class(jni_str!("android/os/Environment")) {
                 Ok(v) => v,
                 Err(e) => return Ok(Err(format!("find_class Environment failed: {e}"))),
@@ -1016,20 +1087,28 @@ pub fn copy_text_to_clipboard(text: &str) -> Result<(), String> {
     use jni::objects::JValue;
     use jni::{jni_sig, jni_str};
 
-    if ANDROID_BRIDGE.get().is_none() {
+    if ANDROID_VM.get().is_none() {
         return Err("Android runtime handle unavailable".to_string());
     }
     let owned_text = text.to_string();
 
     let (tx, rx) = std::sync::mpsc::sync_channel::<Result<(), String>>(1);
     std::thread::spawn(move || {
-        let Some((vm, activity_ref)) = ANDROID_BRIDGE.get() else {
+        let Some(vm) = ANDROID_VM.get() else {
             let _ = tx.send(Err("Android runtime handle unavailable".to_string()));
             return;
         };
-        let activity = activity_ref.as_obj();
         let attached: Result<Result<(), String>, jni::errors::Error> =
             vm.attach_current_thread(|env| {
+                let activity_global = match ANDROID_ACTIVITY
+                    .get()
+                    .and_then(|m| m.lock().ok())
+                    .and_then(|g| g.as_ref().and_then(|r| env.new_global_ref(r.as_obj()).ok()))
+                {
+                    Some(g) => g,
+                    None => return Ok(Err("Android runtime handle unavailable".to_string())),
+                };
+                let activity = activity_global.as_obj();
                 // Ensure this helper thread has an Android Looper before touching ClipboardManager.
                 if let Ok(looper_cls) = env.find_class(jni_str!("android/os/Looper")) {
                     let my_looper = env

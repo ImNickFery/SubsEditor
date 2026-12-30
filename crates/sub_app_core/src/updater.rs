@@ -80,21 +80,156 @@ pub fn semver_to_version_code(raw: &str) -> Option<u32> {
     Some(maj * 100_000_000 + min * 1_000_000 + pat * 1_000 + pre)
 }
 
-/// Extracts the string value of a JSON key (`"key": "value"`) without pulling in serde.
-/// Handles standard JSON escapes (`\n`, `\"`, `\\`, `\/`).
+/// Extracts the string value of a top-level JSON key (`"key": "value"`) without pulling in serde.
+/// Skips nested objects/arrays (so `"name": null` never falls through to `assets[0].name`) and
+/// handles standard JSON escapes including `\uXXXX`.
 fn extract_json_string(json: &str, key: &str) -> Option<String> {
-    let needle = format!("\"{key}\"");
-    let mut start = 0;
-    while let Some(pos) = json[start..].find(&needle) {
-        let after_key = start + pos + needle.len();
-        let rest = json[after_key..].trim_start();
-        if let Some(after_colon) = rest.strip_prefix(':') {
-            let val_start = after_colon.trim_start();
-            if let Some(s) = val_start.strip_prefix('"') {
-                return Some(unescape_json_str(s));
+    let trimmed = json.trim();
+    let bytes = trimmed.as_bytes();
+    let mut depth = 0usize;
+    let mut in_str = false;
+    let mut escape = false;
+    let mut i = 0usize;
+
+    while i < bytes.len() {
+        let b = bytes[i];
+        if escape {
+            escape = false;
+            i += 1;
+            continue;
+        }
+        if in_str {
+            if b == b'\\' {
+                escape = true;
+            } else if b == b'"' {
+                in_str = false;
+            }
+            i += 1;
+            continue;
+        }
+        match b {
+            b'{' | b'[' => {
+                depth += 1;
+                i += 1;
+            }
+            b'}' | b']' => {
+                depth = depth.saturating_sub(1);
+                i += 1;
+            }
+            b'"' if depth == 1 => {
+                // Parse candidate key at top-level object depth
+                let key_start = i + 1;
+                let mut k_end = key_start;
+                let mut k_esc = false;
+                while k_end < bytes.len() {
+                    if k_esc {
+                        k_esc = false;
+                    } else if bytes[k_end] == b'\\' {
+                        k_esc = true;
+                    } else if bytes[k_end] == b'"' {
+                        break;
+                    }
+                    k_end += 1;
+                }
+                let found_key = &trimmed[key_start..k_end.min(trimmed.len())];
+                let after_quote = (k_end + 1).min(trimmed.len());
+                let rest = trimmed[after_quote..].trim_start();
+                if found_key == key
+                    && let Some(after_colon) = rest.strip_prefix(':')
+                {
+                    let val = after_colon.trim_start();
+                    if let Some(s) = val.strip_prefix('"') {
+                        return Some(unescape_json_str(s));
+                    }
+                    // Explicit null/bool/number at top-level -> do NOT fall through into nested keys
+                    return None;
+                }
+                i = after_quote;
+            }
+            b'"' => {
+                in_str = true;
+                i += 1;
+            }
+            _ => {
+                i += 1;
             }
         }
-        start = after_key;
+    }
+    None
+}
+
+/// Checks whether a top-level boolean key (`"draft": true`) is set to `true`.
+fn extract_json_bool(json: &str, key: &str) -> Option<bool> {
+    let trimmed = json.trim();
+    let bytes = trimmed.as_bytes();
+    let mut depth = 0usize;
+    let mut in_str = false;
+    let mut escape = false;
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if escape {
+            escape = false;
+            i += 1;
+            continue;
+        }
+        if in_str {
+            if b == b'\\' {
+                escape = true;
+            } else if b == b'"' {
+                in_str = false;
+            }
+            i += 1;
+            continue;
+        }
+        match b {
+            b'{' | b'[' => {
+                depth += 1;
+                i += 1;
+            }
+            b'}' | b']' => {
+                depth = depth.saturating_sub(1);
+                i += 1;
+            }
+            b'"' if depth == 1 => {
+                let key_start = i + 1;
+                let mut k_end = key_start;
+                let mut k_esc = false;
+                while k_end < bytes.len() {
+                    if k_esc {
+                        k_esc = false;
+                    } else if bytes[k_end] == b'\\' {
+                        k_esc = true;
+                    } else if bytes[k_end] == b'"' {
+                        break;
+                    }
+                    k_end += 1;
+                }
+                let found_key = &trimmed[key_start..k_end.min(trimmed.len())];
+                let after_quote = (k_end + 1).min(trimmed.len());
+                let rest = trimmed[after_quote..].trim_start();
+                if found_key == key
+                    && let Some(after_colon) = rest.strip_prefix(':')
+                {
+                    let val = after_colon.trim_start();
+                    if val.starts_with("true") {
+                        return Some(true);
+                    }
+                    if val.starts_with("false") {
+                        return Some(false);
+                    }
+                    return None;
+                }
+                i = after_quote;
+            }
+            b'"' => {
+                in_str = true;
+                i += 1;
+            }
+            _ => {
+                i += 1;
+            }
+        }
     }
     None
 }
@@ -112,6 +247,15 @@ fn unescape_json_str(s: &str) -> String {
                 Some('"') => out.push('"'),
                 Some('\\') => out.push('\\'),
                 Some('/') => out.push('/'),
+                Some('u') => {
+                    let hex: String = chars.by_ref().take(4).collect();
+                    if hex.len() == 4
+                        && let Ok(code) = u32::from_str_radix(&hex, 16)
+                        && let Some(decoded) = char::from_u32(code)
+                    {
+                        out.push(decoded);
+                    }
+                }
                 Some(other) => out.push(other),
                 None => break,
             },
@@ -125,15 +269,19 @@ fn unescape_json_str(s: &str) -> String {
 fn extract_assets(json: &str) -> Vec<(String, String)> {
     let mut out = Vec::new();
     let mut cursor = 0;
-    while let Some(pos) = json[cursor..].find("\"browser_download_url\"") {
+    let needle = "\"browser_download_url\"";
+    while let Some(pos) = json[cursor..].find(needle) {
         let abs = cursor + pos;
-        let url_slice = &json[abs..];
-        let Some(url) = extract_json_string(url_slice, "browser_download_url") else {
-            break;
-        };
-        let file_name = url.rsplit('/').next().unwrap_or("").to_string();
-        out.push((file_name, url));
-        cursor = abs + "\"browser_download_url\"".len();
+        let rest = json[abs + needle.len()..].trim_start();
+        if let Some(after_colon) = rest.strip_prefix(':') {
+            let val = after_colon.trim_start();
+            if let Some(s) = val.strip_prefix('"') {
+                let url = unescape_json_str(s);
+                let file_name = url.rsplit('/').next().unwrap_or("").to_string();
+                out.push((file_name, url));
+            }
+        }
+        cursor = abs + needle.len();
     }
     out
 }
@@ -194,6 +342,9 @@ pub fn parse_best_release_json(json: &str, target_hint: &str) -> Option<ReleaseI
     if trimmed.starts_with('[') {
         let mut best: Option<((u32, u32, u32, u32), ReleaseInfo)> = None;
         for obj in split_json_array_objects(trimmed) {
+            if extract_json_bool(obj, "draft") == Some(true) {
+                continue;
+            }
             if let Some(info) = parse_release_json(obj, target_hint) {
                 let ver = parse_semver_full(&info.tag).unwrap_or((0, 0, 0, 0));
                 if best.as_ref().is_none_or(|(bv, _)| ver > *bv) {
@@ -203,6 +354,9 @@ pub fn parse_best_release_json(json: &str, target_hint: &str) -> Option<ReleaseI
         }
         return best.map(|(_, info)| info);
     }
+    if extract_json_bool(trimmed, "draft") == Some(true) {
+        return None;
+    }
     parse_release_json(json, target_hint)
 }
 
@@ -211,11 +365,18 @@ pub fn parse_best_release_json(json: &str, target_hint: &str) -> Option<ReleaseI
 /// (e.g. `"android-arm64-v8a.apk"`, `"android-armeabi-v7a.apk"`, `"android-x86_64.apk"`, `"android-x86.apk"`),
 /// with automatic fallback to `"android-universal.apk"` on Android.
 pub fn parse_release_json(json: &str, target_hint: &str) -> Option<ReleaseInfo> {
-    let tag = extract_json_string(json, "tag_name")
-        .or_else(|| extract_json_string(json, "tag"))?;
-    let name = extract_json_string(json, "name").unwrap_or_else(|| tag.clone());
-    let notes_raw = extract_json_string(json, "body")
-        .or_else(|| extract_json_string(json, "notes"))
+    // Support legacy single-element JSON array passed directly to parse_release_json
+    let trimmed = json.trim_start();
+    let obj = if trimmed.starts_with('[') {
+        split_json_array_objects(trimmed).into_iter().next()?
+    } else {
+        trimmed
+    };
+    let tag = extract_json_string(obj, "tag_name")
+        .or_else(|| extract_json_string(obj, "tag"))?;
+    let name = extract_json_string(obj, "name").unwrap_or_else(|| tag.clone());
+    let notes_raw = extract_json_string(obj, "body")
+        .or_else(|| extract_json_string(obj, "notes"))
         .unwrap_or_default();
     let notes = notes_raw
         .lines()
@@ -229,7 +390,7 @@ pub fn parse_release_json(json: &str, target_hint: &str) -> Option<ReleaseInfo> 
     let is_android_hint = hint_lc.ends_with(".apk");
 
     // 1. Search GitHub Releases API assets[] with exact ABI match -> universal APK fallback
-    let assets = extract_assets(json);
+    let assets = extract_assets(obj);
     let mut picked = assets
         .iter()
         .find(|(n, _)| n.to_ascii_lowercase().contains(&hint_lc))
@@ -258,7 +419,7 @@ pub fn parse_release_json(json: &str, target_hint: &str) -> Option<ReleaseInfo> 
             keys.push("apk_universal_url");
         }
         for k in keys {
-            if let Some(u) = extract_json_string(json, k) {
+            if let Some(u) = extract_json_string(obj, k) {
                 let fname = u.rsplit('/').next().unwrap_or("SubsEditor-android.apk").to_string();
                 picked = Some((fname, u));
                 break;

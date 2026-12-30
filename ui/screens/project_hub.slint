@@ -192,6 +192,7 @@ export component ProjectHubScreen inherits Rectangle {
                         background: left-ta.pressed ? Tokens.bg-active : Tokens.bg-card;
                         border-width: 1px;
                         border-color: left-ta.pressed ? Tokens.qc-ok : Tokens.border-hairline;
+                        clip: true;
                         animate background, border-color { duration: 120ms; easing: ease-out; }
 
                         VerticalLayout {
@@ -228,6 +229,7 @@ export component ProjectHubScreen inherits Rectangle {
                                 font-size: 14px * Tokens.fs;
                                 font-weight: 600;
                                 color: Tokens.text-primary;
+                                wrap: word-wrap;
                                 horizontal-alignment: root.is-persian ? right : left;
                             }
 
@@ -270,6 +272,7 @@ export component ProjectHubScreen inherits Rectangle {
                         background: right-ta.pressed ? Tokens.bg-active : Tokens.bg-card;
                         border-width: 1px;
                         border-color: right-ta.pressed ? Tokens.qc-ok : Tokens.border-hairline;
+                        clip: true;
                         animate background, border-color { duration: 120ms; easing: ease-out; }
 
                         VerticalLayout {
@@ -306,6 +309,7 @@ export component ProjectHubScreen inherits Rectangle {
                                 font-size: 14px * Tokens.fs;
                                 font-weight: 600;
                                 color: Tokens.text-primary;
+                                wrap: word-wrap;
                                 horizontal-alignment: root.is-persian ? right : left;
                             }
 
@@ -528,7 +532,7 @@ export component ProjectHubScreen inherits Rectangle {
                     border-radius: Tokens.radius-md;
                     background: Tokens.bg-card;
                     border-width: 1px;
-                    border-color: #4cc38a88;
+                    border-color: Tokens.chip-ok-border;
 
                     VerticalLayout {
                         padding: 12px;
@@ -787,6 +791,8 @@ export component ProjectHubScreen inherits Rectangle {
                                                 text: p.video-name;
                                                 font-size: 10px;
                                                 color: Tokens.text-secondary;
+                                                horizontal-stretch: 1;
+                                                min-width: 0px;
                                                 overflow: elide;
                                                 horizontal-alignment: root.is-persian ? right : left;
                                             }
@@ -836,7 +842,7 @@ export component ProjectHubScreen inherits Rectangle {
                                     y: parent.height - 2px;
                                     width: parent.width * Math.clamp(p.progress, 0, 100) / 100;
                                     height: 2px;
-                                    background: #4cc38a88;
+                                    background: Tokens.qc-ok;
                                 }
 
                                 if i < root.projects.length - 1: Rectangle {
@@ -860,10 +866,10 @@ export component ProjectHubScreen inherits Rectangle {
             chapters: root.guide-chapters;
         }
 
-        // Docked Studio Bottom Bar (44px bg-deep + hairline — identical geometry to EditorScreen)
+        // Docked Studio Bottom Bar (scales cleanly with Tokens.fs — matching main.slint toast offset)
         Rectangle { height: 1px; background: Tokens.border-hairline; }
         Rectangle {
-            height: 44px;
+            height: 44px * Tokens.fs;
             background: Tokens.bg-deep;
 
             HorizontalLayout {
@@ -886,6 +892,8 @@ export component ProjectHubScreen inherits Rectangle {
                         // Settings tab
                         Rectangle {
                             horizontal-stretch: 1;
+                            min-width: 0px;
+                            clip: true;
                             border-radius: Tokens.radius-sm;
                             background: set-ta.pressed ? Tokens.bg-active : transparent;
                             animate background { duration: 120ms; }
@@ -903,6 +911,7 @@ export component ProjectHubScreen inherits Rectangle {
                                     font-size: 11px * Tokens.fs;
                                     color: Tokens.text-secondary;
                                     vertical-alignment: center;
+                                    overflow: elide;
                                 }
                             }
                             set-ta := TouchArea { clicked => { root.help-open = false; root.open-settings(); } }
@@ -911,6 +920,8 @@ export component ProjectHubScreen inherits Rectangle {
                         // Home tab (active highlight matching EditorScreen)
                         Rectangle {
                             horizontal-stretch: 1;
+                            min-width: 0px;
+                            clip: true;
                             border-radius: Tokens.radius-sm;
                             background: !root.help-open ? Tokens.bg-active : transparent;
                             animate background { duration: 140ms; easing: ease-out; }
@@ -929,6 +940,7 @@ export component ProjectHubScreen inherits Rectangle {
                                     font-weight: !root.help-open ? 500 : 400;
                                     color: !root.help-open ? Tokens.text-primary : Tokens.text-secondary;
                                     vertical-alignment: center;
+                                    overflow: elide;
                                 }
                             }
                             TouchArea { clicked => { root.help-open = false; } }
@@ -937,6 +949,8 @@ export component ProjectHubScreen inherits Rectangle {
                         // Guide tab
                         Rectangle {
                             horizontal-stretch: 1;
+                            min-width: 0px;
+                            clip: true;
                             border-radius: Tokens.radius-sm;
                             background: root.help-open ? Tokens.bg-active : (hlp-ta.pressed ? Tokens.bg-active : transparent);
                             animate background { duration: 140ms; easing: ease-out; }
@@ -955,6 +969,7 @@ export component ProjectHubScreen inherits Rectangle {
                                     font-weight: root.help-open ? 500 : 400;
                                     color: root.help-open ? Tokens.text-primary : Tokens.text-secondary;
                                     vertical-alignment: center;
+                                    overflow: elide;
                                 }
                             }
                             hlp-ta := TouchArea { clicked => { root.help-open = true; } }

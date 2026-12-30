@@ -36,7 +36,7 @@ export component GoToSheet inherits Rectangle {
         // Anchored slightly above vertical center so it stays clearly visible above Android's numeric keypad
         y: Math.max(24px, Math.min((parent.height - self.height) * 0.24, parent.height - self.height - 20px));
         width: Math.min(parent.width - 28px, 360px);
-        height: card-layout.preferred-height;
+        height: Math.min(parent.height - 24px, 49px + goto-body.preferred-height);
         border-radius: Tokens.radius-xl;
         background: Tokens.bg-card;
         border-width: 1px;
@@ -46,7 +46,7 @@ export component GoToSheet inherits Rectangle {
         // Swallow card taps so backdrop doesn't close the dialog
         TouchArea {}
 
-        card-layout := VerticalLayout {
+        VerticalLayout {
             padding: 0px;
             spacing: 0px;
 
@@ -104,79 +104,82 @@ export component GoToSheet inherits Rectangle {
 
             Rectangle { height: 1px; background: Tokens.border-hairline; }
 
-            VerticalLayout {
-                padding: 14px;
-                spacing: 11px;
+            Flickable {
+                vertical-stretch: 1;
+                content-width: self.width;
+                goto-body := VerticalLayout {
+                    padding: 14px;
+                    spacing: 11px;
 
-                // Mode Switcher: Line # (Android Numeric Keypad) | Timecode (MM:SS)
-                Rectangle {
-                    height: 34px;
-                    border-radius: Tokens.radius-md;
-                    background: Tokens.bg-base;
-                    border-width: 1px;
-                    border-color: Tokens.border-hairline;
+                    // Mode Switcher: Line # (Android Numeric Keypad) | Timecode (MM:SS)
+                    Rectangle {
+                        height: 34px;
+                        border-radius: Tokens.radius-md;
+                        background: Tokens.bg-base;
+                        border-width: 1px;
+                        border-color: Tokens.border-hairline;
 
-                    HorizontalLayout {
-                        padding: 3px;
-                        spacing: 4px;
+                        HorizontalLayout {
+                            padding: 3px;
+                            spacing: 4px;
 
-                        Rectangle {
-                            horizontal-stretch: 1;
-                            border-radius: Tokens.radius-sm;
-                            background: root.mode == 0 ? Tokens.bg-raised : transparent;
-                            animate background { duration: 120ms; }
-                            Text {
-                                text: root.is-persian ? "شماره خط (#)" : "Line #";
-                                font-family: root.ui-font-family;
-                                font-size: 12px;
-                                font-weight: root.mode == 0 ? 600 : 400;
-                                color: root.mode == 0 ? Tokens.text-primary : Tokens.text-muted;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
-                            }
-                            TouchArea {
-                                clicked => {
-                                    root.mode = 0;
-                                    root.query = "";
-                                    goto-input.focus();
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                border-radius: Tokens.radius-sm;
+                                background: root.mode == 0 ? Tokens.bg-raised : transparent;
+                                animate background { duration: 120ms; }
+                                Text {
+                                    text: root.is-persian ? "شماره خط · #" : "Line #";
+                                    font-family: root.ui-font-family;
+                                    font-size: 12px;
+                                    font-weight: root.mode == 0 ? 600 : 400;
+                                    color: root.mode == 0 ? Tokens.text-primary : Tokens.text-muted;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                                TouchArea {
+                                    clicked => {
+                                        root.mode = 0;
+                                        root.query = "";
+                                        goto-input.focus();
+                                    }
                                 }
                             }
-                        }
 
-                        Rectangle {
-                            horizontal-stretch: 1;
-                            border-radius: Tokens.radius-sm;
-                            background: root.mode == 1 ? Tokens.bg-raised : transparent;
-                            animate background { duration: 120ms; }
-                            Text {
-                                text: root.is-persian ? "تایم‌کد (MM:SS)" : "Timecode (MM:SS)";
-                                font-family: root.ui-font-family;
-                                font-size: 12px;
-                                font-weight: root.mode == 1 ? 600 : 400;
-                                color: root.mode == 1 ? Tokens.text-primary : Tokens.text-muted;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
-                            }
-                            TouchArea {
-                                clicked => {
-                                    root.mode = 1;
-                                    root.query = "";
-                                    goto-input.focus();
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                border-radius: Tokens.radius-sm;
+                                background: root.mode == 1 ? Tokens.bg-raised : transparent;
+                                animate background { duration: 120ms; }
+                                Text {
+                                    text: root.is-persian ? "تایم‌کد · MM:SS" : "Timecode (MM:SS)";
+                                    font-family: root.ui-font-family;
+                                    font-size: 12px;
+                                    font-weight: root.mode == 1 ? 600 : 400;
+                                    color: root.mode == 1 ? Tokens.text-primary : Tokens.text-muted;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                                TouchArea {
+                                    clicked => {
+                                        root.mode = 1;
+                                        root.query = "";
+                                        goto-input.focus();
+                                    }
                                 }
                             }
                         }
                     }
-                }
 
-                // Current position + range hint
-                Text {
-                    text: root.mode == 0
-                        ? (root.is-persian
-                            ? "خط فعلی: " + root.current-index-label + " · عدد بین ۱ تا " + root.total-cues + " وارد کنید"
-                            : "Current: " + root.current-index-label + " · Enter a line from 1 to " + root.total-cues)
-                        : (root.is-persian
-                            ? "مثال: 45:20 یا 1:12:05 (با اعداد فارسی یا انگلیسی)"
-                            : "Example: 45:20 or 1:12:05");
+                    // Current position + range hint
+                    Text {
+                        text: root.mode == 0
+                            ? (root.is-persian
+                                ? "خط فعلی: " + root.current-index-label + " · عدد بین ۱ تا " + root.total-cues + " وارد کنید"
+                                : "Current: " + root.current-index-label + " · Enter a line from 1 to " + root.total-cues)
+                            : (root.is-persian
+                                ? "مثال: 45:20 یا 1:12:05 با اعداد فارسی یا انگلیسی"
+                                : "Example: 45:20 or 1:12:05");
                     font-family: root.ui-font-family;
                     font-size: 11px;
                     color: Tokens.text-muted;
@@ -290,13 +293,14 @@ export component GoToSheet inherits Rectangle {
                         border-width: 1px;
                         border-color: Tokens.border-hairline;
                         Text {
-                            text: root.is-persian ? "اولین (#1)" : "First (#1)";
+                            text: root.is-persian ? "اولین · #1" : "First (#1)";
                             font-family: root.ui-font-family;
                             font-size: 11px;
                             font-weight: 500;
                             color: Tokens.text-primary;
                             horizontal-alignment: center;
                             vertical-alignment: center;
+                            overflow: elide;
                         }
                         q-first := TouchArea { clicked => { root.jump-first(); } }
                     }
@@ -313,7 +317,7 @@ export component GoToSheet inherits Rectangle {
                         opacity: root.untranslated-count > 0 ? 1.0 : 0.48;
                         Text {
                             text: root.is-persian
-                                ? (root.untranslated-count > 0 ? "ترجمه‌نشده (" + root.untranslated-count + ")" : "همه ترجمه شده")
+                                ? (root.untranslated-count > 0 ? "ترجمه‌نشده · " + root.untranslated-count : "همه ترجمه شده")
                                 : (root.untranslated-count > 0 ? "Empty (" + root.untranslated-count + ")" : "All Done");
                             font-family: root.ui-font-family;
                             font-size: 11px;
@@ -337,7 +341,7 @@ export component GoToSheet inherits Rectangle {
                         border-width: 1px;
                         border-color: Tokens.border-hairline;
                         Text {
-                            text: root.is-persian ? "آخرین (#" + root.total-cues + ")" : "Last (#" + root.total-cues + ")";
+                            text: root.is-persian ? "آخرین · #" + root.total-cues : "Last (#" + root.total-cues + ")";
                             font-family: root.ui-font-family;
                             font-size: 11px;
                             font-weight: 500;
@@ -348,6 +352,7 @@ export component GoToSheet inherits Rectangle {
                         }
                         q-last := TouchArea { clicked => { root.jump-last(); } }
                     }
+                }
                 }
             }
         }

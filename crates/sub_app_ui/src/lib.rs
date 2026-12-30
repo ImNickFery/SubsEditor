@@ -42,11 +42,11 @@ use sub_app_core::{
     compute_cue_telemetry, compute_rich_video_overlay_at, count_broken_tag_cues,
     count_bulk_matches, count_cues_using_style, cue_prefers_ass, delete_ass_style,
     ensure_default_ass_style, extract_inheritable_ref_style, find_first_untranslated_cue,
-    format_subtitle_display_bidi, normalize_numerals, preset_ass_style, readable_dark_ui_color,
-    repair_all_broken_tags, repair_cue_tags, resolve_base_style, resolve_goto_target,
-    set_cue_alignment, set_cue_inline_color, split_bidi_neutral_boundaries,
-    stable_autosave_filename, summarize_cue_row_style, sync_styles_from_reference,
-    toggle_cue_style_flag, upsert_ass_style, upsert_recent_project,
+    format_subtitle_display_bidi, normalize_numerals, preset_ass_style,
+    readable_ui_color_for_theme, repair_all_broken_tags, repair_cue_tags, resolve_base_style,
+    resolve_goto_target, set_cue_alignment_with_base, set_cue_inline_color,
+    split_bidi_neutral_boundaries, stable_autosave_filename_with_ext, summarize_cue_row_style,
+    sync_styles_from_reference, toggle_cue_style_flag, upsert_ass_style, upsert_recent_project,
 };
 use sub_media::{VadSegment, WaveformMipmap};
 use subcore::encoding::Encoding;
@@ -207,6 +207,8 @@ struct UiState {
     txt_tool_include_timecodes: bool,
     txt_tool_range_from: usize,
     txt_tool_range_to: usize,
+    txt_tool_range_from_str: String,
+    txt_tool_range_to_str: String,
     txt_tool_output_folder: PathBuf,
     txt_tool_copied_until: Option<std::time::Instant>,
     shift_scope: i32,
@@ -223,11 +225,13 @@ struct UiState {
     playback_speed: f32,
     waveform_drag: WaveformDragMode,
     waveform_drag_dirty: bool,
+    drag_cue_id: u64,
     drag_start_ratio: f32,
     drag_origin_playhead_ms: i64,
     drag_origin_cue_start_ms: i64,
     drag_origin_cue_end_ms: i64,
     drag_was_playing: bool,
+    scroll_drag_was_playing: bool,
     waveform_pan_moved: bool,
     pending_tap_cue_id: Option<u64>,
     last_pan_fetch: std::time::Instant,
@@ -238,9 +242,10 @@ struct UiState {
     wf_pixel_scale: f32,
     cached_sev_map: RefCell<BTreeMap<usize, QcSeverity>>,
     browse_scroll_seq: i32,
-    // Tag-shielded rich styling editor state
+    // Tag-shielded rich styling editor state & coalesced typing undo
     raw_markup_mode: bool,
     pending_style: Option<(u64, CueVisualStyle)>,
+    text_edit_checkpoint_cue: Option<(u64, std::time::Instant)>,
     // Video Tools (FFmpeg Remux, Multi-Softsub & Combined) state
     vt_mode: i32,
     vt_video_path: Option<PathBuf>,
@@ -340,6 +345,8 @@ impl UiState {
             txt_tool_include_timecodes: true,
             txt_tool_range_from: 1,
             txt_tool_range_to: 200,
+            txt_tool_range_from_str: "1".to_string(),
+            txt_tool_range_to_str: "200".to_string(),
             txt_tool_output_folder: start_dir.clone(),
             txt_tool_copied_until: None,
             shift_scope: 0,
@@ -355,11 +362,13 @@ impl UiState {
             playback_speed: 1.0,
             waveform_drag: WaveformDragMode::None,
             waveform_drag_dirty: false,
+            drag_cue_id: 0,
             drag_start_ratio: 0.0,
             drag_origin_playhead_ms: 0,
             drag_origin_cue_start_ms: 0,
             drag_origin_cue_end_ms: 0,
             drag_was_playing: false,
+            scroll_drag_was_playing: false,
             waveform_pan_moved: false,
             pending_tap_cue_id: None,
             last_pan_fetch: std::time::Instant::now(),
@@ -372,6 +381,7 @@ impl UiState {
             browse_scroll_seq: 0,
             raw_markup_mode: false,
             pending_style: None,
+            text_edit_checkpoint_cue: None,
             vt_mode: 0,
             vt_video_path: None,
             vt_video_probe: None,
@@ -558,6 +568,42 @@ impl UiState {
         self.autosave_pending = true;
     }
 
+    /// Pushes a coalesced Undo checkpoint for keystroke text edits on `cue_id`
+    /// (creates one undo entry per typing burst or cue switch, rather than per character).
+    fn ensure_text_edit_checkpoint(&mut self, cue_id: u64) {
+        let now = std::time::Instant::now();
+        let need_cp = match self.text_edit_checkpoint_cue {
+            Some((last_id, last_t)) => {
+                last_id != cue_id
+                    || now.duration_since(last_t) >= std::time::Duration::from_millis(1500)
+            }
+            None => true,
+        };
+        if need_cp {
+            let ctrl = &mut self.ctrl;
+            ctrl.history.checkpoint("Edit text", &ctrl.subtitle);
+        }
+        self.text_edit_checkpoint_cue = Some((cue_id, now));
+    }
+
+    /// Saves outgoing session snapshot, stops playback, and clears all transient per-document
+    /// editor state before switching to or loading a new subtitle document.
+    fn reset_document_transient_state(&mut self, pb: &PlaybackEngine) {
+        self.save_active_project_snapshot(true);
+        if self.is_playing {
+            stop_playback_session(self, pb);
+        }
+        self.ctrl.history.clear();
+        self.pending_style = None;
+        self.raw_markup_mode = false;
+        self.spotting_start_ms = None;
+        self.browse_filter = 0;
+        self.search_excluded_ids.clear();
+        self.bulk_delete_selected_ids.clear();
+        self.text_edit_checkpoint_cue = None;
+        self.cached_sev_map.borrow_mut().clear();
+    }
+
     fn compute_project_key(&self) -> String {
         if let Some(ref p) = self.disk_sub_path {
             return format!("sub:{}", p.to_string_lossy());
@@ -580,16 +626,21 @@ impl UiState {
     }
 
     fn save_active_project_snapshot(&mut self, write_autosave_file: bool) {
-        if self.file_name.is_empty() || self.ctrl.subtitle.cues.is_empty() {
+        if self.file_name.is_empty() {
             return;
         }
         if self.active_project_id.is_empty() {
             self.active_project_id = self.compute_project_key();
         }
-        let autosave_file = stable_autosave_filename(&self.active_project_id);
+        let fmt_id = match self.project_format.trim().to_ascii_lowercase().as_str() {
+            "ass" | "ssa" => "ass",
+            "vtt" | "webvtt" => "vtt",
+            _ => "srt",
+        };
+        let autosave_file = stable_autosave_filename_with_ext(&self.active_project_id, fmt_id);
         if write_autosave_file {
             let reg = FormatRegistry::with_builtins();
-            if let Ok(bytes) = reg.save_bytes(&self.ctrl.subtitle, "srt", &SaveOptions::default()) {
+            if let Ok(bytes) = reg.save_bytes(&self.ctrl.subtitle, fmt_id, &SaveOptions::default()) {
                 let dest = autosave_dir().join(&autosave_file);
                 let tmp = autosave_dir().join(format!("{autosave_file}.tmp"));
                 if std::fs::write(&tmp, &bytes).is_ok() {
@@ -1564,13 +1615,17 @@ fn sync_styles_sheet_data(ui: &AppWindow, state: &UiState) {
         &sub.styles
     };
 
+    let is_light = state.settings.theme_mode == ThemeMode::SoftLight;
     let items: Vec<AssStyleItemData> = styles_slice
         .iter()
         .map(|st| AssStyleItemData {
             name: SharedString::from(st.name.as_str()),
             font_name: SharedString::from(st.font_name.as_str()),
             font_size: st.font_size,
-            primary_color: subcore_color_to_slint(readable_dark_ui_color(st.primary_color)),
+            primary_color: subcore_color_to_slint(readable_ui_color_for_theme(
+                st.primary_color,
+                is_light,
+            )),
             primary_hex: SharedString::from(st.primary_color.to_hex_rgb()),
             outline_color: subcore_color_to_slint(st.outline_color),
             outline_hex: SharedString::from(st.outline_color.to_hex_rgb()),
@@ -1603,6 +1658,7 @@ fn sync_active_style_props(
     cue: &subcore::model::Cue,
     env: &CueStyleEnvelope,
 ) {
+    let is_light = state.settings.theme_mode == ThemeMode::SoftLight;
     let base = resolve_base_style(cue, &state.ctrl.subtitle);
     let effective_color = env.style.color.or_else(|| {
         base.map(|b| b.primary_color)
@@ -1610,9 +1666,15 @@ fn sync_active_style_props(
     });
     let has_color = effective_color.is_some();
     let ui_color = effective_color
-        .map(readable_dark_ui_color)
+        .map(|c| readable_ui_color_for_theme(c, is_light))
         .map(subcore_color_to_slint)
-        .unwrap_or_else(|| slint::Color::from_rgb_u8(0xed, 0xed, 0xed));
+        .unwrap_or_else(|| {
+            if is_light {
+                slint::Color::from_rgb_u8(0x18, 0x1c, 0x24)
+            } else {
+                slint::Color::from_rgb_u8(0xed, 0xed, 0xed)
+            }
+        });
     let hex_str = effective_color.map(|c| c.to_hex_rgb()).unwrap_or_default();
     let align_val = env
         .style
@@ -1731,21 +1793,22 @@ fn sync_video_overlay(ui: &AppWindow, state: &UiState) {
 
     for rc in ov.cues {
         let font_family = state.settings.resolve_cue_font(&rc.plain_text);
-        let is_rtl = state.settings.resolve_cue_rtl(&rc.plain_text);
         let lines: Vec<OverlayLineData> = rc
             .lines
             .iter()
             .filter(|ln| !ln.spans.is_empty())
             .map(|ln| {
                 let first = &ln.spans[0];
+                let line_plain = ln.plain_text();
+                let line_is_rtl = state.settings.resolve_cue_rtl(&line_plain);
                 let has_multi = ln.has_multi_spans();
                 let span_items = if has_multi {
-                    build_multi_span_overlay_items(&ln.spans, is_rtl, player_preview)
+                    build_multi_span_overlay_items(&ln.spans, line_is_rtl, player_preview)
                 } else {
                     Vec::new()
                 };
                 let display_line =
-                    format_subtitle_display_bidi(&ln.plain_text(), is_rtl, player_preview);
+                    format_subtitle_display_bidi(&line_plain, line_is_rtl, player_preview);
                 OverlayLineData {
                     text: SharedString::from(display_line),
                     color: subcore_color_to_slint(first.color),
@@ -1848,6 +1911,8 @@ fn sync_active_text_fast(ui: &AppWindow, state: &UiState) {
         sync_active_style_props(ui, state, cue, &env);
         let is_rtl = state.settings.resolve_cue_rtl(&env.clean_text);
         let player_preview = state.settings.rtl_player_punct_preview;
+        ui.set_can_undo(state.ctrl.history.can_undo());
+        ui.set_can_redo(state.ctrl.history.can_redo());
         ui.set_has_unsaved_changes(state.project_dirty);
         ui.set_active_preview_line(SharedString::from(format_subtitle_display_bidi(
             &env.clean_text.replace('\n', " / "),
@@ -1904,9 +1969,27 @@ fn sync_cues_model_selection(ui: &AppWindow, old_id: u64, new_id: u64) -> Option
 
 /// Follows the waveform timeline during playback/panning when `settings.follow_timeline` is ON:
 /// - Updates `active_cue_id`, O(1) Browse row highlight, Timing preview strip metadata, and Browse scroll.
-/// - Never overwrites Translate tab's `active-text` while the user is actively typing (`mobile_tab == 1`).
+/// - Never interrupts active cue-handle drags or active typing in Translate / Desktop editor.
 fn follow_timeline_to_playhead(ui: &AppWindow, state: &mut UiState, scroll_list: bool) {
-    if !state.settings.follow_timeline || state.mobile_tab == 1 {
+    if !state.settings.follow_timeline {
+        return;
+    }
+    if matches!(
+        state.waveform_drag,
+        WaveformDragMode::MoveCue | WaveformDragMode::ResizeStart | WaveformDragMode::ResizeEnd
+    ) {
+        return;
+    }
+    let win_w_dp = ui.window().size().width as f32 / ui.window().scale_factor().max(1.0);
+    let is_desktop = win_w_dp >= 840.0;
+    if !is_desktop && state.mobile_tab == 1 {
+        return;
+    }
+    if is_desktop
+        && state
+            .text_edit_checkpoint_cue
+            .is_some_and(|(_, t)| t.elapsed() < std::time::Duration::from_secs(2))
+    {
         return;
     }
     let now_ms = state.playhead_ms;
@@ -1932,10 +2015,11 @@ fn follow_timeline_to_playhead(ui: &AppWindow, state: &mut UiState, scroll_list:
 
     let prev_id = state.active_cue_id;
     state.active_cue_id = hit_id;
+    state.text_edit_checkpoint_cue = None;
     ui.set_active_cue_id(hit_id as i32);
     let matched_ref = sync_cues_model_selection(ui, prev_id, hit_id);
 
-    // Refresh Timing strip & header metadata in O(1) without touching Translate TextInput
+    // Refresh Timing strip & header metadata in O(1); on Desktop also keep active_text/ref in sync
     if let Some(cue) = state.ctrl.subtitle.cues.get(idx) {
         let prev = if idx > 0 { state.ctrl.subtitle.cues.get(idx - 1) } else { None };
         let tel = compute_cue_telemetry(cue, prev, &state.ctrl.qc_profile);
@@ -1951,18 +2035,89 @@ fn follow_timeline_to_playhead(ui: &AppWindow, state: &mut UiState, scroll_list:
             (cue.end.as_millis_rounded() - cue.start.as_millis_rounded()).max(0) as f64 / 1000.0;
         let env = resolve_active_envelope(state, cue);
         sync_active_style_props(ui, state, cue, &env);
+        let ref_multi = state
+            .ref_sub
+            .as_ref()
+            .and_then(|r| find_aligned_ref_cue(cue, r))
+            .map(|c| {
+                subcore::richtext::strip_tags(&c.text)
+                    .replace("\\N", "\n")
+                    .replace("\\n", "\n")
+            })
+            .unwrap_or_default();
         let ref_single = matched_ref.unwrap_or_else(|| {
-            state
-                .ref_sub
-                .as_ref()
-                .and_then(|r| r.cues.get(idx))
-                .map(|c| {
-                    SharedString::from(subcore::richtext::strip_tags(&c.text).replace('\n', " / "))
-                })
-                .unwrap_or_default()
+            SharedString::from(ref_multi.replace('\n', " / "))
         });
         let is_rtl = state.settings.resolve_cue_rtl(&env.clean_text);
         let player_preview = state.settings.rtl_player_punct_preview;
+        if is_desktop {
+            let show_raw = state.raw_markup_mode || env.is_multi_span;
+            ui.set_active_text(SharedString::from(if show_raw {
+                cue.text.as_str()
+            } else {
+                env.clean_text.as_str()
+            }));
+            ui.set_active_ref(SharedString::from(ref_multi.as_str()));
+            let (line_stats, line_over) = compute_line_stats(
+                &cue.plain_text(),
+                state.ctrl.qc_profile.max_cpl,
+                state.ctrl.qc_profile.max_lines,
+                state.settings.ui_persian,
+            );
+            ui.set_active_line_stats(SharedString::from(line_stats));
+            ui.set_active_line_over(line_over);
+            ui.set_active_vu_percent(tel.vu_percent);
+            if let Some(p) = prev {
+                ui.set_has_prev_cue(true);
+                ui.set_prev_cue_label(SharedString::from(format!(
+                    "#{} · {}",
+                    idx,
+                    fmt_tc(p.start.as_millis_rounded())
+                )));
+                let p_txt = if !p.text.trim().is_empty() {
+                    let raw = p.plain_text().replace('\n', " / ");
+                    let p_rtl = state.settings.resolve_cue_rtl(&raw);
+                    format_subtitle_display_bidi(&raw, p_rtl, player_preview)
+                } else {
+                    state
+                        .ref_sub
+                        .as_ref()
+                        .and_then(|r| find_aligned_ref_cue(p, r))
+                        .map(|rc| subcore::richtext::strip_tags(&rc.text).replace('\n', " / "))
+                        .unwrap_or_default()
+                };
+                ui.set_prev_cue_text(SharedString::from(p_txt));
+            } else {
+                ui.set_has_prev_cue(false);
+                ui.set_prev_cue_label(SharedString::from(""));
+                ui.set_prev_cue_text(SharedString::from(""));
+            }
+            if let Some(n) = state.ctrl.subtitle.cues.get(idx + 1) {
+                ui.set_has_next_cue(true);
+                ui.set_next_cue_label(SharedString::from(format!(
+                    "#{} · {}",
+                    idx + 2,
+                    fmt_tc(n.start.as_millis_rounded())
+                )));
+                let n_txt = if !n.text.trim().is_empty() {
+                    let raw = n.plain_text().replace('\n', " / ");
+                    let n_rtl = state.settings.resolve_cue_rtl(&raw);
+                    format_subtitle_display_bidi(&raw, n_rtl, player_preview)
+                } else {
+                    state
+                        .ref_sub
+                        .as_ref()
+                        .and_then(|r| find_aligned_ref_cue(n, r))
+                        .map(|rc| subcore::richtext::strip_tags(&rc.text).replace('\n', " / "))
+                        .unwrap_or_default()
+                };
+                ui.set_next_cue_text(SharedString::from(n_txt));
+            } else {
+                ui.set_has_next_cue(false);
+                ui.set_next_cue_label(SharedString::from(""));
+                ui.set_next_cue_text(SharedString::from(""));
+            }
+        }
         ui.set_active_preview_line(SharedString::from(format_subtitle_display_bidi(
             &env.clean_text.replace('\n', " / "),
             is_rtl,
@@ -2015,13 +2170,15 @@ fn schedule_browse_scroll_after_mount(uw: slint::Weak<AppWindow>, st: Rc<RefCell
     });
 }
 
-/// Scrolls the Browse cue list pixel-accurately to the currently selected cue row under the active filter.
+/// Scrolls the Browse & Desktop cue lists pixel-accurately to the selected cue row under the active filter.
 fn request_browse_scroll_to_active(ui: &AppWindow, state: &mut UiState) {
     use slint::Model;
     let cues_model = ui.get_cues();
     let active_id = state.active_cue_id as i32;
     let mut found_row = -1i32;
     let mut y_px = 0.0f32;
+    let mut desktop_y_px = 0.0f32;
+    let scale = state.settings.ui_scale.factor();
     for row_idx in 0..cues_model.row_count() {
         let Some(row) = cues_model.row_data(row_idx) else {
             continue;
@@ -2031,13 +2188,16 @@ fn request_browse_scroll_to_active(ui: &AppWindow, state: &mut UiState) {
             break;
         }
         let base_h = if row.ref_text.is_empty() { 64.0 } else { 82.0 };
+        let desk_base_h = if row.ref_text.is_empty() { 60.0 } else { 78.0 };
         let extra_h = if row.line_count > 1 { 22.0 } else { 0.0 };
-        y_px += (base_h + extra_h) * state.settings.ui_scale.factor();
+        y_px += (base_h + extra_h) * scale;
+        desktop_y_px += (desk_base_h + extra_h) * scale;
     }
     if found_row >= 0 {
         state.browse_scroll_seq = state.browse_scroll_seq.wrapping_add(1);
         ui.set_browse_scroll_row(found_row);
         ui.set_browse_scroll_y(y_px);
+        ui.set_desktop_browse_scroll_y(desktop_y_px);
         ui.set_browse_scroll_seq(state.browse_scroll_seq);
     }
 }
@@ -2065,6 +2225,7 @@ fn jump_to_cue_index(
 
     state.active_cue_id = cue_id;
     state.playhead_ms = target_ms;
+    state.text_edit_checkpoint_cue = None;
 
     if state.is_playing {
         if let Some(vp) = state.video_path.clone() {
@@ -2172,7 +2333,7 @@ fn refresh_export_txt_preview(ui: &AppWindow, state: &UiState) {
     ui.set_export_txt_truncated(truncated);
 }
 
-fn refresh_txt_tool_ui(ui: &AppWindow, state: &UiState) {
+fn refresh_txt_tool_ui(ui: &AppWindow, state: &UiState, sync_inputs: bool) {
     ui.set_txt_tool_source_name(SharedString::from(state.txt_tool_source_name.as_str()));
     ui.set_txt_tool_source_meta(SharedString::from(state.txt_tool_source_meta.as_str()));
     ui.set_txt_tool_has_project_sub(!state.ctrl.subtitle.cues.is_empty());
@@ -2217,8 +2378,10 @@ fn refresh_txt_tool_ui(ui: &AppWindow, state: &UiState) {
         start += CHUNK;
     }
     ui.set_txt_tool_total_cues(total as i32);
-    ui.set_txt_tool_range_from(SharedString::from(from.to_string()));
-    ui.set_txt_tool_range_to(SharedString::from(to.to_string()));
+    if sync_inputs {
+        ui.set_txt_tool_range_from(SharedString::from(state.txt_tool_range_from_str.as_str()));
+        ui.set_txt_tool_range_to(SharedString::from(state.txt_tool_range_to_str.as_str()));
+    }
     ui.set_txt_tool_chunk_chips(ModelRc::new(VecModel::from(chips)));
     ui.set_txt_tool_preview(SharedString::from(preview.as_str()));
     ui.set_txt_tool_stats(SharedString::from(stats));
@@ -2643,6 +2806,7 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
         .map(|r| align_reference_texts(&state.ctrl.subtitle, r))
         .unwrap_or_default();
 
+    let is_light = state.settings.theme_mode == ThemeMode::SoftLight;
     let rows: Vec<CueRowData> = state
         .ctrl
         .subtitle
@@ -2672,6 +2836,17 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
                 .get(idx)
                 .map(|s| subcore::richtext::strip_tags(s).replace('\n', " / "))
                 .unwrap_or_default();
+            let row_color = row_style
+                .display_color
+                .map(|c| readable_ui_color_for_theme(c, is_light))
+                .map(subcore_color_to_slint)
+                .unwrap_or_else(|| {
+                    if is_light {
+                        slint::Color::from_rgb_u8(0x18, 0x1c, 0x24)
+                    } else {
+                        slint::Color::from_rgb_u8(0xed, 0xed, 0xed)
+                    }
+                });
             Some(CueRowData {
                 id: cue.id as i32,
                 number: num as i32,
@@ -2687,10 +2862,7 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
                 selected: cue.id == state.active_cue_id,
                 align: row_style.alignment as i32,
                 has_color: row_style.display_color.is_some(),
-                text_color: row_style
-                    .display_color
-                    .map(subcore_color_to_slint)
-                    .unwrap_or_else(|| slint::Color::from_rgb_u8(0xed, 0xed, 0xed)),
+                text_color: row_color,
                 is_italic: row_style.italic,
                 is_bold: row_style.bold,
                 is_underline: row_style.underline,
@@ -3246,6 +3418,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
     let browser_search_gen: Arc<AtomicU64> = Arc::new(AtomicU64::new(0));
     let vt_running_flag: Arc<AtomicBool> = Arc::new(AtomicBool::new(false));
     let vt_cancel_handle: Arc<Mutex<Option<VideoJobCancelHandle>>> = Arc::new(Mutex::new(None));
+    let update_downloading_flag: Arc<AtomicBool> = Arc::new(AtomicBool::new(false));
 
     let fa_items: Vec<FontOptionData> = PERSIAN_FONTS
         .iter()
@@ -3929,11 +4102,8 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 }
                 return;
             }
-            // Persist current active session before switching projects
-            s.save_active_project_snapshot(true);
-            if s.is_playing {
-                stop_playback_session(&mut s, &pb);
-            }
+            // Persist current active session & clear transient per-document state before switching
+            s.reset_document_transient_state(&pb);
 
             let autosave_path = (!rec.autosave_file.is_empty())
                 .then(|| autosave_dir().join(&rec.autosave_file))
@@ -4071,10 +4241,11 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             s.ref_sub = loaded_ref;
             s.selected_main_track = rec.embedded_main_track;
             s.selected_ref_track = rec.embedded_ref_track;
+            let enc_name = loaded_disk_enc.name();
             s.file_meta = if s.ref_sub.is_some() {
-                format!("{fmt_tag} · UTF-8 · {n} cues (Bilingual)")
+                format!("{fmt_tag} · {enc_name} · {n} cues (Bilingual)")
             } else {
-                format!("{fmt_tag} · UTF-8 · {n} cues")
+                format!("{fmt_tag} · {enc_name} · {n} cues")
             };
 
             // 4. Reattach video (local file OR non-blocking online stream URL reconnect)
@@ -4135,6 +4306,9 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 wg.fetch_add(1, Ordering::SeqCst);
                 og.fetch_add(1, Ordering::SeqCst);
                 s.video_path = None;
+                s.video_duration_ms = 0;
+                s.video_w = 1280;
+                s.video_h = 720;
                 s.video_is_online = false;
                 s.video_online_url.clear();
                 s.video_online_seekable = true;
@@ -4201,21 +4375,16 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         let uw = ui_weak.clone();
         ui.on_create_new_project(move || {
             let mut s = st.borrow_mut();
-            s.save_active_project_snapshot(true);
-            if s.is_playing {
-                stop_playback_session(&mut s, &pb);
-            }
+            s.reset_document_transient_state(&pb);
             wg.fetch_add(1, Ordering::SeqCst);
             og.fetch_add(1, Ordering::SeqCst);
             s.ctrl.subtitle = Subtitle::new();
-            s.ctrl.history.clear();
             let id = s
                 .ctrl
                 .subtitle
                 .push_cue(Timestamp::from_millis(0), Timestamp::from_millis(3000), "");
             s.active_cue_id = id;
             s.playhead_ms = 0;
-            s.browse_filter = 0;
             s.ref_sub = None;
             s.ref_sub_path.clear();
             s.trans_sub_path.clear();
@@ -4224,6 +4393,9 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             s.disk_sub_encoding = Encoding::Utf8;
             s.disk_ref_path = None;
             s.video_path = None;
+            s.video_duration_ms = 0;
+            s.video_w = 1280;
+            s.video_h = 720;
             s.video_is_online = false;
             s.video_online_url.clear();
             s.video_online_seekable = true;
@@ -4824,6 +4996,12 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         ui.on_delete_cues_execute_selected(move || {
             let mut s = st.borrow_mut();
             let is_fa = s.settings.ui_persian;
+            if s.lock_timing {
+                if let Some(u) = uw.upgrade() {
+                    show_locked_toast(&u, is_fa);
+                }
+                return;
+            }
             let ids = s.bulk_delete_selected_ids.clone();
             let cur_active = s.active_cue_id;
             let (deleted, next_active) = s.ctrl.delete_cues_by_ids(&ids, cur_active);
@@ -4842,6 +5020,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 return;
             }
             s.bulk_delete_selected_ids.clear();
+            s.text_edit_checkpoint_cue = None;
             s.active_cue_id = next_active.unwrap_or(0);
             if let Some(active) = s.ctrl.subtitle.cues.iter().find(|c| c.id == s.active_cue_id) {
                 s.playhead_ms = active.start.as_millis_rounded();
@@ -4884,6 +5063,12 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         ui.on_delete_cues_execute_range(move |f_str, t_str| {
             let mut s = st.borrow_mut();
             let is_fa = s.settings.ui_persian;
+            if s.lock_timing {
+                if let Some(u) = uw.upgrade() {
+                    show_locked_toast(&u, is_fa);
+                }
+                return;
+            }
             let total = s.ctrl.subtitle.cues.len();
             match parse_bulk_delete_range(f_str.as_str(), t_str.as_str(), total, is_fa) {
                 Ok((from, to)) => {
@@ -4893,6 +5078,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                         return;
                     }
                     s.bulk_delete_selected_ids.clear();
+                    s.text_edit_checkpoint_cue = None;
                     s.active_cue_id = next_active.unwrap_or(0);
                     if let Some(active) =
                         s.ctrl.subtitle.cues.iter().find(|c| c.id == s.active_cue_id)
@@ -5133,7 +5319,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             let (pat, repl, regex, ignore_tags) = match preset {
                 0 => (r"\[[^\]]*\]\s*|\([^)]*\)\s*", "", true, true), // Clean SDH [...] / (...)
                 1 => (r"<[^>]+>|\{[^}]+\}", "", true, false),         // Strip HTML/ASS tags
-                2 => (r"می (\S+)", "می\u{200C}$1", true, true),       // Persian ZWNJ می -> می‌
+                2 => (r"می ([^\s<>{}]+)", "می\u{200C}$1", true, true), // Persian ZWNJ می -> می‌
                 _ => (r"[ \t]{2,}", " ", true, true),                 // Collapse extra spaces
             };
             s.search_query.pattern = pat.to_string();
@@ -5253,14 +5439,34 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
     }
     {
         let st = Rc::clone(&state);
+        let pb = Rc::clone(&playback);
         let uw = ui_weak.clone();
         ui.on_search_jump_to_hit(move |cue_id| {
             let mut s = st.borrow_mut();
-            s.active_cue_id = cue_id as u64;
-            if let Some(c) = s.ctrl.subtitle.cues.iter().find(|c| c.id == s.active_cue_id) {
+            let target_id = cue_id as u64;
+            if let Some((idx, c)) = s
+                .ctrl
+                .subtitle
+                .cues
+                .iter()
+                .enumerate()
+                .find(|(_, c)| c.id == target_id)
+            {
+                let is_empty = c.text.trim().is_empty();
+                let has_qc = s.cached_sev_map.borrow().contains_key(&(idx + 1));
+                if (s.browse_filter == 1 && !is_empty) || (s.browse_filter == 2 && !has_qc) {
+                    s.browse_filter = 0;
+                }
                 s.playhead_ms = c.start.as_millis_rounded();
             }
-            if let Some(ref vp) = s.video_path {
+            s.active_cue_id = target_id;
+            s.text_edit_checkpoint_cue = None;
+            if s.is_playing {
+                if let Some(vp) = s.video_path.clone() {
+                    let ph = s.playhead_ms;
+                    start_playback_session(&mut s, &pb, vp, ph, None);
+                }
+            } else if let Some(ref vp) = s.video_path {
                 spawn_video_frame_fetch(uw.clone(), vp.clone(), s.playhead_ms, s.video_w, s.video_h);
             }
             if let Some(u) = uw.upgrade() {
@@ -5319,13 +5525,15 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         let st = Rc::clone(&state);
         let uw = ui_weak.clone();
         ui.on_sync_apply_custom_shift(move |ms_str, forward| {
-            let Ok(raw) = ms_str.trim().parse::<i64>() else {
+            let norm = normalize_numerals(ms_str.as_str());
+            let Ok(raw) = norm.trim().parse::<i64>() else {
                 if let Some(u) = uw.upgrade() {
                     u.set_sync_status(SharedString::from("Enter a valid number in milliseconds"));
                 }
                 return;
             };
-            let delta = if forward { raw.abs() } else { -raw.abs() };
+            let mag = raw.saturating_abs();
+            let delta = if forward { mag } else { mag.saturating_neg() };
             let mut s = st.borrow_mut();
             let is_fa = s.settings.ui_persian;
             if s.lock_timing {
@@ -5503,10 +5711,29 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 return;
             }
             let id = s.active_cue_id;
+            if !s.ctrl.subtitle.cues.iter().any(|c| c.id == id) {
+                return;
+            }
             if let Some(next_id) = s.ctrl.delete_cue(id) {
                 s.active_cue_id = next_id;
             } else {
                 s.active_cue_id = 0;
+            }
+            s.pending_style = None;
+            s.text_edit_checkpoint_cue = None;
+            if let Some(active) = s.ctrl.subtitle.cues.iter().find(|c| c.id == s.active_cue_id) {
+                s.playhead_ms = active.start.as_millis_rounded();
+                if !s.is_playing
+                    && let Some(ref vp) = s.video_path
+                {
+                    spawn_video_frame_fetch(
+                        uw.clone(),
+                        vp.clone(),
+                        s.playhead_ms,
+                        s.video_w,
+                        s.video_h,
+                    );
+                }
             }
             s.mark_dirty();
             if let Some(u) = uw.upgrade() {
@@ -6436,7 +6663,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             if let Some(u) = uw.upgrade() {
                 u.set_browser_open(false);
                 if s.browse_purpose == BrowsePurpose::TxtToolOutputFolder {
-                    refresh_txt_tool_ui(&u, &s);
+                    refresh_txt_tool_ui(&u, &s, false);
                 }
                 sync_to_window(&u, &s);
             }
@@ -6561,22 +6788,18 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                             s.ref_sub_path = path.to_string_lossy().to_string();
                             s.selected_ref_track = -1;
                             if seeded {
+                                s.reset_document_transient_state(&pb);
                                 let mut blank = Subtitle::new();
                                 for c in &report.subtitle.cues {
                                     blank.push_cue(c.start, c.end, "");
                                 }
                                 s.ctrl.subtitle = blank;
-                                s.ctrl.history.clear();
                                 s.disk_sub_path = None;
                                 s.disk_sub_format = "srt".to_string();
                                 s.disk_sub_encoding = Encoding::Utf8;
                                 s.project_dirty = false;
                                 s.trans_sub_path.clear();
                                 s.selected_main_track = -1;
-                                s.browse_filter = 0;
-                                s.raw_markup_mode = false;
-                                s.pending_style = None;
-                                s.cached_sev_map.borrow_mut().clear();
                                 s.active_cue_id = s.ctrl.subtitle.cues.first().map(|c| c.id).unwrap_or(0);
                                 s.playhead_ms = s
                                     .ctrl
@@ -6650,9 +6873,10 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                                 .and_then(|f| f.to_str())
                                 .unwrap_or("subtitle.srt")
                                 .to_string();
+                            s.reset_document_transient_state(&pb);
                             s.import_picked_trans = true;
                             s.ctrl.subtitle = report.subtitle;
-                            s.active_cue_id = s.ctrl.subtitle.cues.first().map(|c| c.id).unwrap_or(1);
+                            s.active_cue_id = s.ctrl.subtitle.cues.first().map(|c| c.id).unwrap_or(0);
                             s.playhead_ms = s
                                 .ctrl
                                 .subtitle
@@ -6673,6 +6897,15 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                             s.selected_main_track = -1;
                             s.trans_sub_path = path.to_string_lossy().to_string();
                             s.record_recent_project(&name, report.format_id, n);
+                            if let Some(ref vp) = s.video_path {
+                                spawn_video_frame_fetch(
+                                    uw.clone(),
+                                    vp.clone(),
+                                    s.playhead_ms,
+                                    s.video_w,
+                                    s.video_h,
+                                );
+                            }
                             if let Some(u) = uw.upgrade() {
                                 u.set_browser_open(false);
                                 u.set_export_file_name(SharedString::from(name));
@@ -6748,13 +6981,15 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                             s.txt_tool_sub = Some(report.subtitle);
                             s.txt_tool_range_from = 1;
                             s.txt_tool_range_to = n.clamp(1, 200);
+                            s.txt_tool_range_from_str = s.txt_tool_range_from.to_string();
+                            s.txt_tool_range_to_str = s.txt_tool_range_to.to_string();
                             s.txt_tool_copied_until = None;
                             if let Some(u) = uw.upgrade() {
                                 u.set_browser_open(false);
                                 u.set_txt_tool_copied(false);
                                 u.set_txt_tool_status_text(SharedString::from(""));
                                 u.set_txt_tool_status_ok(false);
-                                refresh_txt_tool_ui(&u, &s);
+                                refresh_txt_tool_ui(&u, &s, true);
                             }
                         }
                         Err(e) => {
@@ -6775,6 +7010,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
     }
     {
         let st = Rc::clone(&state);
+        let pb = Rc::clone(&playback);
         let uw = ui_weak.clone();
         ui.on_use_embedded_track_main(move |sub_idx| {
             let mut s = st.borrow_mut();
@@ -6788,6 +7024,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 .and_then(|bytes| import_subtitle_bytes(&bytes))
             {
                 Ok(report) => {
+                    s.reset_document_transient_state(&pb);
                     let n = report.subtitle.cues.len();
                     let stem = vpath
                         .file_stem()
@@ -6846,6 +7083,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
     }
     {
         let st = Rc::clone(&state);
+        let pb = Rc::clone(&playback);
         let uw = ui_weak.clone();
         ui.on_use_embedded_track_ref(move |sub_idx| {
             let mut s = st.borrow_mut();
@@ -6876,22 +7114,18 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                         .cloned()
                         .unwrap_or_else(|| format!("Embedded track #{}", sub_idx + 1));
                     if seeded {
+                        s.reset_document_transient_state(&pb);
                         let mut blank = Subtitle::new();
                         for c in &report.subtitle.cues {
                             blank.push_cue(c.start, c.end, "");
                         }
                         s.ctrl.subtitle = blank;
-                        s.ctrl.history.clear();
                         s.disk_sub_path = None;
                         s.disk_sub_format = "srt".to_string();
                         s.disk_sub_encoding = Encoding::Utf8;
                         s.project_dirty = false;
                         s.trans_sub_path.clear();
                         s.selected_main_track = -1;
-                        s.browse_filter = 0;
-                        s.raw_markup_mode = false;
-                        s.pending_style = None;
-                        s.cached_sev_map.borrow_mut().clear();
                         s.active_cue_id = s.ctrl.subtitle.cues.first().map(|c| c.id).unwrap_or(0);
                         s.playhead_ms = s
                             .ctrl
@@ -7090,14 +7324,31 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                         2 => Encoding::Windows1256,
                         _ => Encoding::Utf8,
                     };
-                    if !is_txt {
+                    if !is_txt && !s.export_strip_styles {
                         let same_as_orig = s.disk_sub_path.as_ref().is_some_and(|p| p == &dest);
                         if s.disk_sub_path.is_none() || same_as_orig {
+                            let n = s.ctrl.subtitle.cues.len();
                             s.disk_sub_path = Some(dest.clone());
                             s.disk_sub_format = exported_fmt.to_string();
                             s.disk_sub_encoding = exported_enc;
+                            s.project_format = exported_fmt.to_ascii_uppercase();
+                            s.ctrl.subtitle.source_format = Some(exported_fmt.to_string());
                             s.trans_sub_path = dest.to_string_lossy().to_string();
                             s.file_name = exported_name.clone();
+                            s.file_meta = if s.ref_sub.is_some() {
+                                format!(
+                                    "{} · {} · {n} cues (Bilingual)",
+                                    s.project_format,
+                                    exported_enc.name()
+                                )
+                            } else {
+                                format!(
+                                    "{} · {} · {n} cues",
+                                    s.project_format,
+                                    exported_enc.name()
+                                )
+                            };
+                            s.active_project_id = s.compute_project_key();
                             s.project_dirty = false;
                             s.autosave_pending = false;
                             s.save_active_project_snapshot(true);
@@ -7144,7 +7395,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             if let Some(u) = uw.upgrade() {
                 u.set_txt_tool_copied(false);
                 u.set_txt_tool_status_text(SharedString::from(""));
-                refresh_txt_tool_ui(&u, &s);
+                refresh_txt_tool_ui(&u, &s, true);
                 u.set_txt_tool_open(true);
             }
         });
@@ -7182,11 +7433,13 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             s.txt_tool_sub = Some(s.ctrl.subtitle.clone());
             s.txt_tool_range_from = 1;
             s.txt_tool_range_to = n.clamp(1, 200);
+            s.txt_tool_range_from_str = s.txt_tool_range_from.to_string();
+            s.txt_tool_range_to_str = s.txt_tool_range_to.to_string();
             s.txt_tool_copied_until = None;
             if let Some(u) = uw.upgrade() {
                 u.set_txt_tool_copied(false);
                 u.set_txt_tool_status_text(SharedString::from(""));
-                refresh_txt_tool_ui(&u, &s);
+                refresh_txt_tool_ui(&u, &s, true);
             }
         });
     }
@@ -7199,7 +7452,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             s.txt_tool_copied_until = None;
             if let Some(u) = uw.upgrade() {
                 u.set_txt_tool_copied(false);
-                refresh_txt_tool_ui(&u, &s);
+                refresh_txt_tool_ui(&u, &s, false);
             }
         });
     }
@@ -7208,6 +7461,8 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         let uw = ui_weak.clone();
         ui.on_txt_tool_range_changed(move |f_str, t_str| {
             let mut s = st.borrow_mut();
+            s.txt_tool_range_from_str = f_str.to_string();
+            s.txt_tool_range_to_str = t_str.to_string();
             let total = s.txt_tool_sub.as_ref().map(|x| x.cues.len()).unwrap_or(0);
             if total == 0 {
                 return;
@@ -7224,7 +7479,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             s.txt_tool_copied_until = None;
             if let Some(u) = uw.upgrade() {
                 u.set_txt_tool_copied(false);
-                refresh_txt_tool_ui(&u, &s);
+                refresh_txt_tool_ui(&u, &s, false);
             }
         });
     }
@@ -7241,10 +7496,12 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             let t = (to.max(from) as usize).clamp(f, total);
             s.txt_tool_range_from = f;
             s.txt_tool_range_to = t;
+            s.txt_tool_range_from_str = f.to_string();
+            s.txt_tool_range_to_str = t.to_string();
             s.txt_tool_copied_until = None;
             if let Some(u) = uw.upgrade() {
                 u.set_txt_tool_copied(false);
-                refresh_txt_tool_ui(&u, &s);
+                refresh_txt_tool_ui(&u, &s, true);
             }
         });
     }
@@ -7267,10 +7524,12 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             let next_to = (next_from + step - 1).min(total);
             s.txt_tool_range_from = next_from;
             s.txt_tool_range_to = next_to;
+            s.txt_tool_range_from_str = next_from.to_string();
+            s.txt_tool_range_to_str = next_to.to_string();
             s.txt_tool_copied_until = None;
             if let Some(u) = uw.upgrade() {
                 u.set_txt_tool_copied(false);
-                refresh_txt_tool_ui(&u, &s);
+                refresh_txt_tool_ui(&u, &s, true);
             }
         });
     }
@@ -7436,6 +7695,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
     {
         let st = Rc::clone(&state);
         let pb = Rc::clone(&playback);
+        let bsg = Arc::clone(&browser_search_gen);
         let uw = ui_weak.clone();
         ui.on_handle_back(move || -> bool {
             let Some(u) = uw.upgrade() else {
@@ -7445,7 +7705,9 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
 
             // Layer 1: File browser overlay (highest z-order modal)
             if u.get_browser_open() {
+                bsg.fetch_add(1, Ordering::SeqCst);
                 s.last_home_back = None;
+                u.set_browser_search_busy(false);
                 u.set_browser_open(false);
                 u.invoke_focus_root();
                 return true;
@@ -7527,6 +7789,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             }
             if u.get_import_open() {
                 s.last_home_back = None;
+                s.online_open_when_connected = false;
                 u.set_import_open(false);
                 u.invoke_focus_root();
                 return true;
@@ -7608,6 +7871,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
     }
     {
         let st = Rc::clone(&state);
+        let pb = Rc::clone(&playback);
         let uw = ui_weak.clone();
         ui.on_toggle_language(move || {
             let mut s = st.borrow_mut();
@@ -7620,6 +7884,9 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             save_settings(&s.settings);
             if let Some(u) = uw.upgrade() {
                 u.set_guide_chapters(guide_data::build_guide_model(s.settings.ui_persian));
+                u.set_playback_engine_label(SharedString::from(
+                    pb.backend_label(s.settings.ui_persian),
+                ));
                 sync_to_window(&u, &s);
             }
         });
@@ -7680,13 +7947,22 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         let st = Rc::clone(&state);
         let uw = ui_weak.clone();
         let lr = Arc::clone(&latest_release);
+        let ud_flag = Arc::clone(&update_downloading_flag);
         ui.on_download_install_update(move || {
+            if ud_flag
+                .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+                .is_err()
+            {
+                return;
+            }
             let info_opt = lr.lock().ok().and_then(|g| g.clone());
             let Some(info) = info_opt else {
+                ud_flag.store(false, Ordering::SeqCst);
                 return;
             };
             let is_fa = st.borrow().settings.ui_persian;
             let Some(url) = info.download_url.clone() else {
+                ud_flag.store(false, Ordering::SeqCst);
                 if let Some(u) = uw.upgrade() {
                     u.set_update_is_error(true);
                     u.set_update_status(SharedString::from(if is_fa {
@@ -7714,6 +7990,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 }));
             }
             let uw_bg = uw.clone();
+            let ud_flag_bg = Arc::clone(&ud_flag);
             std::thread::spawn(move || {
                 let uw_prog = uw_bg.clone();
                 let res = download_asset_blocking(&url, &token, &tag, &asset_name, move |pct| {
@@ -7745,6 +8022,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                         true,
                     ),
                 };
+                ud_flag_bg.store(false, Ordering::SeqCst);
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(u) = uw_bg.upgrade() {
                         u.set_update_downloading(false);
@@ -7794,6 +8072,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         ui.on_select_cue(move |id| {
             let mut s = st.borrow_mut();
             s.active_cue_id = id as u64;
+            s.text_edit_checkpoint_cue = None;
             if let Some(c) = s.ctrl.subtitle.cues.iter().find(|c| c.id == s.active_cue_id) {
                 s.playhead_ms = c.start.as_millis_rounded();
             }
@@ -7817,6 +8096,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         ui.on_edit_cue(move |id| {
             let mut s = st.borrow_mut();
             s.active_cue_id = id as u64;
+            s.text_edit_checkpoint_cue = None;
             if let Some(c) = s.ctrl.subtitle.cues.iter().find(|c| c.id == s.active_cue_id) {
                 s.playhead_ms = c.start.as_millis_rounded();
             }
@@ -7852,6 +8132,13 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 env.compose(&normalized)
             };
             if s.ctrl.subtitle.cues[idx].text != new_raw {
+                s.ensure_text_edit_checkpoint(active_id);
+                if !use_raw
+                    && normalized.is_empty()
+                    && (env.style.has_any_inline() || env.style.ass_style_name.is_some())
+                {
+                    s.pending_style = Some((active_id, env.style.clone()));
+                }
                 s.ctrl.subtitle.cues[idx].text = new_raw;
                 if !normalized.trim().is_empty() {
                     if s.ctrl.subtitle.cues[idx].style.is_none()
@@ -7942,11 +8229,11 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                         };
 
                         if (cs - left_outer..=cs + inner_tol).contains(&click_ms) {
-                            Some((WaveformDragMode::ResizeStart, cs, ce))
+                            Some((WaveformDragMode::ResizeStart, slot.id, cs, ce))
                         } else if (ce - inner_tol..=ce + right_outer).contains(&click_ms) {
-                            Some((WaveformDragMode::ResizeEnd, cs, ce))
+                            Some((WaveformDragMode::ResizeEnd, slot.id, cs, ce))
                         } else if (cs..=ce).contains(&click_ms) {
-                            Some((WaveformDragMode::MoveCue, cs, ce))
+                            Some((WaveformDragMode::MoveCue, slot.id, cs, ce))
                         } else {
                             None
                         }
@@ -7955,13 +8242,19 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 None
             };
 
-            if let Some((mode, cs, ce)) = active_hit {
+            if let Some((mode, cue_id, cs, ce)) = active_hit {
+                let was_playing = s.is_playing;
+                if was_playing {
+                    stop_playback_session(&mut s, &pb);
+                }
                 s.waveform_drag = mode;
                 s.waveform_drag_dirty = false;
+                s.drag_cue_id = cue_id;
                 s.drag_start_ratio = rx;
+                s.drag_origin_playhead_ms = s.playhead_ms;
                 s.drag_origin_cue_start_ms = cs;
                 s.drag_origin_cue_end_ms = ce;
-                s.drag_was_playing = false;
+                s.drag_was_playing = was_playing;
                 s.waveform_pan_moved = false;
                 s.pending_tap_cue_id = None;
             } else {
@@ -7984,6 +8277,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 };
                 s.waveform_drag = WaveformDragMode::Pan;
                 s.waveform_drag_dirty = false;
+                s.drag_cue_id = 0;
                 s.drag_start_ratio = rx;
                 s.drag_origin_playhead_ms = s.playhead_ms;
                 s.drag_was_playing = was_playing;
@@ -8002,7 +8296,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             let (span_ms, _start_ms, _end_ms) = waveform_window(&s);
             let delta_rx = rx - s.drag_start_ratio;
             let delta_ms = (delta_rx as f64 * span_ms as f64).round() as i64;
-            let active_id = s.active_cue_id;
+            let drag_id = s.drag_cue_id;
 
             match s.waveform_drag {
                 WaveformDragMode::Pan => {
@@ -8035,7 +8329,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                     if !s.waveform_drag_dirty && delta_rx.abs() < 0.006 {
                         return;
                     }
-                    let Some(idx) = s.ctrl.subtitle.cues.iter().position(|c| c.id == active_id) else {
+                    let Some(idx) = s.ctrl.subtitle.cues.iter().position(|c| c.id == drag_id) else {
                         return;
                     };
                     let dur = (s.drag_origin_cue_end_ms - s.drag_origin_cue_start_ms).max(150);
@@ -8058,7 +8352,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                     if !s.waveform_drag_dirty && delta_rx.abs() < 0.006 {
                         return;
                     }
-                    let Some(idx) = s.ctrl.subtitle.cues.iter().position(|c| c.id == active_id) else {
+                    let Some(idx) = s.ctrl.subtitle.cues.iter().position(|c| c.id == drag_id) else {
                         return;
                     };
                     let ce = s.ctrl.subtitle.cues[idx].end.as_millis_rounded();
@@ -8079,7 +8373,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                     if !s.waveform_drag_dirty && delta_rx.abs() < 0.006 {
                         return;
                     }
-                    let Some(idx) = s.ctrl.subtitle.cues.iter().position(|c| c.id == active_id) else {
+                    let Some(idx) = s.ctrl.subtitle.cues.iter().position(|c| c.id == drag_id) else {
                         return;
                     };
                     let cs = s.ctrl.subtitle.cues[idx].start.as_millis_rounded();
@@ -8120,12 +8414,17 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
 
             s.waveform_drag = WaveformDragMode::None;
             s.waveform_drag_dirty = false;
+            s.drag_cue_id = 0;
             s.drag_was_playing = false;
             s.waveform_pan_moved = false;
 
             if was_dirty {
                 s.ctrl.subtitle.sort_by_time();
                 s.mark_dirty();
+                if was_playing && let Some(vp) = s.video_path.clone() {
+                    let ph = s.playhead_ms;
+                    start_playback_session(&mut s, &pb, vp, ph, None);
+                }
                 if let Some(u) = uw.upgrade() {
                     sync_to_window(&u, &s);
                 }
@@ -8152,11 +8451,56 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 } else if let Some(cid) = tap_cue_id {
                     // Clean short tap on an inactive cue block -> select it right in place (no viewport jump)
                     s.active_cue_id = cid;
+                    s.text_edit_checkpoint_cue = None;
                     if let Some(u) = uw.upgrade() {
                         sync_to_window(&u, &s);
                         request_browse_scroll_to_active(&u, &mut s);
                     }
                 }
+            } else if was_playing {
+                if let Some(vp) = s.video_path.clone() {
+                    let ph = s.playhead_ms;
+                    start_playback_session(&mut s, &pb, vp, ph, None);
+                }
+                if let Some(u) = uw.upgrade() {
+                    u.set_is_playing(s.is_playing);
+                    sync_waveform_fast(&u, &s);
+                }
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let pb = Rc::clone(&playback);
+        let uw = ui_weak.clone();
+        ui.on_waveform_cancel(move || {
+            let mut s = st.borrow_mut();
+            let prev_drag = s.waveform_drag;
+            if prev_drag == WaveformDragMode::None {
+                return;
+            }
+            let was_dirty = s.waveform_drag_dirty;
+            let was_playing = s.drag_was_playing;
+            let origin_ph = s.drag_origin_playhead_ms;
+
+            s.waveform_drag = WaveformDragMode::None;
+            s.waveform_drag_dirty = false;
+            s.drag_cue_id = 0;
+            s.drag_was_playing = false;
+            s.waveform_pan_moved = false;
+            s.pending_tap_cue_id = None;
+
+            if was_dirty {
+                let _ = s.ctrl.undo();
+            } else if prev_drag == WaveformDragMode::Pan {
+                s.playhead_ms = origin_ph;
+            }
+            if was_playing && let Some(vp) = s.video_path.clone() {
+                let ph = s.playhead_ms;
+                start_playback_session(&mut s, &pb, vp, ph, None);
+            }
+            if let Some(u) = uw.upgrade() {
+                sync_to_window(&u, &s);
             }
         });
     }
@@ -8198,6 +8542,18 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
     {
         let st = Rc::clone(&state);
         let pb = Rc::clone(&playback);
+        ui.on_scroll_timeline_down(move || {
+            let mut s = st.borrow_mut();
+            if s.is_playing {
+                stop_playback_session(&mut s, &pb);
+                s.scroll_drag_was_playing = true;
+            } else {
+                s.scroll_drag_was_playing = false;
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
         let uw = ui_weak.clone();
         ui.on_scroll_timeline(move |ratio| {
             let mut s = st.borrow_mut();
@@ -8205,11 +8561,8 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             let total_dur_ms = total_timeline_duration_ms(&s, span_ms);
             let next_ph = ((ratio.clamp(0.0, 1.0) as f64) * (total_dur_ms as f64)) as i64;
             s.playhead_ms = next_ph;
-            if s.is_playing {
-                if let Some(vp) = s.video_path.clone() {
-                    start_playback_session(&mut s, &pb, vp, next_ph, None);
-                }
-            } else if s.last_pan_fetch.elapsed() >= std::time::Duration::from_millis(120)
+            if !s.is_playing
+                && s.last_pan_fetch.elapsed() >= std::time::Duration::from_millis(120)
                 && let Some(vp) = s.video_path.clone()
             {
                 s.last_pan_fetch = std::time::Instant::now();
@@ -8225,12 +8578,54 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         let st = Rc::clone(&state);
         let pb = Rc::clone(&playback);
         let uw = ui_weak.clone();
+        ui.on_scroll_timeline_up(move || {
+            let mut s = st.borrow_mut();
+            let was_playing = s.scroll_drag_was_playing;
+            s.scroll_drag_was_playing = false;
+            if was_playing {
+                if let Some(vp) = s.video_path.clone() {
+                    let ph = s.playhead_ms;
+                    start_playback_session(&mut s, &pb, vp, ph, None);
+                }
+                if let Some(u) = uw.upgrade() {
+                    u.set_is_playing(s.is_playing);
+                    sync_waveform_fast(&u, &s);
+                }
+            } else if let Some(ref vp) = s.video_path {
+                spawn_video_frame_fetch(
+                    uw.clone(),
+                    vp.clone(),
+                    s.playhead_ms,
+                    s.video_w,
+                    s.video_h,
+                );
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let pb = Rc::clone(&playback);
+        let uw = ui_weak.clone();
         ui.on_jump_to_cue(move |id| {
             let mut s = st.borrow_mut();
-            s.active_cue_id = id as u64;
-            if let Some(c) = s.ctrl.subtitle.cues.iter().find(|c| c.id == s.active_cue_id) {
+            let target_id = id as u64;
+            if let Some((idx, c)) = s
+                .ctrl
+                .subtitle
+                .cues
+                .iter()
+                .enumerate()
+                .find(|(_, c)| c.id == target_id)
+            {
+                let is_empty = c.text.trim().is_empty();
+                let has_qc = s.cached_sev_map.borrow().contains_key(&(idx + 1));
+                if (s.browse_filter == 1 && !is_empty) || (s.browse_filter == 2 && !has_qc) {
+                    s.browse_filter = 0;
+                }
                 s.playhead_ms = c.start.as_millis_rounded();
             }
+            s.active_cue_id = target_id;
+            s.text_edit_checkpoint_cue = None;
             if s.is_playing {
                 if let Some(vp) = s.video_path.clone() {
                     let ph = s.playhead_ms;
@@ -8535,8 +8930,24 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             let mut s = st.borrow_mut();
             let is_fa = s.settings.ui_persian;
             if s.ctrl.undo().is_some() {
+                s.pending_style = None;
+                s.text_edit_checkpoint_cue = None;
                 if !s.ctrl.subtitle.cues.iter().any(|c| c.id == s.active_cue_id) {
                     s.active_cue_id = s.ctrl.subtitle.cues.first().map(|c| c.id).unwrap_or(0);
+                }
+                if let Some(c) = s.ctrl.subtitle.cues.iter().find(|c| c.id == s.active_cue_id) {
+                    s.playhead_ms = c.start.as_millis_rounded();
+                    if !s.is_playing
+                        && let Some(ref vp) = s.video_path
+                    {
+                        spawn_video_frame_fetch(
+                            uw.clone(),
+                            vp.clone(),
+                            s.playhead_ms,
+                            s.video_w,
+                            s.video_h,
+                        );
+                    }
                 }
                 s.mark_dirty();
                 if let Some(u) = uw.upgrade() {
@@ -8554,8 +8965,24 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             let mut s = st.borrow_mut();
             let is_fa = s.settings.ui_persian;
             if s.ctrl.redo().is_some() {
+                s.pending_style = None;
+                s.text_edit_checkpoint_cue = None;
                 if !s.ctrl.subtitle.cues.iter().any(|c| c.id == s.active_cue_id) {
                     s.active_cue_id = s.ctrl.subtitle.cues.first().map(|c| c.id).unwrap_or(0);
+                }
+                if let Some(c) = s.ctrl.subtitle.cues.iter().find(|c| c.id == s.active_cue_id) {
+                    s.playhead_ms = c.start.as_millis_rounded();
+                    if !s.is_playing
+                        && let Some(ref vp) = s.video_path
+                    {
+                        spawn_video_frame_fetch(
+                            uw.clone(),
+                            vp.clone(),
+                            s.playhead_ms,
+                            s.video_w,
+                            s.video_h,
+                        );
+                    }
                 }
                 s.mark_dirty();
                 if let Some(u) = uw.upgrade() {
@@ -8645,6 +9072,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
     wire0!(on_insert_zwnj, |s: &mut UiState| {
         let active_id = s.active_cue_id;
         if let Some(idx) = s.ctrl.subtitle.cues.iter().position(|c| c.id == active_id) {
+            s.ensure_text_edit_checkpoint(active_id);
             let env = resolve_active_envelope(s, &s.ctrl.subtitle.cues[idx]);
             if s.raw_markup_mode || env.is_multi_span {
                 s.ctrl.subtitle.cues[idx].text.push('\u{200c}');
@@ -8690,9 +9118,16 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         ui.on_split_cue(move || {
             let mut s = st.borrow_mut();
             let is_fa = s.settings.ui_persian;
+            if s.lock_timing {
+                if let Some(u) = uw.upgrade() {
+                    show_locked_toast(&u, is_fa);
+                }
+                return;
+            }
             if let Some(idx) = s.ctrl.subtitle.cues.iter().position(|c| c.id == s.active_cue_id)
                 && s.ctrl.split_at(idx).is_ok()
             {
+                s.text_edit_checkpoint_cue = None;
                 s.mark_dirty();
                 if let Some(u) = uw.upgrade() {
                     sync_to_window(&u, &s);
@@ -8720,6 +9155,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 };
                 s.active_cue_id = prev_id;
                 s.playhead_ms = prev_start;
+                s.text_edit_checkpoint_cue = None;
                 if s.is_playing {
                     if let Some(vp) = s.video_path.clone() {
                         start_playback_session(&mut s, &pb, vp, prev_start, None);
@@ -8749,6 +9185,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 };
                 s.active_cue_id = next_id;
                 s.playhead_ms = next_start;
+                s.text_edit_checkpoint_cue = None;
                 if s.is_playing {
                     if let Some(vp) = s.video_path.clone() {
                         start_playback_session(&mut s, &pb, vp, next_start, None);
@@ -8768,6 +9205,13 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         let uw = ui_weak.clone();
         ui.on_add_cue_after(move || {
             let mut s = st.borrow_mut();
+            let is_fa = s.settings.ui_persian;
+            if s.lock_timing {
+                if let Some(u) = uw.upgrade() {
+                    show_locked_toast(&u, is_fa);
+                }
+                return;
+            }
             let start_ms = s
                 .ctrl
                 .subtitle
@@ -8779,8 +9223,8 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             let id = s.ctrl.commit_spotted_cue(start_ms, start_ms + 2500, 0, "");
             s.active_cue_id = id;
             s.playhead_ms = start_ms;
+            s.text_edit_checkpoint_cue = None;
             s.mark_dirty();
-            let is_fa = s.settings.ui_persian;
             if let Some(ref vp) = s.video_path {
                 spawn_video_frame_fetch(uw.clone(), vp.clone(), s.playhead_ms, s.video_w, s.video_h);
             }
@@ -8800,27 +9244,38 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         ui.on_copy_ref_to_active(move || {
             let mut s = st.borrow_mut();
             let is_fa = s.settings.ui_persian;
-            let Some(ref ref_sub) = s.ref_sub else {
+            let active_id = s.active_cue_id;
+            let Some(idx) = s.ctrl.subtitle.cues.iter().position(|c| c.id == active_id) else {
                 return;
             };
-            let aligned = align_reference_texts(&s.ctrl.subtitle, ref_sub);
-            let active_id = s.active_cue_id;
-            if let Some(idx) = s.ctrl.subtitle.cues.iter().position(|c| c.id == active_id)
-                && let Some(ref_txt) = aligned.get(idx)
-                && !ref_txt.is_empty()
+            let Some(ref_txt) = s
+                .ref_sub
+                .as_ref()
+                .and_then(|r| find_aligned_ref_cue(&s.ctrl.subtitle.cues[idx], r))
+                .map(|rc| {
+                    subcore::richtext::strip_tags(&rc.text)
+                        .replace("\\N", "\n")
+                        .replace("\\n", "\n")
+                })
+                .filter(|t| !t.is_empty())
+            else {
+                return;
+            };
             {
                 let ctrl = &mut s.ctrl;
                 ctrl.history.checkpoint("Copy reference", &ctrl.subtitle);
-                ctrl.subtitle.cues[idx].text = ref_txt.clone();
-                s.mark_dirty();
-                if let Some(u) = uw.upgrade() {
-                    sync_to_window(&u, &s);
-                    show_toast(
-                        &u,
-                        if is_fa { "متن اصلی در ترجمه کپی شد" } else { "Reference copied to editor" },
-                        TOAST_INFO,
-                    );
-                }
+                ctrl.subtitle.cues[idx].text = ref_txt;
+            }
+            s.pending_style = None;
+            s.text_edit_checkpoint_cue = None;
+            s.mark_dirty();
+            if let Some(u) = uw.upgrade() {
+                sync_to_window(&u, &s);
+                show_toast(
+                    &u,
+                    if is_fa { "متن اصلی در ترجمه کپی شد" } else { "Reference copied to editor" },
+                    TOAST_INFO,
+                );
             }
         });
     }
@@ -8852,36 +9307,87 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                     let ctrl = &mut s.ctrl;
                     ctrl.history.checkpoint("Format cue", &ctrl.subtitle);
                     ctrl.subtitle.cues[idx].text = next;
+                    s.text_edit_checkpoint_cue = None;
                     s.mark_dirty();
                 }
             }
             "music" => {
-                let mut clean = env.clean_text.clone();
-                if clean.starts_with("♪ ") && clean.ends_with(" ♪") && clean.len() > 6 {
-                    clean = clean
-                        .trim_start_matches("♪ ")
-                        .trim_end_matches(" ♪")
-                        .to_string();
-                } else if clean.starts_with("♪ ") {
-                    clean = clean.trim_start_matches("♪ ").to_string();
+                let next_raw = if env.is_multi_span {
+                    let mut rt = subcore::richtext::RichText::parse(&s.ctrl.subtitle.cues[idx].text);
+                    let first_i = rt.spans.iter().position(|sp| !sp.text.is_empty());
+                    let last_i = rt.spans.iter().rposition(|sp| !sp.text.is_empty());
+                    if let (Some(fi), Some(li)) = (first_i, last_i) {
+                        let starts = rt.spans[fi].text.starts_with("♪ ");
+                        let ends = rt.spans[li].text.ends_with(" ♪");
+                        if starts && ends && (fi != li || rt.spans[fi].text.len() > 6) {
+                            rt.spans[fi].text = rt.spans[fi]
+                                .text
+                                .strip_prefix("♪ ")
+                                .unwrap_or(&rt.spans[fi].text)
+                                .to_string();
+                            rt.spans[li].text = rt.spans[li]
+                                .text
+                                .strip_suffix(" ♪")
+                                .unwrap_or(&rt.spans[li].text)
+                                .to_string();
+                        } else if starts {
+                            rt.spans[fi].text = rt.spans[fi]
+                                .text
+                                .strip_prefix("♪ ")
+                                .unwrap_or(&rt.spans[fi].text)
+                                .to_string();
+                        } else {
+                            rt.spans[fi].text = format!("♪ {}", rt.spans[fi].text);
+                            rt.spans[li].text.push_str(" ♪");
+                        }
+                    }
+                    if prefers_ass { rt.to_ass() } else { rt.to_srt() }
                 } else {
-                    clean = format!("♪ {clean} ♪");
-                }
+                    let mut clean = env.clean_text.clone();
+                    if clean.starts_with("♪ ") && clean.ends_with(" ♪") && clean.len() > 6 {
+                        clean = clean
+                            .strip_prefix("♪ ")
+                            .unwrap_or(&clean)
+                            .strip_suffix(" ♪")
+                            .unwrap_or(&clean)
+                            .to_string();
+                    } else if clean.starts_with("♪ ") {
+                        clean = clean.strip_prefix("♪ ").unwrap_or(&clean).to_string();
+                    } else {
+                        clean = format!("♪ {clean} ♪");
+                    }
+                    env.compose(&clean)
+                };
                 let ctrl = &mut s.ctrl;
                 ctrl.history.checkpoint("Format cue", &ctrl.subtitle);
-                ctrl.subtitle.cues[idx].text = env.compose(&clean);
+                ctrl.subtitle.cues[idx].text = next_raw;
+                s.text_edit_checkpoint_cue = None;
                 s.mark_dirty();
             }
             "dash" => {
-                let mut clean = env.clean_text.clone();
-                if clean.starts_with("- ") {
-                    clean = clean.trim_start_matches("- ").to_string();
+                let next_raw = if env.is_multi_span {
+                    let mut rt = subcore::richtext::RichText::parse(&s.ctrl.subtitle.cues[idx].text);
+                    if let Some(fi) = rt.spans.iter().position(|sp| !sp.text.is_empty()) {
+                        if let Some(stripped) = rt.spans[fi].text.strip_prefix("- ") {
+                            rt.spans[fi].text = stripped.to_string();
+                        } else {
+                            rt.spans[fi].text = format!("- {}", rt.spans[fi].text);
+                        }
+                    }
+                    if prefers_ass { rt.to_ass() } else { rt.to_srt() }
                 } else {
-                    clean = format!("- {clean}");
-                }
+                    let mut clean = env.clean_text.clone();
+                    if let Some(stripped) = clean.strip_prefix("- ") {
+                        clean = stripped.to_string();
+                    } else {
+                        clean = format!("- {clean}");
+                    }
+                    env.compose(&clean)
+                };
                 let ctrl = &mut s.ctrl;
                 ctrl.history.checkpoint("Format cue", &ctrl.subtitle);
-                ctrl.subtitle.cues[idx].text = env.compose(&clean);
+                ctrl.subtitle.cues[idx].text = next_raw;
+                s.text_edit_checkpoint_cue = None;
                 s.mark_dirty();
             }
             _ => {}
@@ -8940,7 +9446,10 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             let Some(idx) = s.ctrl.subtitle.cues.iter().position(|c| c.id == active_id) else {
                 return;
             };
-            let target_align = if (1..=9).contains(&an) && an != 2 {
+            let base_align = resolve_base_style(&s.ctrl.subtitle.cues[idx], &s.ctrl.subtitle)
+                .map(|b| b.alignment)
+                .unwrap_or(2);
+            let target_align = if (1..=9).contains(&an) && (an as u8) != base_align {
                 Some(an as u8)
             } else {
                 None
@@ -8952,10 +9461,16 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 s.pending_style = Some((active_id, pending));
             } else {
                 let prefers_ass = cue_prefers_ass(&s.ctrl.subtitle.cues[idx].text, &s.ctrl.subtitle);
-                let next = set_cue_alignment(&s.ctrl.subtitle.cues[idx].text, target_align, prefers_ass);
+                let next = set_cue_alignment_with_base(
+                    &s.ctrl.subtitle.cues[idx].text,
+                    target_align,
+                    base_align,
+                    prefers_ass,
+                );
                 let ctrl = &mut s.ctrl;
                 ctrl.history.checkpoint("Set cue alignment", &ctrl.subtitle);
                 ctrl.subtitle.cues[idx].text = next;
+                s.text_edit_checkpoint_cue = None;
                 s.mark_dirty();
             }
             if let Some(u) = uw.upgrade() {
@@ -9137,27 +9652,50 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         ui.on_styles_save_ass(move |name, font, size, phex, ohex, bold, italic, underline, opaque_box, align| {
             let mut s = st.borrow_mut();
             let is_fa = s.settings.ui_persian;
-            let clean_name = name.trim();
+            // Strip commas and newlines so ASS `[V4+ Styles]` CSV format stays strictly valid
+            let clean_name: String = name
+                .trim()
+                .chars()
+                .filter(|c| !matches!(c, ',' | '\r' | '\n'))
+                .collect();
+            let clean_name = clean_name.trim();
             if clean_name.is_empty() {
                 return;
             }
             let def_font = s.settings.sub_font_fa.clone();
+            let clean_font: String = font
+                .trim()
+                .chars()
+                .filter(|c| !matches!(c, ',' | '\r' | '\n'))
+                .collect();
             let primary = subcore::model::Color::parse(phex.as_str()).unwrap_or(subcore::model::Color::WHITE);
             let outline = subcore::model::Color::parse(ohex.as_str()).unwrap_or(subcore::model::Color::BLACK);
-            let style = subcore::model::StyleDef {
-                name: clean_name.to_string(),
-                font_name: if font.trim().is_empty() { def_font.clone() } else { font.trim().to_string() },
-                font_size: size.clamp(16, 120),
-                primary_color: primary,
-                outline_color: outline,
-                bold,
-                italic,
-                underline,
-                border_style: if opaque_box { 3 } else { 1 },
-                alignment: align.clamp(1, 9) as u8,
-                encoding: 178,
-                ..subcore::model::StyleDef::default()
+            // Clone existing style if updating so unexposed ASS fields (margins, scale, shadow, spacing) stay intact
+            let mut style = s
+                .ctrl
+                .subtitle
+                .styles
+                .iter()
+                .find(|st| st.name.eq_ignore_ascii_case(clean_name))
+                .cloned()
+                .unwrap_or_else(|| subcore::model::StyleDef {
+                    encoding: 178,
+                    ..subcore::model::StyleDef::default()
+                });
+            style.name = clean_name.to_string();
+            style.font_name = if clean_font.trim().is_empty() {
+                def_font.clone()
+            } else {
+                clean_font.trim().to_string()
             };
+            style.font_size = size.clamp(16, 120);
+            style.primary_color = primary;
+            style.outline_color = outline;
+            style.bold = bold;
+            style.italic = italic;
+            style.underline = underline;
+            style.border_style = if opaque_box { 3 } else { 1 };
+            style.alignment = align.clamp(1, 9) as u8;
             {
                 let ctrl = &mut s.ctrl;
                 ctrl.history.checkpoint("Save ASS style", &ctrl.subtitle);
@@ -9418,10 +9956,22 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 .subtitle
                 .cues
                 .get(picked.cue_number.saturating_sub(1))
-                .map(|cue| (cue.id, cue.start.as_millis_rounded()));
-            if let Some((cid, start_ms)) = target {
+                .map(|cue| {
+                    (
+                        cue.id,
+                        cue.start.as_millis_rounded(),
+                        cue.text.trim().is_empty(),
+                        picked.cue_number,
+                    )
+                });
+            if let Some((cid, start_ms, is_empty, num)) = target {
+                let has_qc = s.cached_sev_map.borrow().contains_key(&num);
+                if (s.browse_filter == 1 && !is_empty) || (s.browse_filter == 2 && !has_qc) {
+                    s.browse_filter = 0;
+                }
                 s.active_cue_id = cid;
                 s.playhead_ms = start_ms;
+                s.text_edit_checkpoint_cue = None;
             }
             if s.is_playing {
                 if let Some(vp) = s.video_path.clone() {

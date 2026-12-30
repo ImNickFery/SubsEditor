@@ -641,6 +641,8 @@ pub fn import_subtitle_bytes(bytes: &[u8]) -> Result<ParseReport, String> {
 }
 
 /// Matches each cue in `target` with the best time-overlapping cue text in `reference`.
+/// Preserves intentional multi-line breaks (`\n`) so the Translate reference card and
+/// copy-to-active action retain original line structure.
 pub fn align_reference_texts(target: &Subtitle, reference: &Subtitle) -> Vec<String> {
     target
         .cues
@@ -658,7 +660,7 @@ pub fn align_reference_texts(target: &Subtitle, reference: &Subtitle) -> Vec<Str
                     (ov > 0).then_some((ov, rc.text.as_str()))
                 })
                 .max_by_key(|(ov, _)| *ov)
-                .map(|(_, t)| t.replace('\n', " "))
+                .map(|(_, t)| t.replace("\\N", "\n").replace("\\n", "\n"))
                 .unwrap_or_default()
         })
         .collect()
@@ -719,34 +721,40 @@ pub fn format_subtitle_as_txt(
     format_subtitle_range_as_txt(subtitle, include_timecodes, rtl_mode_idx, 1, usize::MAX).0
 }
 
-/// Infers a canonical `subcore` format identifier (`"srt"`, `"ass"`, `"vtt"`, `"sbv"`, `"ttml"`)
-/// from a file's extension, falling back to `format_hint` and then `"srt"`.
+/// Infers a canonical `subcore` format identifier (`"srt"`, `"ass"`, `"ssa"`, `"vtt"`, `"sbv"`,
+/// `"ttml"`, `"microdvd"`, `"subviewer"`, etc.) from a file's extension and detected `format_hint`.
 pub fn format_id_from_path_or_hint(path: &Path, format_hint: &str) -> &'static str {
+    let reg = FormatRegistry::with_builtins();
     let ext = path
         .extension()
         .and_then(|e| e.to_str())
         .unwrap_or("")
         .to_ascii_lowercase();
-    match ext.as_str() {
-        "ass" | "ssa" => return "ass",
-        "vtt" => return "vtt",
-        "sbv" => return "sbv",
-        "ttml" | "xml" => return "ttml",
-        "srt" => return "srt",
-        _ => {}
+    let hint = format_hint.trim();
+    // Prefer exact detected format_hint when it agrees with the file extension (crucial for
+    // ambiguous extensions like `.sub` = microdvd vs subviewer or `.xml` = ttml vs bdn_xml).
+    if !hint.is_empty()
+        && let Some(fmt) = reg.find(hint)
+        && (ext.is_empty() || fmt.extensions().iter().any(|e| *e == ext))
+    {
+        return fmt.id();
     }
-    match format_hint.trim().to_ascii_lowercase().as_str() {
-        "ass" | "ssa" => "ass",
-        "vtt" | "webvtt" => "vtt",
-        "sbv" => "sbv",
-        "ttml" => "ttml",
-        _ => "srt",
+    if !ext.is_empty()
+        && let Some(fmt) = reg.find(&ext)
+    {
+        return fmt.id();
     }
+    if !hint.is_empty()
+        && let Some(fmt) = reg.find(hint)
+    {
+        return fmt.id();
+    }
+    "srt"
 }
 
 /// Saves `subtitle` directly back onto its original file path `dest` in-place, preserving its
 /// detected format, character encoding (`UTF-8` / `UTF-8 BOM` / `Windows-1256` / etc.), styles,
-/// and existing cue text verbatim without stripping BiDi marks.
+/// and existing cue text verbatim without stripping BiDi marks or destructive cross-format rewrites.
 ///
 /// Writes to a sibling temporary file and atomically renames where supported, falling back
 /// cleanly to direct `fs::write` on filesystems (such as Android FUSE `/sdcard/`) that reject
@@ -765,7 +773,20 @@ pub fn save_subtitle_in_place(
         fs::create_dir_all(parent).map_err(|e| format!("Cannot create folder: {e}"))?;
     }
 
-    let out_doc = sub_app_core::prepare_subtitle_for_export(subtitle, fmt_id, false, default_font);
+    let same_format = subtitle
+        .source_format
+        .as_deref()
+        .is_some_and(|sf| sf.eq_ignore_ascii_case(fmt_id))
+        || format_hint.trim().eq_ignore_ascii_case(fmt_id);
+    let mut out_doc = if same_format || !matches!(fmt_id, "srt" | "ass" | "vtt") {
+        subtitle.clone()
+    } else {
+        sub_app_core::prepare_subtitle_for_export(subtitle, fmt_id, false, default_font)
+    };
+    if matches!(fmt_id, "ass" | "ssa") {
+        sub_app_core::ensure_default_ass_style(&mut out_doc, default_font);
+    }
+
     let reg = FormatRegistry::with_builtins();
     let opts = SaveOptions {
         encoding,
@@ -855,7 +876,17 @@ pub fn export_subtitle_file(
     let mut out_doc =
         sub_app_core::prepare_subtitle_for_export(subtitle, fmt_id, strip_styles, default_font);
     for cue in &mut out_doc.cues {
-        cue.text = apply_bidi_mode(&cue.text, bidi);
+        if fmt_id == "ass" {
+            // In ASS, line breaks are serialized as `\N`; apply BiDi marks to every visual line.
+            cue.text = cue
+                .text
+                .split("\\N")
+                .map(|seg| apply_bidi_mode(seg, bidi))
+                .collect::<Vec<_>>()
+                .join("\\N");
+        } else {
+            cue.text = apply_bidi_mode(&cue.text, bidi);
+        }
     }
 
     let reg = FormatRegistry::with_builtins();

@@ -37,15 +37,24 @@ export component SyncSheet inherits Rectangle {
         TouchArea {}
 
         VerticalLayout {
-            // Header
+            // Header (RTL-mirrored)
             Rectangle {
                 height: 52px;
                 background: Tokens.bg-deep;
                 HorizontalLayout {
-                    padding-left: 16px;
-                    padding-right: 8px;
+                    padding-left: root.is-persian ? 8px : 16px;
+                    padding-right: root.is-persian ? 16px : 8px;
                     spacing: 8px;
-                    SyncIcon { y: (parent.height - self.height) / 2; icon-color: Tokens.qc-ok; }
+                    if root.is-persian: Rectangle {
+                        width: 40px; height: 40px; y: 6px;
+                        CloseIcon {
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            icon-color: Tokens.text-secondary;
+                        }
+                        TouchArea { clicked => { root.close(); } }
+                    }
+                    if !root.is-persian: SyncIcon { y: (parent.height - self.height) / 2; icon-color: Tokens.qc-ok; }
                     Text {
                         text: root.is-persian ? "همگام‌سازی و زمان‌بندی" : "Sync & Shift Timing";
                         font-family: root.ui-font-family;
@@ -54,8 +63,10 @@ export component SyncSheet inherits Rectangle {
                         color: Tokens.text-primary;
                         vertical-alignment: center;
                         horizontal-stretch: 1;
+                        horizontal-alignment: root.is-persian ? right : left;
                     }
-                    Rectangle {
+                    if root.is-persian: SyncIcon { y: (parent.height - self.height) / 2; icon-color: Tokens.qc-ok; }
+                    if !root.is-persian: Rectangle {
                         width: 40px; height: 40px; y: 6px;
                         CloseIcon {
                             x: (parent.width - self.width) / 2;
@@ -87,11 +98,12 @@ export component SyncSheet inherits Rectangle {
                             padding: 10px;
                             Text {
                                 text: root.is-persian
-                                    ? "قفل زمان‌بندی فعال است — برای تغییر زمان، قفل را از نوار بالا باز کنید."
-                                    : "Timing Lock is ON — unlock it in the top bar to shift timestamps.";
+                                    ? "قفل زمان‌بندی فعال است — برای تغییر زمان، قفل را از منو یا نوار بالا باز کنید."
+                                    : "Timing Lock is ON — unlock it in the menu or top bar to shift timestamps.";
                                 font-family: root.ui-font-family;
                                 font-size: 11px;
                                 color: Tokens.qc-err-text;
+                                horizontal-alignment: root.is-persian ? right : left;
                                 wrap: word-wrap;
                             }
                         }
@@ -109,6 +121,7 @@ export component SyncSheet inherits Rectangle {
                                 font-family: root.ui-font-family;
                                 font-size: 12px;
                                 color: Tokens.qc-ok;
+                                horizontal-alignment: root.is-persian ? right : left;
                                 wrap: word-wrap;
                             }
                         }
@@ -117,7 +130,7 @@ export component SyncSheet inherits Rectangle {
                     // Section 1: Shift Timing (Earlier / Later)
                     Text {
                         text: root.is-persian
-                            ? ("جابه‌جایی زمانی (" + root.cue-count + " خط)")
+                            ? ("جابه‌جایی زمانی · " + root.cue-count + " خط")
                             : ("Shift Timestamps (" + root.cue-count + " cues)");
                         font-family: root.ui-font-family;
                         font-size: 12px;
@@ -188,6 +201,7 @@ export component SyncSheet inherits Rectangle {
                             height: 38px; horizontal-stretch: 1; border-radius: Tokens.radius-sm;
                             background: ta-m.pressed ? Tokens.bg-active : Tokens.bg-raised;
                             border-width: 1px; border-color: Tokens.border-hairline;
+                            opacity: root.lock-timing ? 0.42 : 1.0;
                             animate background { duration: 100ms; }
                             Text { text: step.lbl; font-size: 12px; color: Tokens.qc-warn; horizontal-alignment: center; vertical-alignment: center; }
                             ta-m := TouchArea { enabled: !root.lock-timing; clicked => { root.apply-shift(step.ms); } }
@@ -206,6 +220,7 @@ export component SyncSheet inherits Rectangle {
                             height: 38px; horizontal-stretch: 1; border-radius: Tokens.radius-sm;
                             background: ta-p.pressed ? Tokens.bg-active : Tokens.bg-raised;
                             border-width: 1px; border-color: Tokens.border-hairline;
+                            opacity: root.lock-timing ? 0.42 : 1.0;
                             animate background { duration: 100ms; }
                             Text { text: step.lbl; font-size: 12px; color: Tokens.qc-ok; horizontal-alignment: center; vertical-alignment: center; }
                             ta-p := TouchArea { enabled: !root.lock-timing; clicked => { root.apply-shift(step.ms); } }
@@ -245,8 +260,9 @@ export component SyncSheet inherits Rectangle {
                         Rectangle {
                             width: 78px; height: 40px; border-radius: Tokens.radius-sm;
                             background: Tokens.bg-raised; border-width: 1px; border-color: Tokens.border-strong;
+                            opacity: root.lock-timing ? 0.42 : 1.0;
                             Text {
-                                text: root.is-persian ? "عقب (-)" : "Earlier (-)";
+                                text: root.is-persian ? "عقب −" : "Earlier (-)";
                                 font-family: root.ui-font-family; font-size: 11px; color: Tokens.qc-warn;
                                 horizontal-alignment: center; vertical-alignment: center;
                             }
@@ -255,8 +271,9 @@ export component SyncSheet inherits Rectangle {
                         Rectangle {
                             width: 78px; height: 40px; border-radius: Tokens.radius-sm;
                             background: Tokens.text-primary;
+                            opacity: root.lock-timing ? 0.42 : 1.0;
                             Text {
-                                text: root.is-persian ? "جلو (+)" : "Later (+)";
+                                text: root.is-persian ? "جلو +" : "Later (+)";
                                 font-family: root.ui-font-family; font-size: 11px; font-weight: 500; color: Tokens.text-on-primary;
                                 horizontal-alignment: center; vertical-alignment: center;
                             }
@@ -268,7 +285,7 @@ export component SyncSheet inherits Rectangle {
 
                     // Section 2: Convert Frame Rate (FPS)
                     Text {
-                        text: root.is-persian ? "تبدیل فریم‌ریت (Convert FPS)" : "Convert Frame Rate (FPS)";
+                        text: root.is-persian ? "تبدیل فریم‌ریت · FPS" : "Convert Frame Rate (FPS)";
                         font-family: root.ui-font-family;
                         font-size: 12px;
                         font-weight: 500;
@@ -281,18 +298,21 @@ export component SyncSheet inherits Rectangle {
                         Rectangle {
                             height: 36px; horizontal-stretch: 1; border-radius: Tokens.radius-sm;
                             background: Tokens.bg-raised; border-width: 1px; border-color: Tokens.border-hairline;
+                            opacity: root.lock-timing ? 0.42 : 1.0;
                             Text { text: "23.976 → 25"; font-size: 11px; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; }
                             TouchArea { enabled: !root.lock-timing; clicked => { root.convert-fps(0); } }
                         }
                         Rectangle {
                             height: 36px; horizontal-stretch: 1; border-radius: Tokens.radius-sm;
                             background: Tokens.bg-raised; border-width: 1px; border-color: Tokens.border-hairline;
+                            opacity: root.lock-timing ? 0.42 : 1.0;
                             Text { text: "25 → 23.976"; font-size: 11px; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; }
                             TouchArea { enabled: !root.lock-timing; clicked => { root.convert-fps(1); } }
                         }
                         Rectangle {
                             height: 36px; horizontal-stretch: 1; border-radius: Tokens.radius-sm;
                             background: Tokens.bg-raised; border-width: 1px; border-color: Tokens.border-hairline;
+                            opacity: root.lock-timing ? 0.42 : 1.0;
                             Text { text: "23.976 → 24"; font-size: 11px; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; }
                             TouchArea { enabled: !root.lock-timing; clicked => { root.convert-fps(2); } }
                         }
@@ -302,18 +322,21 @@ export component SyncSheet inherits Rectangle {
                         Rectangle {
                             height: 36px; horizontal-stretch: 1; border-radius: Tokens.radius-sm;
                             background: Tokens.bg-raised; border-width: 1px; border-color: Tokens.border-hairline;
+                            opacity: root.lock-timing ? 0.42 : 1.0;
                             Text { text: "24 → 23.976"; font-size: 11px; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; }
                             TouchArea { enabled: !root.lock-timing; clicked => { root.convert-fps(3); } }
                         }
                         Rectangle {
                             height: 36px; horizontal-stretch: 1; border-radius: Tokens.radius-sm;
                             background: Tokens.bg-raised; border-width: 1px; border-color: Tokens.border-hairline;
+                            opacity: root.lock-timing ? 0.42 : 1.0;
                             Text { text: "25 → 29.97"; font-size: 11px; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; }
                             TouchArea { enabled: !root.lock-timing; clicked => { root.convert-fps(4); } }
                         }
                         Rectangle {
                             height: 36px; horizontal-stretch: 1; border-radius: Tokens.radius-sm;
                             background: Tokens.bg-raised; border-width: 1px; border-color: Tokens.border-hairline;
+                            opacity: root.lock-timing ? 0.42 : 1.0;
                             Text { text: "29.97 → 25"; font-size: 11px; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; }
                             TouchArea { enabled: !root.lock-timing; clicked => { root.convert-fps(5); } }
                         }
@@ -336,30 +359,33 @@ export component SyncSheet inherits Rectangle {
                         Rectangle {
                             height: 38px; horizontal-stretch: 1; border-radius: Tokens.radius-sm;
                             background: Tokens.bg-raised; border-width: 1px; border-color: Tokens.border-hairline;
+                            opacity: root.lock-timing ? 0.42 : 1.0;
                             Text {
                                 text: root.is-persian ? "رفع هم‌پوشانی‌ها" : "Fix Overlaps";
                                 font-family: root.ui-font-family; font-size: 11px; color: Tokens.text-primary;
-                                horizontal-alignment: center; vertical-alignment: center;
+                                horizontal-alignment: center; vertical-alignment: center; overflow: elide;
                             }
                             TouchArea { enabled: !root.lock-timing; clicked => { root.fix-overlaps(); } }
                         }
                         Rectangle {
                             height: 38px; horizontal-stretch: 1; border-radius: Tokens.radius-sm;
                             background: Tokens.bg-raised; border-width: 1px; border-color: Tokens.border-hairline;
+                            opacity: root.lock-timing ? 0.42 : 1.0;
                             Text {
                                 text: root.is-persian ? "ادغام با خط بعد" : "Merge Next";
                                 font-family: root.ui-font-family; font-size: 11px; color: Tokens.text-primary;
-                                horizontal-alignment: center; vertical-alignment: center;
+                                horizontal-alignment: center; vertical-alignment: center; overflow: elide;
                             }
                             TouchArea { enabled: !root.lock-timing; clicked => { root.merge-next(); } }
                         }
                         Rectangle {
                             height: 38px; horizontal-stretch: 1; border-radius: Tokens.radius-sm;
                             background: Tokens.qc-err-bg; border-width: 1px; border-color: Tokens.qc-err;
+                            opacity: root.lock-timing ? 0.42 : 1.0;
                             Text {
                                 text: root.is-persian ? "حذف خط فعلی" : "Delete Cue";
                                 font-family: root.ui-font-family; font-size: 11px; color: Tokens.qc-err-text;
-                                horizontal-alignment: center; vertical-alignment: center;
+                                horizontal-alignment: center; vertical-alignment: center; overflow: elide;
                             }
                             TouchArea { enabled: !root.lock-timing; clicked => { root.delete-active(); } }
                         }

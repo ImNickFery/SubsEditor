@@ -287,6 +287,32 @@ pub fn readable_dark_ui_color(c: Color) -> Color {
     }
 }
 
+/// Ensures bright subtitle colors (e.g. `#FFFFFF`, `#FFE066`, `#67E8F9`, `#86EFAC`) remain crisp
+/// and legible on Soft Light white/paper cards (`#FFFFFF` / `#F3F4F6`) without altering stored colors.
+pub fn readable_light_ui_color(c: Color) -> Color {
+    let lum = 0.299 * (c.r as f32) + 0.587 * (c.g as f32) + 0.114 * (c.b as f32);
+    if lum <= 118.0 {
+        return Color { r: c.r, g: c.g, b: c.b, a: 255 };
+    }
+    // Preserve hue saturation while darkening bright yellows/cyans/greens/whites to readable ink
+    let scale = (106.0 / lum).clamp(0.18, 0.72);
+    Color {
+        r: ((c.r as f32) * scale).round().clamp(16.0, 175.0) as u8,
+        g: ((c.g as f32) * scale).round().clamp(16.0, 165.0) as u8,
+        b: ((c.b as f32) * scale).round().clamp(16.0, 185.0) as u8,
+        a: 255,
+    }
+}
+
+/// Theme-aware readable subtitle UI ink (`SoftLight` vs `Dark`).
+pub fn readable_ui_color_for_theme(c: Color, is_light: bool) -> Color {
+    if is_light {
+        readable_light_ui_color(c)
+    } else {
+        readable_dark_ui_color(c)
+    }
+}
+
 /// Returns `true` when `c` is effectively pure default white (`#FFFFFF` / near-white).
 fn is_default_white(c: Color) -> bool {
     c.r >= 248 && c.g >= 248 && c.b >= 248
@@ -508,17 +534,28 @@ pub fn set_cue_inline_color(raw: &str, color: Option<Color>, prefers_ass: bool) 
 }
 
 /// Sets or clears a cue's 9-grid alignment (`\an1..9`) while preserving ALL inner spans and FX tags.
-pub fn set_cue_alignment(raw: &str, alignment: Option<u8>, prefers_ass: bool) -> String {
+/// Emits an explicit `\an2` override when the cue's resolved ASS base style has `base_alignment != 2`.
+pub fn set_cue_alignment_with_base(
+    raw: &str,
+    alignment: Option<u8>,
+    base_alignment: u8,
+    prefers_ass: bool,
+) -> String {
     if raw.trim().is_empty() {
         return raw.to_string();
     }
     let mut rt = RichText::parse(raw);
-    rt.alignment = alignment.filter(|&a| (1..=9).contains(&a) && a != 2);
+    rt.alignment = alignment.filter(|&a| (1..=9).contains(&a) && a != base_alignment);
     if prefers_ass {
         rt.to_ass_text()
     } else {
         rt.to_srt_html()
     }
+}
+
+/// Sets or clears a cue's 9-grid alignment (`\an1..9`) while preserving ALL inner spans and FX tags.
+pub fn set_cue_alignment(raw: &str, alignment: Option<u8>, prefers_ass: bool) -> String {
+    set_cue_alignment_with_base(raw, alignment, 2, prefers_ass)
 }
 
 /// Repairs unbalanced HTML tags (`<i>...` missing `</i>`) while preserving `{\an8}` and ASS FX tags.
@@ -1025,14 +1062,19 @@ pub fn extract_inheritable_ref_style(ref_cue: &Cue, ref_sub: &Subtitle) -> Optio
     }
 }
 
-/// Syncs styling (color, italic, bold, underline, `\an1..9`, ASS FX) from aligned reference cues
-/// onto all translated non-empty cues in `target` that don't yet carry their own styling.
+/// Syncs styling (color, italic, bold, underline, `\an1..9`, ASS FX, and referenced `StyleDef`)
+/// from aligned reference cues onto all translated non-empty cues in `target` that don't yet carry their own styling.
 pub fn sync_styles_from_reference(target: &mut Subtitle, reference: &Subtitle) -> usize {
     let mut updated = 0usize;
     let is_ass_doc = matches!(
         target.source_format.as_deref().map(str::to_ascii_lowercase).as_deref(),
         Some("ass" | "ssa")
     );
+    let mut styles_to_copy: Vec<String> = Vec::new();
+    let mut probe_doc = Subtitle::new();
+    probe_doc.styles = target.styles.clone();
+    probe_doc.source_format = target.source_format.clone();
+
     for tc in &mut target.cues {
         if tc.text.trim().is_empty() {
             continue;
@@ -1057,7 +1099,7 @@ pub fn sync_styles_from_reference(target: &mut Subtitle, reference: &Subtitle) -
         let Some(ref_style) = extract_inheritable_ref_style(rc, reference) else {
             continue;
         };
-        let cur_env = CueStyleEnvelope::extract(tc, reference);
+        let cur_env = CueStyleEnvelope::extract(tc, &probe_doc);
         if cur_env.is_multi_span || cur_env.style.has_any_inline() {
             continue;
         }
@@ -1069,12 +1111,29 @@ pub fn sync_styles_from_reference(target: &mut Subtitle, reference: &Subtitle) -
             prefers_ass: is_ass_doc,
         };
         let composed = new_env.compose(&cur_env.clean_text);
+        let mut cue_changed = false;
         if composed != tc.text {
             tc.text = composed;
-            if let Some(ref sn) = ref_style.ass_style_name {
-                tc.style = Some(sn.clone());
-            }
+            cue_changed = true;
+        }
+        if let Some(ref sn) = ref_style.ass_style_name
+            && tc.style.as_deref() != Some(sn.as_str())
+        {
+            tc.style = Some(sn.clone());
+            styles_to_copy.push(sn.clone());
+            cue_changed = true;
+        }
+        if cue_changed {
             updated += 1;
+        }
+    }
+
+    // Copy any referenced ASS StyleDef from `reference` into `target` so style names never dangle
+    for sn in styles_to_copy {
+        if target.find_style(&sn).is_none()
+            && let Some(ref_def) = reference.find_style(&sn)
+        {
+            target.styles.push(ref_def.clone());
         }
     }
     updated
@@ -1115,7 +1174,7 @@ pub fn prepare_subtitle_for_export(
                 }
             }
         }
-        _ => {
+        "srt" => {
             // Exporting to SRT: convert ASS overrides & fold non-Default ASS StyleDef properties into SRT HTML
             let base_styles = out.styles.clone();
             for cue in &mut out.cues {
@@ -1149,7 +1208,6 @@ pub fn prepare_subtitle_for_export(
                             span.style.underline = true;
                         }
                     }
-                    // Drop ASS-only FX tags like \fad/\blur on clean SRT output while keeping \an alignment
                     rt.extra_ass_tags.clear();
                     rt.position = None;
                     cue.text = rt.to_srt_html();
@@ -1159,6 +1217,9 @@ pub fn prepare_subtitle_for_export(
                     cue.text = rt.to_srt_html();
                 }
             }
+        }
+        _ => {
+            // Other formats (SBV, TTML, MicroDVD, SubViewer): preserve cues cleanly without injecting SRT HTML
         }
     }
 

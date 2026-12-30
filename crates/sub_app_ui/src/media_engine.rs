@@ -154,14 +154,23 @@ pub fn ffmpeg_status_label() -> String {
 
 fn parse_hms_ms(s: &str) -> Option<i64> {
     let mut parts = s.trim().split(':');
-    let h: i64 = parts.next()?.parse().ok()?;
-    let m: i64 = parts.next()?.parse().ok()?;
-    let sec_part = parts.next()?;
+    let h: i64 = parts.next()?.trim().parse().ok()?;
+    let m: i64 = parts.next()?.trim().parse().ok()?;
+    let sec_part = parts.next()?.trim();
     let (sec_s, frac_s) = sec_part.split_once('.').unwrap_or((sec_part, "0"));
     let sec: i64 = sec_s.parse().ok()?;
-    let frac_padded = format!("{frac_s:0<3}");
-    let ms: i64 = frac_padded[..3].parse().ok()?;
-    Some((h * 3600 + m * 60 + sec) * 1000 + ms)
+    let mut ms: i64 = 0;
+    let mut mult: i64 = 100;
+    for ch in frac_s.chars().take(3) {
+        let d = ch.to_digit(10)? as i64;
+        ms += d * mult;
+        mult /= 10;
+    }
+    let total_secs = h
+        .checked_mul(3600)?
+        .checked_add(m.checked_mul(60)?)?
+        .checked_add(sec)?;
+    total_secs.checked_mul(1000)?.checked_add(ms)
 }
 
 /// Probes duration, resolution, and embedded subtitle tracks using `ffmpeg -i` (supports local files & loopback HTTP URLs).
@@ -194,6 +203,7 @@ pub fn probe_video(video_path: &Path) -> Result<VideoProbe, String> {
     let mut duration_ms = 0i64;
     let mut width = 1280u32;
     let mut height = 720u32;
+    let mut got_primary_dims = false;
     let mut video_codec = String::new();
     let mut audio_codecs = Vec::new();
     let mut sub_tracks = Vec::new();
@@ -212,22 +222,32 @@ pub fn probe_video(video_path: &Path) -> Result<VideoProbe, String> {
         {
             duration_ms = ms;
         }
+        if !trim.starts_with("Stream #") {
+            continue;
+        }
         if trim.contains("Video:") {
+            // Skip embedded cover-art / poster thumbnails so primary video codec & size stay intact
+            if trim.contains("(attached pic)") {
+                continue;
+            }
             if video_codec.is_empty()
                 && let Some(after) = trim.split("Video:").nth(1)
                 && let Some(codec) = after.split([',', ' ', '(']).find(|t| !t.is_empty())
             {
                 video_codec = codec.to_string();
             }
-            for token in trim.split([',', ' ']) {
-                if let Some((w_s, h_s)) = token.split_once('x')
-                    && let (Ok(w), Ok(h)) = (w_s.parse::<u32>(), h_s.parse::<u32>())
-                    && w >= 160
-                    && h >= 90
-                {
-                    width = w;
-                    height = h;
-                    break;
+            if !got_primary_dims {
+                for token in trim.split([',', ' ']) {
+                    if let Some((w_s, h_s)) = token.split_once('x')
+                        && let (Ok(w), Ok(h)) = (w_s.parse::<u32>(), h_s.parse::<u32>())
+                        && w >= 160
+                        && h >= 90
+                    {
+                        width = w;
+                        height = h;
+                        got_primary_dims = true;
+                        break;
+                    }
                 }
             }
         }
@@ -257,6 +277,10 @@ pub fn probe_video(video_path: &Path) -> Result<VideoProbe, String> {
             });
             sub_idx += 1;
         }
+    }
+
+    if container.is_empty() && video_codec.is_empty() && audio_codecs.is_empty() {
+        return Err("No playable media streams detected".to_string());
     }
 
     let file_size_bytes = if is_url {
@@ -506,6 +530,8 @@ fn waveform_cache_file_path(video_path: &Path, cache_dir: &Path) -> PathBuf {
     cache_dir.join(format!("wf_{hash:016x}.swfm"))
 }
 
+static WF_TMP_SEQ: AtomicU64 = AtomicU64::new(1);
+
 /// Extracts (or loads from binary `SWFM` disk cache) full-length mono 8kHz PCM into a
 /// 6-level 250Hz (`4ms` bin) signed `WaveformMipmap` + VAD segments using O(1) streaming RAM.
 pub fn extract_or_load_audio_waveform(
@@ -528,7 +554,7 @@ pub fn extract_or_load_audio_waveform(
     let ff = find_ffmpeg_path().ok_or_else(|| "FFmpeg not available".to_string())?;
     // `-ss 0` normalizes container start_time to 0 (matching playback seeking) while
     // `aresample=async=1000:first_pts=0` pads leading audio track offsets & fills packet gaps
-    // so every 4 kHz waveform sample locks to its exact container timestamp.
+    // so every 8 kHz waveform sample locks to its exact container timestamp.
     let mut child = Command::new(ff)
         .args(["-nostdin", "-hide_banner", "-loglevel", "error", "-ss", "0", "-i"])
         .arg(video_path)
@@ -556,6 +582,7 @@ pub fn extract_or_load_audio_waveform(
     let mut builder = WaveformStreamBuilder::new(8000, 4);
     let mut buf = [0u8; 64 * 1024];
     let mut cancelled = false;
+    let mut read_failed = false;
     if let Some(mut stdout) = child.stdout.take() {
         loop {
             if cancel_gen.load(Ordering::SeqCst) != my_gen {
@@ -566,13 +593,21 @@ pub fn extract_or_load_audio_waveform(
             match stdout.read(&mut buf) {
                 Ok(0) => break,
                 Ok(n) => builder.push_s16le_bytes(&buf[..n]),
-                Err(_) => break,
+                Err(ref e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(_) => {
+                    read_failed = true;
+                    let _ = child.kill();
+                    break;
+                }
             }
         }
     }
-    let _ = child.wait();
+    let status = child.wait();
     if cancelled || cancel_gen.load(Ordering::SeqCst) != my_gen {
         return Err("cancelled".to_string());
+    }
+    if read_failed || !status.is_ok_and(|s| s.success()) {
+        return Err("audio waveform extraction failed".to_string());
     }
     if builder.total_samples() < 200 {
         return Err("no decodable audio stream".to_string());
@@ -581,9 +616,10 @@ pub fn extract_or_load_audio_waveform(
     let mipmap = builder.finish();
     let vad = detect_vad_segments(&mipmap, 200, 180);
 
-    // Persist compact SWFM binary cache atomically so subsequent opens load in <5ms
+    // Persist compact SWFM binary cache atomically using a unique temp filename
     let encoded = mipmap.encode_swfm();
-    let tmp = cache_path.with_extension("swfm.tmp");
+    let seq = WF_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp = cache_path.with_extension(format!("swfm.tmp.{}.{seq}", std::process::id()));
     if std::fs::write(&tmp, &encoded).is_ok() {
         if std::fs::rename(&tmp, &cache_path).is_err() {
             let _ = std::fs::write(&cache_path, &encoded);
@@ -652,6 +688,7 @@ pub fn extract_audio_waveform_window(
     let mut builder = WaveformStreamBuilder::new(8000, 4);
     let mut buf = [0u8; 32 * 1024];
     let mut cancelled = false;
+    let mut read_failed = false;
     if let Some(mut stdout) = child.stdout.take() {
         loop {
             if cancel_gen.load(Ordering::SeqCst) != my_gen {
@@ -662,13 +699,21 @@ pub fn extract_audio_waveform_window(
             match stdout.read(&mut buf) {
                 Ok(0) => break,
                 Ok(n) => builder.push_s16le_bytes(&buf[..n]),
-                Err(_) => break,
+                Err(ref e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(_) => {
+                    read_failed = true;
+                    let _ = child.kill();
+                    break;
+                }
             }
         }
     }
-    let _ = child.wait();
+    let status = child.wait();
     if cancelled || cancel_gen.load(Ordering::SeqCst) != my_gen {
         return Err("cancelled".to_string());
+    }
+    if read_failed || !status.is_ok_and(|s| s.success()) {
+        return Err("online audio window extraction failed".to_string());
     }
     if builder.total_samples() < 200 {
         return Err("no decodable audio in window".to_string());

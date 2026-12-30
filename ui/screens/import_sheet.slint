@@ -63,8 +63,13 @@ export component ImportSheet inherits Rectangle {
                 height: 52px;
                 background: Tokens.bg-deep;
                 HorizontalLayout {
-                    padding-left: 16px;
-                    padding-right: 4px;
+                    padding-left: root.is-persian ? 4px : 16px;
+                    padding-right: root.is-persian ? 16px : 4px;
+                    if root.is-persian: Rectangle {
+                        width: 48px; height: 48px;
+                        CloseIcon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.text-secondary; }
+                        TouchArea { clicked => { root.close(); } }
+                    }
                     Text {
                         text: root.is-persian ? "وارد کردن فیلم و زیرنویس" : "Import Video & Subtitles";
                         font-family: root.ui-font-family;
@@ -75,9 +80,9 @@ export component ImportSheet inherits Rectangle {
                         horizontal-stretch: 1;
                         horizontal-alignment: root.is-persian ? right : left;
                     }
-                    Rectangle {
+                    if !root.is-persian: Rectangle {
                         width: 48px; height: 48px;
-                        CloseIcon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; }
+                        CloseIcon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.text-secondary; }
                         TouchArea { clicked => { root.close(); } }
                     }
                 }
@@ -415,7 +420,7 @@ export component ImportSheet inherits Rectangle {
                                             border-width: 1px; border-color: Tokens.border-strong; clip: true;
                                             if root.online-username-input == "": Text {
                                                 x: 9px; width: parent.width - 18px; height: 100%;
-                                                text: root.is-persian ? "نام کاربری (Username)" : "Username";
+                                                text: root.is-persian ? "نام کاربری · Username" : "Username";
                                                 font-family: root.ui-font-family;
                                                 font-size: 11px; color: Tokens.text-muted;
                                                 horizontal-alignment: root.is-persian ? right : left;
@@ -443,7 +448,7 @@ export component ImportSheet inherits Rectangle {
                                                     clip: true;
                                                     if root.online-password-input == "": Text {
                                                         x: 0px; width: parent.width; height: 100%;
-                                                        text: root.is-persian ? "رمز عبور (Password)" : "Password";
+                                                        text: root.is-persian ? "رمز عبور · Password" : "Password";
                                                         font-family: root.ui-font-family;
                                                         font-size: 11px; color: Tokens.text-muted;
                                                         horizontal-alignment: root.is-persian ? right : left;
@@ -541,19 +546,19 @@ export component ImportSheet inherits Rectangle {
                                     Rectangle {
                                         height: 34px; border-radius: Tokens.radius-xs; background: Tokens.bg-card;
                                         border-width: 1px; border-color: Tokens.border-hairline; clip: true;
-                                        if root.online-referer-input == "": Text { x: 8px; width: parent.width - 16px; height: 100%; text: "Referer (optional)"; font-size: 10.5px; color: Tokens.text-muted; vertical-alignment: center; overflow: elide; }
+                                        if root.online-referer-input == "": Text { x: 8px; width: parent.width - 16px; height: 100%; text: root.is-persian ? "هدر Referer · اختیاری" : "Referer (optional)"; font-family: root.ui-font-family; font-size: 10.5px; color: Tokens.text-muted; horizontal-alignment: root.is-persian ? right : left; vertical-alignment: center; overflow: elide; }
                                         TextInput { x: 8px; width: parent.width - 16px; height: 100%; text <=> root.online-referer-input; font-size: 10.5px; color: Tokens.text-primary; single-line: true; vertical-alignment: center; input-method-hints: { capitalization: CapitalizationMode.none, auto-correct: false, auto-complete: false }; }
                                     }
                                     Rectangle {
                                         height: 34px; border-radius: Tokens.radius-xs; background: Tokens.bg-card;
                                         border-width: 1px; border-color: Tokens.border-hairline; clip: true;
-                                        if root.online-cookie-input == "": Text { x: 8px; width: parent.width - 16px; height: 100%; text: "Cookie (optional)"; font-size: 10.5px; color: Tokens.text-muted; vertical-alignment: center; overflow: elide; }
+                                        if root.online-cookie-input == "": Text { x: 8px; width: parent.width - 16px; height: 100%; text: root.is-persian ? "هدر Cookie · اختیاری" : "Cookie (optional)"; font-family: root.ui-font-family; font-size: 10.5px; color: Tokens.text-muted; horizontal-alignment: root.is-persian ? right : left; vertical-alignment: center; overflow: elide; }
                                         TextInput { x: 8px; width: parent.width - 16px; height: 100%; text <=> root.online-cookie-input; font-size: 10.5px; color: Tokens.text-primary; single-line: true; vertical-alignment: center; input-method-hints: { capitalization: CapitalizationMode.none, auto-correct: false, auto-complete: false }; }
                                     }
                                     Rectangle {
                                         height: 34px; border-radius: Tokens.radius-xs; background: Tokens.bg-card;
                                         border-width: 1px; border-color: Tokens.border-hairline; clip: true;
-                                        if root.online-ua-input == "": Text { x: 8px; width: parent.width - 16px; height: 100%; text: "Custom User-Agent (optional)"; font-size: 10.5px; color: Tokens.text-muted; vertical-alignment: center; overflow: elide; }
+                                        if root.online-ua-input == "": Text { x: 8px; width: parent.width - 16px; height: 100%; text: root.is-persian ? "هدر User-Agent سفارشی · اختیاری" : "Custom User-Agent (optional)"; font-family: root.ui-font-family; font-size: 10.5px; color: Tokens.text-muted; horizontal-alignment: root.is-persian ? right : left; vertical-alignment: center; overflow: elide; }
                                         TextInput { x: 8px; width: parent.width - 16px; height: 100%; text <=> root.online-ua-input; font-size: 10.5px; color: Tokens.text-primary; single-line: true; vertical-alignment: center; input-method-hints: { capitalization: CapitalizationMode.none, auto-correct: false, auto-complete: false }; }
                                     }
                                 }
@@ -589,11 +594,12 @@ export component ImportSheet inherits Rectangle {
                         spacing: 6px;
                         Text {
                             text: root.is-persian
-                                ? "ترک‌های زیرنویس داخل فیلم (یکی را به عنوان اصلی یا مرجع انتخاب کنید)"
+                                ? "ترک‌های زیرنویس داخل فیلم · انتخاب به عنوان اصلی یا مرجع"
                                 : "Embedded subtitle tracks (tap Main to edit or Ref for translation)";
                             font-family: root.ui-font-family;
                             font-size: 11px;
                             color: Tokens.text-secondary;
+                            horizontal-alignment: root.is-persian ? right : left;
                             wrap: word-wrap;
                         }
                         for t in root.embedded-tracks: Rectangle {
@@ -687,12 +693,13 @@ export component ImportSheet inherits Rectangle {
                                 spacing: 8px;
                                 FolderIcon { y: (parent.height - self.height) / 2; icon-color: Tokens.text-secondary; }
                                 Text {
-                                    text: root.is-persian ? "۲. زیرنویس اصلی / مرجع (مثلاً انگلیسی)" : "2. Original / reference subtitle";
+                                    text: root.is-persian ? "۲. زیرنویس اصلی / مرجع · انگلیسی" : "2. Original / reference subtitle";
                                     font-family: root.ui-font-family;
                                     font-size: 13px;
                                     font-weight: 500;
                                     color: Tokens.text-primary;
                                     horizontal-stretch: 1;
+                                    horizontal-alignment: root.is-persian ? right : left;
                                     vertical-alignment: center;
                                     overflow: elide;
                                 }
@@ -706,8 +713,10 @@ export component ImportSheet inherits Rectangle {
                             }
                             Text {
                                 text: root.ref-sub-path != "" ? root.ref-sub-path : (root.is-persian ? "بالای کادر ترجمه نمایش داده می‌شود" : "Shown directly above your active translation line");
+                                font-family: root.ref-sub-path != "" ? "" : root.ui-font-family;
                                 font-size: 11px;
                                 color: Tokens.text-muted;
+                                horizontal-alignment: root.ref-sub-path != "" ? left : (root.is-persian ? right : left);
                                 overflow: elide;
                             }
                         }
@@ -728,12 +737,13 @@ export component ImportSheet inherits Rectangle {
                                 spacing: 8px;
                                 FolderIcon { y: (parent.height - self.height) / 2; icon-color: Tokens.text-secondary; }
                                 Text {
-                                    text: root.is-persian ? "۳. زیرنویس ترجمه‌شده (SRT / ASS / VTT)" : "3. Translated subtitle (SRT / ASS / VTT)";
+                                    text: root.is-persian ? "۳. زیرنویس ترجمه‌شده · SRT / ASS / VTT" : "3. Translated subtitle (SRT / ASS / VTT)";
                                     font-family: root.ui-font-family;
                                     font-size: 13px;
                                     font-weight: 500;
                                     color: Tokens.text-primary;
                                     horizontal-stretch: 1;
+                                    horizontal-alignment: root.is-persian ? right : left;
                                     vertical-alignment: center;
                                     overflow: elide;
                                 }
@@ -747,8 +757,10 @@ export component ImportSheet inherits Rectangle {
                             }
                             Text {
                                 text: root.trans-sub-path != "" ? root.trans-sub-path : (root.is-persian ? "تشخیص خودکار انکودینگ UTF-8 / Win-1256" : "Auto-detects UTF-8 / UTF-16 / Windows-1256");
+                                font-family: root.trans-sub-path != "" ? "" : root.ui-font-family;
                                 font-size: 11px;
                                 color: Tokens.text-muted;
+                                horizontal-alignment: root.trans-sub-path != "" ? left : (root.is-persian ? right : left);
                                 overflow: elide;
                             }
                         }

@@ -14,7 +14,7 @@ pub mod updater;
 
 pub use recent::{
     MAX_RECENT_PROJECTS, RecentProject, decode_recent_projects, encode_recent_projects,
-    stable_autosave_filename, upsert_recent_project,
+    stable_autosave_filename, stable_autosave_filename_with_ext, upsert_recent_project,
 };
 pub use search_engine::{
     SearchHit, SearchQuery, SearchReport, execute_replace_all, execute_replace_selected,
@@ -33,8 +33,9 @@ pub use styling::{
     compute_rich_video_overlay_at, count_broken_tag_cues, count_bulk_matches,
     count_cues_using_style, cue_prefers_ass, delete_ass_style, detect_unbalanced_html_tags,
     ensure_default_ass_style, extract_inheritable_ref_style, prepare_subtitle_for_export,
-    preset_ass_style, readable_dark_ui_color, repair_all_broken_tags, repair_cue_tags,
-    resolve_base_style, set_cue_alignment, set_cue_inline_color, summarize_cue_row_style,
+    preset_ass_style, readable_dark_ui_color, readable_light_ui_color, readable_ui_color_for_theme,
+    repair_all_broken_tags, repair_cue_tags, resolve_base_style, set_cue_alignment,
+    set_cue_alignment_with_base, set_cue_inline_color, summarize_cue_row_style,
     sync_styles_from_reference, toggle_cue_style_flag, upsert_ass_style,
 };
 pub use sub_media;
@@ -204,18 +205,32 @@ pub fn compute_asymmetric_lanes(
     }
 
     let mut lane_end = [i64::MIN, i64::MIN];
+    let mut lane_last_idx: [Option<usize>; 2] = [None, None];
     let mut raw: Vec<(usize, u8, bool)> = Vec::with_capacity(sub.cues.len());
     let mut any_overlap = false;
 
     for (i, cue) in sub.cues.iter().enumerate() {
         let s = cue.start.as_micros();
         let e = cue.end.as_micros();
-        let overlaps = i > 0 && s < sub.cues[i - 1].end.as_micros();
+        let overlaps = s < lane_end[0] || s < lane_end[1];
         if overlaps {
             any_overlap = true;
+            if s < lane_end[0]
+                && let Some(prev_i) = lane_last_idx[0]
+            {
+                raw[prev_i].2 = true;
+            }
+            if s < lane_end[1]
+                && let Some(prev_i) = lane_last_idx[1]
+            {
+                raw[prev_i].2 = true;
+            }
         }
         let lane = if s < lane_end[0] { 1u8 } else { 0u8 };
-        lane_end[lane as usize] = lane_end[lane as usize].max(e);
+        if e >= lane_end[lane as usize] {
+            lane_end[lane as usize] = e;
+            lane_last_idx[lane as usize] = Some(i);
+        }
         raw.push((i, lane, overlaps));
     }
 
@@ -287,9 +302,13 @@ pub fn compute_video_overlay_at(sub: &Subtitle, playhead_ms: i64) -> VideoOverla
     let mut align_v = 0i32;
 
     for cue in &sub.cues {
+        if cue.is_comment {
+            continue;
+        }
         let cs = cue.start.as_millis_rounded();
         let ce = cue.end.as_millis_rounded();
-        if playhead_ms < cs || playhead_ms > ce {
+        let active = playhead_ms >= cs && (playhead_ms < ce || (ce == cs && playhead_ms == cs));
+        if !active {
             continue;
         }
         let normalized = cue.text.replace("\\N", "\n").replace("\\n", "\n");
@@ -596,12 +615,17 @@ impl AppController {
                 self.history.checkpoint("Shift from active cue", &self.subtitle);
                 let mut count = 0usize;
                 for c in &mut self.subtitle.cues[start_idx..] {
-                    let ns = (c.start.as_micros() + delta.as_micros()).max(0);
-                    let ne = (c.end.as_micros() + delta.as_micros()).max(ns + 100_000);
+                    let ns = c.start.as_micros().saturating_add(delta.as_micros()).max(0);
+                    let ne = c
+                        .end
+                        .as_micros()
+                        .saturating_add(delta.as_micros())
+                        .max(ns.saturating_add(100_000));
                     c.start = Timestamp::from_micros(ns);
                     c.end = Timestamp::from_micros(ne);
                     count += 1;
                 }
+                self.subtitle.sort_by_time();
                 count
             }
             _ => {
@@ -610,10 +634,15 @@ impl AppController {
                 };
                 self.history.checkpoint("Shift active cue", &self.subtitle);
                 let c = &mut self.subtitle.cues[idx];
-                let ns = (c.start.as_micros() + delta.as_micros()).max(0);
-                let ne = (c.end.as_micros() + delta.as_micros()).max(ns + 100_000);
+                let ns = c.start.as_micros().saturating_add(delta.as_micros()).max(0);
+                let ne = c
+                    .end
+                    .as_micros()
+                    .saturating_add(delta.as_micros())
+                    .max(ns.saturating_add(100_000));
                 c.start = Timestamp::from_micros(ns);
                 c.end = Timestamp::from_micros(ne);
+                self.subtitle.sort_by_time();
                 1
             }
         }
@@ -657,12 +686,20 @@ impl AppController {
             return false;
         };
         let s = start_ms.max(0);
+        let cur_start = self.subtitle.cues[idx].start.as_millis_rounded();
         let cur_end = self.subtitle.cues[idx].end.as_millis_rounded();
+        let next_end = if cur_end < s.saturating_add(250) {
+            s.saturating_add(1000)
+        } else {
+            cur_end
+        };
+        if s == cur_start && next_end == cur_end {
+            return false;
+        }
         self.history.checkpoint("Set start to playhead", &self.subtitle);
         self.subtitle.cues[idx].start = Timestamp::from_millis(s);
-        if cur_end < s + 250 {
-            self.subtitle.cues[idx].end = Timestamp::from_millis(s + 1000);
-        }
+        self.subtitle.cues[idx].end = Timestamp::from_millis(next_end);
+        self.subtitle.sort_by_time();
         true
     }
 
@@ -672,7 +709,11 @@ impl AppController {
             return false;
         };
         let cur_start = self.subtitle.cues[idx].start.as_millis_rounded();
-        let e = end_ms.max(cur_start + 200);
+        let cur_end = self.subtitle.cues[idx].end.as_millis_rounded();
+        let e = end_ms.max(cur_start.saturating_add(200));
+        if e == cur_end {
+            return false;
+        }
         self.history.checkpoint("Set end to playhead", &self.subtitle);
         self.subtitle.cues[idx].end = Timestamp::from_millis(e);
         true
@@ -827,8 +868,11 @@ impl AppController {
 
     /// Converts subtitle frame rate using exact rational arithmetic.
     pub fn convert_fps(&mut self, from: FrameRate, to: FrameRate) -> subcore::Result<()> {
+        let mut next = self.subtitle.clone();
+        change_frame_rate(&mut next, from, to)?;
         self.history.checkpoint("Convert FPS", &self.subtitle);
-        change_frame_rate(&mut self.subtitle, from, to)
+        self.subtitle = next;
+        Ok(())
     }
 
     /// Fits least-squares linear drift from 2+ `(old, new)` anchors and applies it atomically.
@@ -841,13 +885,18 @@ impl AppController {
 
     /// Snaps cue boundaries to detected video shot changes while respecting `min_gap_ms`.
     pub fn snap_cuts(&mut self, shot_changes: &[Timestamp], threshold_ms: i64) -> usize {
-        self.history.checkpoint("Snap to shot changes", &self.subtitle);
-        snap_to_shot_changes(
-            &mut self.subtitle,
+        let mut next = self.subtitle.clone();
+        let snapped = snap_to_shot_changes(
+            &mut next,
             shot_changes,
             Timestamp::from_millis(threshold_ms),
             Timestamp::from_millis(self.qc_profile.min_gap_ms),
-        )
+        );
+        if snapped > 0 {
+            self.history.checkpoint("Snap to shot changes", &self.subtitle);
+            self.subtitle = next;
+        }
+        snapped
     }
 
     /// Smart tag-safe Persian/English 2-line balancer for one cue.
@@ -876,16 +925,22 @@ impl AppController {
         }
     }
 
-    /// Splits a cue into two proportional cues (undoable).
+    /// Splits a cue into two proportional cues (undoable; never pushes a checkpoint on failure).
     pub fn split_at(&mut self, index: usize) -> subcore::Result<()> {
+        let mut next = self.subtitle.clone();
+        split_cue(&mut next, index)?;
         self.history.checkpoint("Split cue", &self.subtitle);
-        split_cue(&mut self.subtitle, index)
+        self.subtitle = next;
+        Ok(())
     }
 
-    /// Merges cue `index` with `index + 1` (undoable).
+    /// Merges cue `index` with `index + 1` (undoable; never pushes a checkpoint on failure).
     pub fn merge_next(&mut self, index: usize, as_dialogue: bool) -> subcore::Result<()> {
+        let mut next = self.subtitle.clone();
+        merge_cues(&mut next, index, as_dialogue)?;
         self.history.checkpoint("Merge cues", &self.subtitle);
-        merge_cues(&mut self.subtitle, index, as_dialogue)
+        self.subtitle = next;
+        Ok(())
     }
 
     /// Applies all configured glossary rules in a single undoable transaction.
@@ -991,7 +1046,11 @@ pub fn parse_goto_timecode_ms(raw: &str) -> Option<i64> {
     if secs < 0 {
         return None;
     }
-    Some(((hours * 3600 + minutes * 60 + secs) * 1000) + ms)
+    let total_secs = hours
+        .checked_mul(3600)?
+        .checked_add(minutes.checked_mul(60)?)?
+        .checked_add(secs)?;
+    total_secs.checked_mul(1000)?.checked_add(ms)
 }
 
 /// Resolves a user "Go to Line / Timecode" query into a 0-based cue index.
@@ -1023,7 +1082,7 @@ pub fn resolve_goto_target(raw: &str, cues: &[Cue]) -> Option<usize> {
         return cues
             .iter()
             .enumerate()
-            .min_by_key(|(_, c)| (c.start.as_millis_rounded() - target_ms).abs())
+            .min_by_key(|(_, c)| c.start.as_millis_rounded().abs_diff(target_ms))
             .map(|(idx, _)| idx);
     }
 

@@ -55,6 +55,8 @@ component PresetChip inherits Rectangle {
             y: 14px;
             border-radius: 4px;
             background: root.dot-color;
+            border-width: 1px;
+            border-color: #00000033;
         }
         Text {
             text: root.label;
@@ -70,6 +72,8 @@ component PresetChip inherits Rectangle {
             y: 14px;
             border-radius: 4px;
             background: root.dot-color;
+            border-width: 1px;
+            border-color: #00000033;
         }
     }
 
@@ -185,10 +189,13 @@ component BulkRecipeRow inherits Rectangle {
             y: 22px;
             border-radius: 4px;
             background: root.dot-color;
+            border-width: 1px;
+            border-color: #00000033;
         }
 
         VerticalLayout {
             horizontal-stretch: 1;
+            min-width: 0px;
             alignment: center;
             spacing: 2px;
             Text {
@@ -216,6 +223,8 @@ component BulkRecipeRow inherits Rectangle {
             y: 22px;
             border-radius: 4px;
             background: root.dot-color;
+            border-width: 1px;
+            border-color: #00000033;
         }
 
         if !root.is-persian && root.show-count: Rectangle {
@@ -978,6 +987,7 @@ export component StylesSheet inherits Rectangle {
                                 // Center Metadata Column
                                 VerticalLayout {
                                     horizontal-stretch: 1;
+                                    min-width: 0px;
                                     alignment: center;
                                     spacing: 4px;
 
@@ -1016,6 +1026,7 @@ export component StylesSheet inherits Rectangle {
                                             font-size: 13px;
                                             font-weight: 500;
                                             color: Tokens.text-primary;
+                                            overflow: elide;
                                             vertical-alignment: center;
                                         }
 
@@ -1194,7 +1205,7 @@ export component StylesSheet inherits Rectangle {
                                 BulkRecipeRow {
                                     is-persian: root.is-persian;
                                     ui-font-family: root.ui-font-family;
-                                    title: root.is-persian ? "استایل‌دهی همه شعرها (♪)" : "Style all lyric cues (♪)";
+                                    title: root.is-persian ? "استایل‌دهی همه شعرها · ♪" : "Style all lyric cues (♪)";
                                     subtitle: root.is-persian ? "زرد نرم · ایتالیک · بالای تصویر" : "Soft yellow · Italic · Top \\an8";
                                     dot-color: #FFE066;
                                     count: root.lyrics-count;
@@ -1204,7 +1215,7 @@ export component StylesSheet inherits Rectangle {
                                 BulkRecipeRow {
                                     is-persian: root.is-persian;
                                     ui-font-family: root.ui-font-family;
-                                    title: root.is-persian ? "استایل‌دهی همه تابلوها ([...])" : "Style all on-screen signs ([...])";
+                                    title: root.is-persian ? "استایل‌دهی همه تابلوها · [...]" : "Style all on-screen signs ([...])";
                                     subtitle: root.is-persian ? "فیروزه‌ای · بالای تصویر" : "Cyan · Top \\an8";
                                     dot-color: #67E8F9;
                                     count: root.signs-count;
@@ -1288,40 +1299,45 @@ export component StylesSheet inherits Rectangle {
                                     }
                                 }
 
-                                // Color selector row
-                                HorizontalLayout {
-                                    spacing: 6px;
-                                    Rectangle {
-                                        horizontal-stretch: 0;
+                                // Color selector row (scrollable on narrow phones so swatches never clip)
+                                Flickable {
+                                    height: 30px;
+                                    content-width: Math.max(self.width, bulk-clr-row.preferred-width);
+                                    bulk-clr-row := HorizontalLayout {
                                         height: 28px;
-                                        border-radius: Tokens.radius-sm;
-                                        background: root.bulk-color-cmd == "keep" ? Tokens.bg-active : Tokens.bg-card;
-                                        border-width: 1px;
-                                        border-color: root.bulk-color-cmd == "keep" ? Tokens.focus-ring : Tokens.border-hairline;
-                                        HorizontalLayout {
-                                            padding-left: 8px; padding-right: 8px;
-                                            Text { text: root.is-persian ? "ثابت" : "Keep"; font-family: root.ui-font-family; font-size: 10px; color: Tokens.text-secondary; vertical-alignment: center; }
+                                        y: 1px;
+                                        spacing: 5px;
+                                        Rectangle {
+                                            horizontal-stretch: 0;
+                                            height: 28px;
+                                            border-radius: Tokens.radius-sm;
+                                            background: root.bulk-color-cmd == "keep" ? Tokens.bg-active : Tokens.bg-card;
+                                            border-width: 1px;
+                                            border-color: root.bulk-color-cmd == "keep" ? Tokens.focus-ring : Tokens.border-hairline;
+                                            HorizontalLayout {
+                                                padding-left: 8px; padding-right: 8px;
+                                                Text { text: root.is-persian ? "ثابت" : "Keep"; font-family: root.ui-font-family; font-size: 10px; color: Tokens.text-secondary; vertical-alignment: center; }
+                                            }
+                                            TouchArea { clicked => { root.bulk-color-cmd = "keep"; } }
                                         }
-                                        TouchArea { clicked => { root.bulk-color-cmd = "keep"; } }
-                                    }
-                                    SwatchButton { swatch-color: #FFE066; hex-value: "#FFE066"; active: root.bulk-color-cmd == "#FFE066"; picked(h, c) => { root.bulk-color-cmd = h; } }
-                                    SwatchButton { swatch-color: #67E8F9; hex-value: "#67E8F9"; active: root.bulk-color-cmd == "#67E8F9"; picked(h, c) => { root.bulk-color-cmd = h; } }
-                                    SwatchButton { swatch-color: #86EFAC; hex-value: "#86EFAC"; active: root.bulk-color-cmd == "#86EFAC"; picked(h, c) => { root.bulk-color-cmd = h; } }
-                                    SwatchButton { swatch-color: #FDA4AF; hex-value: "#FDA4AF"; active: root.bulk-color-cmd == "#FDA4AF"; picked(h, c) => { root.bulk-color-cmd = h; } }
-                                    SwatchButton { swatch-color: #D8B4FE; hex-value: "#D8B4FE"; active: root.bulk-color-cmd == "#D8B4FE"; picked(h, c) => { root.bulk-color-cmd = h; } }
-                                    Rectangle { horizontal-stretch: 1; }
-                                    Rectangle {
-                                        horizontal-stretch: 0;
-                                        height: 28px;
-                                        border-radius: Tokens.radius-sm;
-                                        background: root.bulk-color-cmd == "reset" ? Tokens.qc-err-bg : Tokens.bg-card;
-                                        border-width: 1px;
-                                        border-color: root.bulk-color-cmd == "reset" ? Tokens.qc-err : Tokens.border-hairline;
-                                        HorizontalLayout {
-                                            padding-left: 8px; padding-right: 8px;
-                                            Text { text: root.is-persian ? "حذف رنگ" : "Reset"; font-family: root.ui-font-family; font-size: 10px; color: Tokens.qc-err-text; vertical-alignment: center; }
+                                        SwatchButton { swatch-color: #FFE066; hex-value: "#FFE066"; active: root.bulk-color-cmd == "#FFE066"; picked(h, c) => { root.bulk-color-cmd = h; } }
+                                        SwatchButton { swatch-color: #67E8F9; hex-value: "#67E8F9"; active: root.bulk-color-cmd == "#67E8F9"; picked(h, c) => { root.bulk-color-cmd = h; } }
+                                        SwatchButton { swatch-color: #86EFAC; hex-value: "#86EFAC"; active: root.bulk-color-cmd == "#86EFAC"; picked(h, c) => { root.bulk-color-cmd = h; } }
+                                        SwatchButton { swatch-color: #FDA4AF; hex-value: "#FDA4AF"; active: root.bulk-color-cmd == "#FDA4AF"; picked(h, c) => { root.bulk-color-cmd = h; } }
+                                        SwatchButton { swatch-color: #D8B4FE; hex-value: "#D8B4FE"; active: root.bulk-color-cmd == "#D8B4FE"; picked(h, c) => { root.bulk-color-cmd = h; } }
+                                        Rectangle {
+                                            horizontal-stretch: 0;
+                                            height: 28px;
+                                            border-radius: Tokens.radius-sm;
+                                            background: root.bulk-color-cmd == "reset" ? Tokens.qc-err-bg : Tokens.bg-card;
+                                            border-width: 1px;
+                                            border-color: root.bulk-color-cmd == "reset" ? Tokens.qc-err : Tokens.border-hairline;
+                                            HorizontalLayout {
+                                                padding-left: 8px; padding-right: 8px;
+                                                Text { text: root.is-persian ? "حذف رنگ" : "Reset"; font-family: root.ui-font-family; font-size: 10px; color: Tokens.qc-err-text; vertical-alignment: center; }
+                                            }
+                                            TouchArea { clicked => { root.bulk-color-cmd = "reset"; } }
                                         }
-                                        TouchArea { clicked => { root.bulk-color-cmd = "reset"; } }
                                     }
                                 }
 

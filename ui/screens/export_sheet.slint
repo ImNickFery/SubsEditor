@@ -236,7 +236,7 @@ export component ExportSheet inherits Rectangle {
                     }
 
                     // Persian / RTL control chars
-                    Text { text: root.is-persian ? "علامت‌های راست‌به‌چپ (سازگاری پلیر)" : "Persian / RTL markers"; font-family: root.ui-font-family; font-size: 12px; color: Tokens.text-muted; horizontal-alignment: root.is-persian ? right : left; }
+                    Text { text: root.is-persian ? "علامت‌های راست‌به‌چپ · سازگاری پلیر" : "Persian / RTL markers"; font-family: root.ui-font-family; font-size: 12px; color: Tokens.text-muted; horizontal-alignment: root.is-persian ? right : left; }
                     HorizontalLayout {
                         spacing: 6px;
                         for lbl[i] in ["Clean", "RLM", "RLE+PDF"]: Rectangle {
@@ -252,19 +252,32 @@ export component ExportSheet inherits Rectangle {
 
                     // Strip All Styles (SRT/ASS/VTT) OR Include Timecodes (TXT) Toggle
                     if root.format-idx != 3: Rectangle {
-                        height: 46px;
+                        height: 48px;
                         border-radius: Tokens.radius-md;
                         background: root.strip-styles ? Tokens.qc-err-bg : Tokens.bg-base;
                         border-width: 1px;
                         border-color: root.strip-styles ? Tokens.qc-warn : Tokens.border-hairline;
                         HorizontalLayout {
                             padding-left: 12px; padding-right: 12px; spacing: 8px;
+                            if root.is-persian: Rectangle {
+                                width: 40px; height: 22px; y: (parent.height - self.height) / 2;
+                                border-radius: 11px;
+                                background: root.strip-styles ? Tokens.qc-warn : Tokens.bg-raised;
+                                Rectangle {
+                                    x: root.strip-styles ? 20px : 2px;
+                                    y: 2px;
+                                    width: 18px; height: 18px;
+                                    border-radius: 9px;
+                                    background: root.strip-styles ? Tokens.text-on-primary : Tokens.text-secondary;
+                                    animate x { duration: 120ms; easing: ease-out; }
+                                }
+                            }
                             VerticalLayout {
                                 horizontal-stretch: 1;
                                 alignment: center;
                                 spacing: 2px;
                                 Text {
-                                    text: root.is-persian ? "حذف تمام استایل‌ها و رنگ‌ها (خروجی ساده تلویزیون)" : "Strip all styles & colors (Plain TV-safe)";
+                                    text: root.is-persian ? "حذف تمام استایل‌ها و رنگ‌ها · خروجی ساده" : "Strip all styles & colors (Plain TV-safe)";
                                     font-family: root.ui-font-family;
                                     font-size: 11.5px;
                                     font-weight: 500;
@@ -283,8 +296,8 @@ export component ExportSheet inherits Rectangle {
                                     overflow: elide;
                                 }
                             }
-                            Rectangle {
-                                width: 40px; height: 22px; y: 12px;
+                            if !root.is-persian: Rectangle {
+                                width: 40px; height: 22px; y: (parent.height - self.height) / 2;
                                 border-radius: 11px;
                                 background: root.strip-styles ? Tokens.qc-warn : Tokens.bg-raised;
                                 Rectangle {
@@ -292,7 +305,7 @@ export component ExportSheet inherits Rectangle {
                                     y: 2px;
                                     width: 18px; height: 18px;
                                     border-radius: 9px;
-                                    background: Tokens.text-primary;
+                                    background: root.strip-styles ? Tokens.text-on-primary : Tokens.text-secondary;
                                     animate x { duration: 120ms; easing: ease-out; }
                                 }
                             }
@@ -313,7 +326,7 @@ export component ExportSheet inherits Rectangle {
                                 border-width: 1px;
                                 border-color: root.txt-include-timecodes ? Tokens.focus-ring : Tokens.border-hairline;
                                 Text {
-                                    text: root.is-persian ? "متن + زمان‌بندی (پیش‌فرض)" : "With timecodes (Default)";
+                                    text: root.is-persian ? "متن + زمان‌بندی · پیش‌فرض" : "With timecodes (Default)";
                                     font-family: root.ui-font-family;
                                     font-size: 11px;
                                     font-weight: root.txt-include-timecodes ? 600 : 400;
@@ -330,7 +343,7 @@ export component ExportSheet inherits Rectangle {
                                 border-width: 1px;
                                 border-color: !root.txt-include-timecodes ? Tokens.focus-ring : Tokens.border-hairline;
                                 Text {
-                                    text: root.is-persian ? "فقط متن (ساده)" : "Text only";
+                                    text: root.is-persian ? "فقط متن · ساده" : "Text only";
                                     font-family: root.ui-font-family;
                                     font-size: 11px;
                                     font-weight: !root.txt-include-timecodes ? 600 : 400;
@@ -474,7 +487,7 @@ export component ExportSheet inherits Rectangle {
                     }
 
                     // Output Folder Picker
-                    Text { text: root.is-persian ? "مسیر ذخیره (هر پوشه‌ای)" : "Destination folder"; font-family: root.ui-font-family; font-size: 12px; color: Tokens.text-muted; horizontal-alignment: root.is-persian ? right : left; }
+                    Text { text: root.is-persian ? "مسیر ذخیره فایل" : "Destination folder"; font-family: root.ui-font-family; font-size: 12px; color: Tokens.text-muted; horizontal-alignment: root.is-persian ? right : left; }
                     Rectangle {
                         height: 48px;
                         border-radius: Tokens.radius-md;
@@ -508,6 +521,7 @@ export component ExportSheet inherits Rectangle {
                         font-family: root.ui-font-family;
                         font-size: 12px;
                         color: root.export-ok ? Tokens.qc-ok : Tokens.qc-err-text;
+                        horizontal-alignment: root.is-persian ? right : left;
                         wrap: word-wrap;
                     }
                 }

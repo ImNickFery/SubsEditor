@@ -14,7 +14,7 @@ use std::fs;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use subcore::encoding::{Encoding, decode_auto};
@@ -58,6 +58,16 @@ impl OutputContainer {
             Self::Mp4 => "mp4",
             Self::Mov => "mov",
             Self::Ts => "ts",
+        }
+    }
+
+    /// Explicit FFmpeg `-f` muxer name (ensures temp output paths write the exact container format).
+    pub fn ffmpeg_format(self) -> &'static str {
+        match self {
+            Self::Mkv => "matroska",
+            Self::Mp4 => "mp4",
+            Self::Mov => "mov",
+            Self::Ts => "mpegts",
         }
     }
 
@@ -146,8 +156,17 @@ pub fn detect_subtitle_lang_idx(path: &Path, fallback_persian: bool) -> i32 {
     }
 
     if let Ok(raw) = fs::read(path) {
-        let sample_len = raw.len().min(4096);
-        if let Ok(decoded) = decode_auto(&raw[..sample_len]) {
+        let sample = if raw.len() <= 8192 {
+            &raw[..]
+        } else {
+            let mut end = 4096;
+            // Backtrack out of any trailing UTF-8 continuation bytes so valid UTF-8 isn't split mid-char
+            while end > 0 && end < raw.len() && (raw[end] & 0xC0) == 0x80 {
+                end -= 1;
+            }
+            &raw[..end]
+        };
+        if let Ok(decoded) = decode_auto(sample) {
             return detect_text_lang_idx(&decoded.text, fallback_persian);
         }
     }
@@ -367,12 +386,27 @@ pub fn resolve_safe_output_path(
 
     let dest = output_dir.join(&name);
 
-    // Prevent FFmpeg in-place corruption when destination matches source file.
-    let same_path = match (fs::canonicalize(input_video), fs::canonicalize(&dest)) {
+    // Prevent FFmpeg in-place corruption when destination matches source file
+    // (including Unix inode aliases and case-insensitive filesystems such as Android /sdcard FUSE & Windows).
+    let same_canon = match (fs::canonicalize(input_video), fs::canonicalize(&dest)) {
         (Ok(a), Ok(b)) => a == b,
-        _ => dest == input_video,
+        _ => false,
     };
-    if same_path {
+    #[cfg(unix)]
+    let same_inode = {
+        use std::os::unix::fs::MetadataExt;
+        match (fs::metadata(input_video), fs::metadata(&dest)) {
+            (Ok(a), Ok(b)) => a.dev() == b.dev() && a.ino() == b.ino(),
+            _ => false,
+        }
+    };
+    #[cfg(not(unix))]
+    let same_inode = false;
+    let same_ci = dest == input_video
+        || dest
+            .to_string_lossy()
+            .eq_ignore_ascii_case(&input_video.to_string_lossy());
+    if same_canon || same_inode || same_ci {
         let stem = Path::new(&name)
             .file_stem()
             .and_then(|s| s.to_str())
@@ -549,11 +583,23 @@ pub fn build_mux_args(
 
     match container {
         OutputContainer::Mkv => {
+            let mut mov_text_indices: Vec<usize> = Vec::new();
             if keep_existing_subs {
-                args.push("-map".to_string());
-                args.push("0:s?".to_string());
-                existing_kept_subs = probe.map(|p| p.sub_tracks.len()).unwrap_or(0);
-                mapped_any_existing_sub = existing_kept_subs > 0;
+                if let Some(p) = probe {
+                    args.push("-map".to_string());
+                    args.push("0:s?".to_string());
+                    for (i, track) in p.sub_tracks.iter().enumerate() {
+                        if track.codec.eq_ignore_ascii_case("mov_text") {
+                            mov_text_indices.push(i);
+                        }
+                    }
+                    existing_kept_subs = p.sub_tracks.len();
+                    mapped_any_existing_sub = existing_kept_subs > 0;
+                } else if effective_attached.is_empty() {
+                    args.push("-map".to_string());
+                    args.push("0:s?".to_string());
+                    mapped_any_existing_sub = true;
+                }
             }
             args.push("-map".to_string());
             args.push("0:t?".to_string());
@@ -565,6 +611,11 @@ pub fn build_mux_args(
             args.push("0".to_string());
             args.push("-c".to_string());
             args.push("copy".to_string());
+            // Matroska does not accept MP4 `mov_text` (tx3g) streams raw; transcode those tracks to SRT.
+            for idx in mov_text_indices {
+                args.push(format!("-c:s:{idx}"));
+                args.push("srt".to_string());
+            }
             let _ = mapped_any_existing_sub;
         }
         OutputContainer::Mp4 | OutputContainer::Mov => {
@@ -643,6 +694,8 @@ pub fn build_mux_args(
 
     args.push("-max_muxing_queue_size".to_string());
     args.push("1024".to_string());
+    args.push("-f".to_string());
+    args.push(container.ffmpeg_format().to_string());
     args.push(output.to_string_lossy().to_string());
 
     (args, skipped_bitmap_subs)
@@ -711,20 +764,26 @@ fn parse_progress_line(
     }
 }
 
+static MUX_TMP_SEQ: AtomicU64 = AtomicU64::new(1);
+
 fn execute_ffmpeg_job(
     args: &[String],
-    output_path: &Path,
+    temp_output_path: &Path,
+    final_output_path: &Path,
     duration_ms: i64,
     attached_sub_count: usize,
     skipped_bitmap_subs: usize,
     cancel: &VideoJobCancelHandle,
     mut on_progress: impl FnMut(VideoJobProgress),
 ) -> VideoJobOutcome {
+    if cancel.is_cancelled() {
+        return VideoJobOutcome::Cancelled;
+    }
     let Some(ff) = find_ffmpeg_path() else {
         return VideoJobOutcome::Failed("FFmpeg binary is not available on this device".to_string());
     };
 
-    if let Some(parent) = output_path.parent()
+    if let Some(parent) = final_output_path.parent()
         && let Err(e) = fs::create_dir_all(parent)
     {
         return VideoJobOutcome::Failed(format!("Cannot create output folder: {e}"));
@@ -750,7 +809,7 @@ fn execute_ffmpeg_job(
     }
     if cancel.is_cancelled() {
         cancel.cancel();
-        let _ = fs::remove_file(output_path);
+        let _ = fs::remove_file(temp_output_path);
         return VideoJobOutcome::Cancelled;
     }
 
@@ -803,16 +862,23 @@ fn execute_ffmpeg_job(
     let stderr_lines = stderr_thread.join().unwrap_or_default();
 
     if cancel.is_cancelled() {
-        let _ = fs::remove_file(output_path);
+        let _ = fs::remove_file(temp_output_path);
         return VideoJobOutcome::Cancelled;
     }
 
     let ok = status.is_some_and(|s| s.success());
-    if ok && output_path.exists() {
-        let bytes = fs::metadata(output_path).map(|m| m.len()).unwrap_or(0);
+    if ok && temp_output_path.exists() {
+        let bytes = fs::metadata(temp_output_path).map(|m| m.len()).unwrap_or(0);
         if bytes > 0 {
+            if fs::rename(temp_output_path, final_output_path).is_err() {
+                if let Err(e) = fs::copy(temp_output_path, final_output_path) {
+                    let _ = fs::remove_file(temp_output_path);
+                    return VideoJobOutcome::Failed(format!("Cannot finalize output file: {e}"));
+                }
+                let _ = fs::remove_file(temp_output_path);
+            }
             return VideoJobOutcome::Success {
-                output_path: output_path.to_path_buf(),
+                output_path: final_output_path.to_path_buf(),
                 bytes,
                 elapsed_ms: started.elapsed().as_millis() as u64,
                 attached_sub_count,
@@ -821,7 +887,7 @@ fn execute_ffmpeg_job(
         }
     }
 
-    let _ = fs::remove_file(output_path);
+    let _ = fs::remove_file(temp_output_path);
     let diag = stderr_lines
         .last()
         .cloned()
@@ -843,6 +909,9 @@ pub fn run_video_mux_blocking(
     cancel: &VideoJobCancelHandle,
     on_progress: impl FnMut(VideoJobProgress),
 ) -> VideoJobOutcome {
+    if cancel.is_cancelled() {
+        return VideoJobOutcome::Cancelled;
+    }
     if !req.input_video.exists() {
         return VideoJobOutcome::Failed("Input video file does not exist".to_string());
     }
@@ -865,6 +934,9 @@ pub fn run_video_mux_blocking(
     // Prepare every queued subtitle track (UTF-8 normalization / format conversion) before launching FFmpeg.
     let mut prepared_guards = Vec::with_capacity(req.attach_tracks.len());
     for (idx, track) in req.attach_tracks.iter().enumerate() {
+        if cancel.is_cancelled() {
+            return VideoJobOutcome::Cancelled;
+        }
         let prep = match &track.source {
             SoftsubSource::File(p) => prepare_subtitle_file_for_mux(p, temp_dir, idx),
             SoftsubSource::InMemory {
@@ -876,6 +948,10 @@ pub fn run_video_mux_blocking(
             Ok(p) => prepared_guards.push(p),
             Err(e) => return VideoJobOutcome::Failed(e),
         }
+    }
+
+    if cancel.is_cancelled() {
+        return VideoJobOutcome::Cancelled;
     }
 
     let probe = req
@@ -895,10 +971,20 @@ pub fn run_video_mux_blocking(
         })
         .collect();
 
+    // Write into a unique sibling temp file and only swap over `output_path` after verified success,
+    // so cancelling or failing NEVER destroys an existing destination file.
+    let seq = MUX_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let fname = output_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("output");
+    let temp_output_path =
+        output_path.with_file_name(format!(".{fname}.subs_mux_tmp.{}.{seq}", std::process::id()));
+
     let (args, skipped) = build_mux_args(
         &req.input_video,
         &meta_refs,
-        &output_path,
+        &temp_output_path,
         req.container,
         req.keep_existing_subs,
         probe.as_ref(),
@@ -906,6 +992,7 @@ pub fn run_video_mux_blocking(
 
     let outcome = execute_ffmpeg_job(
         &args,
+        &temp_output_path,
         &output_path,
         duration_ms,
         meta_refs.len(),

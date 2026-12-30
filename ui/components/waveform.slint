@@ -29,10 +29,13 @@ export component WaveformTimeline inherits Rectangle {
     callback toggle-snap-cut();
     callback toggle-snap-vad();
     callback scrub-ratio(float);
+    callback scroll-timeline-down();
     callback scroll-timeline(float);
+    callback scroll-timeline-up();
     callback waveform-down(float, float);
     callback waveform-move(float);
     callback waveform-up();
+    callback waveform-cancel();
     callback waveform-resized(int, int);
 
     init => {
@@ -290,8 +293,10 @@ export component WaveformTimeline inherits Rectangle {
                             Math.clamp(self.mouse-x / Math.max(1px, parent.width), 0.0, 1.0),
                             (self.mouse-y - 20px) / Math.max(1px, parent.height - 20px)
                         );
-                    } else if (ev.kind == PointerEventKind.up || ev.kind == PointerEventKind.cancel) {
+                    } else if (ev.kind == PointerEventKind.up) {
                         root.waveform-up();
+                    } else if (ev.kind == PointerEventKind.cancel) {
+                        root.waveform-cancel();
                     }
                 }
                 moved => {
@@ -303,7 +308,7 @@ export component WaveformTimeline inherits Rectangle {
 
             // Compact ±20s live sliding-window waveform toggle pill (placed above TouchArea so tap works cleanly)
             if root.is-online: Rectangle {
-                width: owf-pill-row.preferred-width + 14px;
+                width: owf-pill-row.preferred-width;
                 height: 18px;
                 x: Math.max(4px, parent.width - self.width - 5px);
                 y: 23px;
@@ -372,8 +377,13 @@ export component WaveformTimeline inherits Rectangle {
                     }
 
                     wf-sb-ta := TouchArea {
-                        clicked => {
-                            root.scroll-timeline(Math.clamp(self.mouse-x / Math.max(1px, parent.width), 0.0, 1.0));
+                        pointer-event(ev) => {
+                            if (ev.kind == PointerEventKind.down) {
+                                root.scroll-timeline-down();
+                                root.scroll-timeline(Math.clamp(self.mouse-x / Math.max(1px, parent.width), 0.0, 1.0));
+                            } else if (ev.kind == PointerEventKind.up || ev.kind == PointerEventKind.cancel) {
+                                root.scroll-timeline-up();
+                            }
                         }
                         moved => {
                             if (self.pressed) {
@@ -383,7 +393,7 @@ export component WaveformTimeline inherits Rectangle {
                     }
                 }
 
-                // Mini - 1.0x + zoom controls right next to scrollbar in compact Browse mode
+                // Mini - 1.0x + zoom controls right next to scrollbar in compact Browse mode (fixed dark-stage colors)
                 if root.compact: HorizontalLayout {
                     width: 78px;
                     padding-right: 4px;
@@ -392,8 +402,8 @@ export component WaveformTimeline inherits Rectangle {
                     Rectangle {
                         width: 22px; height: 16px; y: 2px;
                         border-radius: 3px;
-                        background: czout.pressed ? Tokens.bg-active : Tokens.bg-raised;
-                        Text { text: "-"; font-size: 11px; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; }
+                        background: czout.pressed ? #2c3340 : #1b1f26;
+                        Text { text: "-"; font-size: 11px; color: #e4e4e7; horizontal-alignment: center; vertical-alignment: center; }
                         czout := TouchArea { clicked => { root.zoom-out(); } }
                     }
                     Text {
@@ -407,8 +417,8 @@ export component WaveformTimeline inherits Rectangle {
                     Rectangle {
                         width: 22px; height: 16px; y: 2px;
                         border-radius: 3px;
-                        background: czin.pressed ? Tokens.bg-active : Tokens.bg-raised;
-                        Text { text: "+"; font-size: 11px; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; }
+                        background: czin.pressed ? #2c3340 : #1b1f26;
+                        Text { text: "+"; font-size: 11px; color: #e4e4e7; horizontal-alignment: center; vertical-alignment: center; }
                         czin := TouchArea { clicked => { root.zoom-in(); } }
                     }
                 }

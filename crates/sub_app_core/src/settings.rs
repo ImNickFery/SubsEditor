@@ -431,7 +431,10 @@ pub fn format_subtitle_display_bidi(
             }
             let has_rtl = clean.chars().any(is_strong_rtl);
             let has_ltr = clean.chars().any(is_strong_ltr);
-            let line_is_rtl = has_rtl || (is_rtl && !has_ltr);
+            // Respect explicit LTR (`!is_rtl`): never flip an LTR English line containing one loanword
+            // into RTL! Only treat a line as RTL when the cue is RTL (and not purely Latin) OR when
+            // the line's own first strong character is RTL while `is_rtl` is true.
+            let line_is_rtl = is_rtl && (has_rtl || !has_ltr);
             if line_is_rtl {
                 if player_ltr_punct_preview {
                     format!("{LRE}{clean}{PDF}")
@@ -597,13 +600,14 @@ impl AppSettings {
 
     /// Serializes settings into a tiny dependency-free UTF-8 `key=value` format.
     pub fn encode(&self) -> String {
+        let clean = |s: &str| s.replace(['\r', '\n'], "");
         format!(
             "ui_persian={}\nui_font_fa={}\nui_font_en={}\nsub_font_fa={}\nsub_font_en={}\nsub_dir_mode={}\nrtl_player_punct_preview={}\nauto_inherit_ref_style={}\nfollow_timeline={}\neditor_auto_correct={}\nplayback_quality={}\ntheme_mode={}\nui_scale={}\nnav_bar_top={}\nwaveform_above_video={}\nswap_bar_sides={}\nref_below_editor={}\nauto_check_updates={}\nupdate_url={}\nupdate_token={}\n",
             self.ui_persian,
-            self.ui_font_fa,
-            self.ui_font_en,
-            self.sub_font_fa,
-            self.sub_font_en,
+            clean(&self.ui_font_fa),
+            clean(&self.ui_font_en),
+            clean(&self.sub_font_fa),
+            clean(&self.sub_font_en),
             self.sub_dir_mode.as_str(),
             self.rtl_player_punct_preview,
             self.auto_inherit_ref_style,
@@ -617,8 +621,8 @@ impl AppSettings {
             self.swap_bar_sides,
             self.ref_below_editor,
             self.auto_check_updates,
-            self.update_url,
-            self.update_token,
+            clean(&self.update_url),
+            clean(&self.update_token),
         )
     }
 

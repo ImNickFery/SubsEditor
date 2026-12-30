@@ -101,14 +101,27 @@ export component VideoToolsSheet inherits Rectangle {
         TouchArea {}
 
         VerticalLayout {
-            // Top Header
+            // Top Header (RTL-mirrored)
             Rectangle {
                 height: 50px;
                 background: Tokens.bg-deep;
                 HorizontalLayout {
-                    padding-left: 14px;
-                    padding-right: 4px;
+                    padding-left: root.is-persian ? 4px : 14px;
+                    padding-right: root.is-persian ? 14px : 4px;
                     spacing: 8px;
+
+                    if root.is-persian: Rectangle {
+                        width: 46px; height: 46px;
+                        y: (parent.height - self.height) / 2;
+                        CloseIcon {
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            icon-color: root.is-running ? Tokens.text-muted : Tokens.text-secondary;
+                        }
+                        TouchArea {
+                            clicked => { root.close(); }
+                        }
+                    }
 
                     if !root.is-persian: FilmIcon {
                         width: 18px; height: 18px;
@@ -117,7 +130,7 @@ export component VideoToolsSheet inherits Rectangle {
                     }
 
                     Text {
-                        text: root.is-persian ? "ابزارهای ویدیو (FFmpeg)" : "Video Tools (FFmpeg)";
+                        text: root.is-persian ? "ابزارهای ویدیو · FFmpeg" : "Video Tools (FFmpeg)";
                         font-family: root.ui-font-family;
                         font-size: 15px;
                         font-weight: 600;
@@ -125,6 +138,7 @@ export component VideoToolsSheet inherits Rectangle {
                         vertical-alignment: center;
                         horizontal-stretch: 1;
                         horizontal-alignment: root.is-persian ? right : left;
+                        overflow: elide;
                     }
 
                     if root.is-persian: FilmIcon {
@@ -133,8 +147,9 @@ export component VideoToolsSheet inherits Rectangle {
                         icon-color: Tokens.text-primary;
                     }
 
-                    Rectangle {
-                        width: 48px; height: 48px;
+                    if !root.is-persian: Rectangle {
+                        width: 46px; height: 46px;
+                        y: (parent.height - self.height) / 2;
                         CloseIcon {
                             x: (parent.width - self.width) / 2;
                             y: (parent.height - self.height) / 2;
@@ -191,7 +206,7 @@ export component VideoToolsSheet inherits Rectangle {
                         animate background, border-color { duration: 140ms; easing: ease-out; }
                         Text {
                             text: root.is-persian
-                                ? (root.attached-subs.length > 0 ? ("سافت‌ساب (" + root.attached-subs.length + ")") : "سافت‌ساب")
+                                ? (root.attached-subs.length > 0 ? ("سافت‌ساب · " + root.attached-subs.length) : "سافت‌ساب")
                                 : (root.attached-subs.length > 0 ? ("Softsub (" + root.attached-subs.length + ")") : "Softsub");
                             font-family: root.ui-font-family;
                             font-size: 12px;
@@ -199,6 +214,7 @@ export component VideoToolsSheet inherits Rectangle {
                             color: root.mode == 1 ? Tokens.text-primary : Tokens.text-secondary;
                             horizontal-alignment: center;
                             vertical-alignment: center;
+                            overflow: elide;
                         }
                         TouchArea {
                             enabled: !root.is-running;
@@ -281,6 +297,7 @@ export component VideoToolsSheet inherits Rectangle {
                                     color: Tokens.text-primary;
                                     horizontal-stretch: 1;
                                     vertical-alignment: center;
+                                    overflow: elide;
                                     horizontal-alignment: root.is-persian ? right : left;
                                 }
                                 if root.has-project-video: Rectangle {
@@ -398,7 +415,7 @@ export component VideoToolsSheet inherits Rectangle {
                                 spacing: 6px;
                                 Text {
                                     text: root.is-persian
-                                        ? ("۲. زیرنویس‌ها (" + root.attached-subs.length + ")")
+                                        ? ("۲. زیرنویس‌ها · " + root.attached-subs.length)
                                         : ("2. Subtitles (" + root.attached-subs.length + ")");
                                     font-family: root.ui-font-family;
                                     font-size: 13px;
@@ -406,6 +423,7 @@ export component VideoToolsSheet inherits Rectangle {
                                     color: Tokens.text-primary;
                                     horizontal-stretch: 1;
                                     vertical-alignment: center;
+                                    overflow: elide;
                                     horizontal-alignment: root.is-persian ? right : left;
                                 }
 
@@ -465,7 +483,7 @@ export component VideoToolsSheet inherits Rectangle {
                                 Text {
                                     x: 10px; width: parent.width - 20px; height: parent.height;
                                     text: root.is-persian
-                                        ? "می‌توانید هم‌زمان چند زیرنویس (فارسی، انگلیسی، ASS، SRT، Win-1256) اضافه کنید"
+                                        ? "می‌توانید هم‌زمان چند زیرنویس فارسی، انگلیسی، ASS، SRT و Win-1256 اضافه کنید"
                                         : "Add one or multiple subtitles (SRT, ASS, VTT, SBV — auto Win-1256 → UTF-8)";
                                     font-family: root.ui-font-family;
                                     font-size: 11px;
@@ -626,7 +644,7 @@ export component VideoToolsSheet inherits Rectangle {
                         spacing: 6px;
                         Text {
                             text: root.mode == 2
-                                ? (root.is-persian ? "۳. ظرف فرمت خروجی (ریماکس هم‌زمان)" : "3. Output container (simultaneous remux)")
+                                ? (root.is-persian ? "۳. ظرف فرمت خروجی · ریماکس هم‌زمان" : "3. Output container (simultaneous remux)")
                                 : (root.is-persian ? "ظرف فرمت خروجی" : "Output container format");
                             font-family: root.ui-font-family;
                             font-size: 12px;
@@ -900,13 +918,13 @@ export component VideoToolsSheet inherits Rectangle {
                         animate background { duration: 130ms; easing: ease-out; }
                         Text {
                             text: root.mode == 0
-                                ? (root.is-persian ? "شروع ریماکس (بدون افت کیفیت)" : "Start Lossless Remux")
+                                ? (root.is-persian ? "شروع ریماکس بدون افت کیفیت" : "Start Lossless Remux")
                                 : (root.mode == 1
                                     ? (root.is-persian
                                         ? (root.attached-subs.length > 0 ? ("چسباندن " + root.attached-subs.length + " زیرنویس به فیلم") : "ابتدا زیرنویس اضافه کنید")
                                         : (root.attached-subs.length > 0 ? ("Attach " + root.attached-subs.length + " Softsub(s) to Video") : "Add at least one subtitle"))
                                     : (root.is-persian
-                                        ? (root.attached-subs.length > 0 ? ("اجرای ترکیبی (ریماکس + " + root.attached-subs.length + " زیرنویس)") : "اجرای ترکیبی (ریماکس)")
+                                        ? (root.attached-subs.length > 0 ? ("اجرای ترکیبی · ریماکس + " + root.attached-subs.length + " زیرنویس") : "اجرای ترکیبی · ریماکس")
                                         : (root.attached-subs.length > 0 ? ("Run Combined (Remux + " + root.attached-subs.length + " sub)") : "Run Combined (Remux)")));
                             font-family: root.ui-font-family;
                             font-size: 13px;
@@ -914,6 +932,7 @@ export component VideoToolsSheet inherits Rectangle {
                             color: root.ready-to-start ? Tokens.text-on-primary : Tokens.text-muted;
                             horizontal-alignment: center;
                             vertical-alignment: center;
+                            overflow: elide;
                         }
                         start-ta := TouchArea {
                             enabled: root.ready-to-start;

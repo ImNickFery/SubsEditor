@@ -62,34 +62,47 @@ pub struct SearchReport {
 }
 
 fn build_tag_mask(text: &str) -> Vec<bool> {
-    let mut mask = vec![false; text.len()];
-    let mut in_angle = false;
-    let mut in_brace = false;
-    for (idx, b) in text.bytes().enumerate() {
-        if b == b'<' {
-            in_angle = true;
-        } else if b == b'{' {
-            in_brace = true;
+    let bytes = text.as_bytes();
+    let mut mask = vec![false; bytes.len()];
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'<'
+            && let Some(rel) = text[i + 1..].find('>')
+        {
+            let end = i + 1 + rel;
+            // Only mask real tag spans (not stray `<3` followed much later by unrelated `>`)
+            if !text[i + 1..end].contains('<') {
+                for m in &mut mask[i..=end] {
+                    *m = true;
+                }
+                i = end + 1;
+                continue;
+            }
+        } else if bytes[i] == b'{'
+            && let Some(rel) = text[i + 1..].find('}')
+        {
+            let end = i + 1 + rel;
+            if !text[i + 1..end].contains('{') {
+                for m in &mut mask[i..=end] {
+                    *m = true;
+                }
+                i = end + 1;
+                continue;
+            }
         }
-        if in_angle || in_brace {
-            mask[idx] = true;
-        }
-        if b == b'>' {
-            in_angle = false;
-        } else if b == b'}' {
-            in_brace = false;
-        }
+        i += 1;
     }
     mask
 }
 
+/// Returns `true` for Unicode word characters INCLUDING Persian ZWNJ (`\u{200C}`) so whole-word
+/// search treats `"می‌روم"` / `"کتاب‌ها"` as single words instead of splitting at ZWNJ.
+fn is_word_char(ch: char) -> bool {
+    ch.is_alphanumeric() || ch == '_' || ch == '\u{200C}'
+}
+
 fn compile_regex(query: &SearchQuery) -> Result<regex::Regex, String> {
-    let raw = if query.whole_word {
-        format!(r"\b(?:{})\b", query.pattern)
-    } else {
-        query.pattern.clone()
-    };
-    RegexBuilder::new(&raw)
+    RegexBuilder::new(&query.pattern)
         .case_insensitive(!query.case_sensitive)
         .multi_line(true)
         .build()
@@ -101,6 +114,7 @@ fn apply_regex_to_text(
     re: &regex::Regex,
     replacement: &str,
     ignore_tags: bool,
+    whole_word: bool,
 ) -> (usize, String) {
     let tag_mask = if ignore_tags {
         build_tag_mask(text)
@@ -117,11 +131,22 @@ fn apply_regex_to_text(
         };
         let s = m.start();
         let e = m.end();
-        if ignore_tags
-            && s < tag_mask.len()
-            && (tag_mask[s] || (e > s && tag_mask[e.saturating_sub(1)]))
-        {
-            continue;
+        if ignore_tags {
+            let touches_tag = if s < e {
+                tag_mask[s..e.min(tag_mask.len())].iter().any(|&t| t)
+            } else {
+                s < tag_mask.len() && tag_mask[s]
+            };
+            if touches_tag {
+                continue;
+            }
+        }
+        if whole_word {
+            let prev_word = text[..s].chars().next_back().is_some_and(is_word_char);
+            let next_word = text[e..].chars().next().is_some_and(is_word_char);
+            if prev_word || next_word {
+                continue;
+            }
         }
         out.push_str(&text[last..s]);
         let mut expanded = String::new();
@@ -149,8 +174,13 @@ pub fn preview_search(sub: &Subtitle, query: &SearchQuery) -> Result<SearchRepor
     if query.use_regex {
         let re = compile_regex(query)?;
         for (idx, cue) in sub.cues.iter().enumerate() {
-            let (cnt, after) =
-                apply_regex_to_text(&cue.text, &re, &query.replacement, query.ignore_tags);
+            let (cnt, after) = apply_regex_to_text(
+                &cue.text,
+                &re,
+                &query.replacement,
+                query.ignore_tags,
+                query.whole_word,
+            );
             if cnt > 0 {
                 total_matches += cnt;
                 hits.push(SearchHit {
@@ -340,5 +370,41 @@ mod tests {
             ..Default::default()
         };
         assert!(preview_search(&sub, &q).is_err());
+    }
+
+    #[test]
+    fn regex_tag_shield_handles_stray_angle_spanning_tags_and_zwnj_whole_word() {
+        let mut sub = Subtitle::new();
+        sub.push_cue(Timestamp::from_millis(0), Timestamp::from_millis(1000), "2 < 3 and hello");
+        sub.push_cue(Timestamp::from_millis(1000), Timestamp::from_millis(2000), "Hello <i>world</i> friend");
+        sub.push_cue(Timestamp::from_millis(2000), Timestamp::from_millis(3000), "من می‌روم و می روم");
+
+        // Stray '<' must not blind "hello"
+        let q1 = SearchQuery {
+            pattern: "hello".into(),
+            use_regex: true,
+            ignore_tags: true,
+            ..Default::default()
+        };
+        assert_eq!(preview_search(&sub, &q1).unwrap().total_matches, 2);
+
+        // Tag-spanning regex must NOT destroy <i>...</i> when ignore_tags=true
+        let q2 = SearchQuery {
+            pattern: "Hello.*friend".into(),
+            replacement: "X".into(),
+            use_regex: true,
+            ignore_tags: true,
+            ..Default::default()
+        };
+        assert_eq!(preview_search(&sub, &q2).unwrap().total_matches, 0);
+
+        // Whole-word must NOT match "می" inside "می‌روم" (ZWNJ is a word char)
+        let q3 = SearchQuery {
+            pattern: "می".into(),
+            use_regex: true,
+            whole_word: true,
+            ..Default::default()
+        };
+        assert_eq!(preview_search(&sub, &q3).unwrap().total_matches, 1);
     }
 }

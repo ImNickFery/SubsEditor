@@ -81,15 +81,17 @@ export component GuideContentView inherits Rectangle {
                     border-radius: Tokens.radius-md;
                     background: Tokens.bg-card;
                     border-width: 1px;
-                    border-color: is-ch-open ? #4cc38a55 : Tokens.border-hairline;
+                    border-color: is-ch-open ? Tokens.chip-ok-border : Tokens.border-hairline;
                     clip: true;
                     animate border-color { duration: 140ms; easing: ease-out; }
 
                     VerticalLayout {
                         alignment: start;
 
-                        // Chapter Header Row (2-row VerticalLayout prevents wrapped subtitle clipping)
+                        // Chapter Header Row (explicit preferred-height binding avoids Slint conditional-child collapse)
                         Rectangle {
+                            height: ch-hdr.preferred-height;
+                            clip: true;
                             background: ch-ta.pressed ? Tokens.bg-active : (is-ch-open ? Tokens.bg-raised : transparent);
                             animate background { duration: 120ms; }
 
@@ -103,7 +105,7 @@ export component GuideContentView inherits Rectangle {
                                 background: Tokens.qc-ok;
                             }
 
-                            VerticalLayout {
+                            ch-hdr := VerticalLayout {
                                 padding-left: 12px;
                                 padding-right: 12px;
                                 padding-top: 11px;
@@ -134,14 +136,14 @@ export component GuideContentView inherits Rectangle {
                                         height: 26px;
                                         y: (parent.height - self.height) / 2;
                                         border-radius: Tokens.radius-xs;
-                                        background: is-ch-open ? #4cc38a22 : Tokens.bg-raised;
+                                        background: is-ch-open ? Tokens.chip-ok-bg : Tokens.bg-raised;
                                         border-width: 1px;
-                                        border-color: is-ch-open ? #4cc38a66 : Tokens.border-hairline;
+                                        border-color: is-ch-open ? Tokens.chip-ok-border : Tokens.border-hairline;
                                         Text {
                                             text: ch.number;
                                             font-size: 10.5px;
                                             font-weight: 600;
-                                            color: is-ch-open ? Tokens.qc-ok : Tokens.text-secondary;
+                                            color: is-ch-open ? Tokens.chip-ok-text : Tokens.text-secondary;
                                             horizontal-alignment: center;
                                             vertical-alignment: center;
                                         }
@@ -164,14 +166,14 @@ export component GuideContentView inherits Rectangle {
                                         height: 26px;
                                         y: (parent.height - self.height) / 2;
                                         border-radius: Tokens.radius-xs;
-                                        background: is-ch-open ? #4cc38a22 : Tokens.bg-raised;
+                                        background: is-ch-open ? Tokens.chip-ok-bg : Tokens.bg-raised;
                                         border-width: 1px;
-                                        border-color: is-ch-open ? #4cc38a66 : Tokens.border-hairline;
+                                        border-color: is-ch-open ? Tokens.chip-ok-border : Tokens.border-hairline;
                                         Text {
                                             text: ch.number;
                                             font-size: 10.5px;
                                             font-weight: 600;
-                                            color: is-ch-open ? Tokens.qc-ok : Tokens.text-secondary;
+                                            color: is-ch-open ? Tokens.chip-ok-text : Tokens.text-secondary;
                                             horizontal-alignment: center;
                                             vertical-alignment: center;
                                         }
@@ -367,7 +369,7 @@ export component GuideContentView inherits Rectangle {
                                                 border-radius: Tokens.radius-sm;
                                                 background: Tokens.bg-card;
                                                 border-width: 1px;
-                                                border-color: #4cc38a38;
+                                                border-color: Tokens.chip-ok-border;
 
                                                 VerticalLayout {
                                                     padding-left: 10px;

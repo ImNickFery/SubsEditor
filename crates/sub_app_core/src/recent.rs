@@ -42,7 +42,8 @@ pub struct RecentProject {
 impl RecentProject {
     /// Returns translation progress percentage in `0..=100`.
     pub fn progress_percent(&self) -> i32 {
-        (self.translated_count * 100)
+        self.translated_count
+            .saturating_mul(100)
             .checked_div(self.cue_count)
             .unwrap_or(0)
             .min(100) as i32
@@ -121,15 +122,25 @@ impl RecentProject {
     }
 }
 
-/// Computes a deterministic, filesystem-safe autosave filename for a project key.
-pub fn stable_autosave_filename(project_id: &str) -> String {
+/// Computes a deterministic, filesystem-safe autosave filename for a project key with extension `ext`.
+pub fn stable_autosave_filename_with_ext(project_id: &str, ext: &str) -> String {
     // 64-bit FNV-1a hash
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for b in project_id.as_bytes() {
         hash ^= u64::from(*b);
         hash = hash.wrapping_mul(0x0100_0000_01b3);
     }
-    format!("proj_{hash:016x}.srt")
+    let safe_ext = match ext.trim().to_ascii_lowercase().as_str() {
+        "ass" | "ssa" => "ass",
+        "vtt" => "vtt",
+        _ => "srt",
+    };
+    format!("proj_{hash:016x}.{safe_ext}")
+}
+
+/// Computes a deterministic, filesystem-safe `.srt` autosave filename for a project key.
+pub fn stable_autosave_filename(project_id: &str) -> String {
+    stable_autosave_filename_with_ext(project_id, "srt")
 }
 
 /// Inserts or promotes `item` to index `0`, deduplicating by `id` or non-empty `sub_path`.

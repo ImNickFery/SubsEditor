@@ -50,25 +50,24 @@ export component SearchSheet inherits Rectangle {
         TouchArea {}
 
         VerticalLayout {
-            // Header
+            // Header (RTL-mirrored)
             Rectangle {
                 height: 50px;
                 background: Tokens.bg-deep;
                 HorizontalLayout {
-                    padding-left: 14px;
-                    padding-right: 6px;
+                    padding-left: root.is-persian ? 6px : 14px;
+                    padding-right: root.is-persian ? 14px : 6px;
                     spacing: 8px;
-                    SearchIcon { y: (parent.height - self.height) / 2; icon-color: Tokens.qc-ok; }
-                    Text {
-                        text: root.is-persian ? "جستجو و جایگزینی (Regex)" : "Find & Replace / Regex";
-                        font-family: root.ui-font-family;
-                        font-size: 14px;
-                        font-weight: 500;
-                        color: Tokens.text-primary;
-                        vertical-alignment: center;
-                        horizontal-stretch: 1;
+                    if root.is-persian: Rectangle {
+                        width: 40px; height: 40px; y: 5px;
+                        CloseIcon {
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            icon-color: Tokens.text-secondary;
+                        }
+                        TouchArea { clicked => { root.close(); } }
                     }
-                    if root.total-matches > 0: Rectangle {
+                    if root.is-persian && root.total-matches > 0: Rectangle {
                         height: 24px;
                         y: 13px;
                         border-radius: 12px;
@@ -79,7 +78,7 @@ export component SearchSheet inherits Rectangle {
                             padding-left: 8px;
                             padding-right: 8px;
                             Text {
-                                text: root.total-matches + (root.is-persian ? " مورد" : " hits");
+                                text: root.total-matches + " مورد";
                                 font-family: root.ui-font-family;
                                 font-size: 11px;
                                 color: Tokens.chip-ok-text;
@@ -87,7 +86,39 @@ export component SearchSheet inherits Rectangle {
                             }
                         }
                     }
-                    Rectangle {
+                    if !root.is-persian: SearchIcon { y: (parent.height - self.height) / 2; icon-color: Tokens.qc-ok; }
+                    Text {
+                        text: root.is-persian ? "جستجو و جایگزینی · Regex" : "Find & Replace / Regex";
+                        font-family: root.ui-font-family;
+                        font-size: 14px;
+                        font-weight: 500;
+                        color: Tokens.text-primary;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        horizontal-alignment: root.is-persian ? right : left;
+                        overflow: elide;
+                    }
+                    if root.is-persian: SearchIcon { y: (parent.height - self.height) / 2; icon-color: Tokens.qc-ok; }
+                    if !root.is-persian && root.total-matches > 0: Rectangle {
+                        height: 24px;
+                        y: 13px;
+                        border-radius: 12px;
+                        background: Tokens.chip-ok-bg;
+                        border-width: 1px;
+                        border-color: Tokens.chip-ok-border;
+                        HorizontalLayout {
+                            padding-left: 8px;
+                            padding-right: 8px;
+                            Text {
+                                text: root.total-matches + " hits";
+                                font-family: root.ui-font-family;
+                                font-size: 11px;
+                                color: Tokens.chip-ok-text;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                    if !root.is-persian: Rectangle {
                         width: 40px; height: 40px; y: 5px;
                         CloseIcon {
                             x: (parent.width - self.width) / 2;
@@ -135,9 +166,11 @@ export component SearchSheet inherits Rectangle {
                                 width: parent.width;
                                 height: parent.height;
                                 text <=> root.find-text;
+                                font-family: root.ui-font-family;
                                 font-size: 13px;
                                 color: Tokens.text-primary;
                                 single-line: true;
+                                horizontal-alignment: root.is-persian ? right : left;
                                 vertical-alignment: center;
                                 edited => { root.query-changed(self.text, root.replace-text); }
                             }
@@ -174,9 +207,11 @@ export component SearchSheet inherits Rectangle {
                                 width: parent.width;
                                 height: parent.height;
                                 text <=> root.replace-text;
+                                font-family: root.ui-font-family;
                                 font-size: 13px;
                                 color: Tokens.text-primary;
                                 single-line: true;
+                                horizontal-alignment: root.is-persian ? right : left;
                                 vertical-alignment: center;
                                 edited => { root.query-changed(root.find-text, self.text); }
                             }
@@ -267,10 +302,10 @@ export component SearchSheet inherits Rectangle {
                         Text {
                             text: root.selected-hit-cues == root.total-hit-cues
                                 ? (root.is-persian
-                                    ? ("جایگزینی همه (" + root.selected-matches + ")")
+                                    ? ("جایگزینی همه · " + root.selected-matches)
                                     : ("Replace All (" + root.selected-matches + ")"))
                                 : (root.is-persian
-                                    ? ("جایگزینی انتخاب‌شده‌ها (" + root.selected-matches + ")")
+                                    ? ("جایگزینی انتخابی · " + root.selected-matches)
                                     : ("Replace Selected (" + root.selected-matches + ")"));
                             font-family: root.ui-font-family;
                             font-size: 12px;
@@ -345,6 +380,7 @@ export component SearchSheet inherits Rectangle {
                     font-family: root.ui-font-family;
                     font-size: 11px;
                     color: root.search-is-error ? Tokens.qc-err-text : Tokens.qc-ok;
+                    horizontal-alignment: root.is-persian ? right : left;
                     wrap: word-wrap;
                 }
             }
@@ -444,7 +480,7 @@ export component SearchSheet inherits Rectangle {
                                         wrap: word-wrap;
                                     }
                                     if !h.selected && h.has-diff: Text {
-                                        text: root.is-persian ? "بدون تغییر (رد می‌شود)" : "Skipped (kept unchanged)";
+                                        text: root.is-persian ? "بدون تغییر · رد می‌شود" : "Skipped (kept unchanged)";
                                         font-family: root.ui-font-family;
                                         font-size: 10px;
                                         color: Tokens.text-muted;
