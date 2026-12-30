@@ -2198,8 +2198,11 @@ mod tests {
         assert_eq!(parse_range_header("bytes=200-100", Some(1000)), None);
     }
 
+    static TEST_PROXY_LOCK: Mutex<()> = Mutex::new(());
+
     #[test]
     fn end_to_end_local_range_proxy_and_html_rejection() {
+        let _proxy_guard = TEST_PROXY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         // Tiny mock upstream server serving 16KB synthetic binary bytes with HTTP Range + 1 HTML route
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -2312,6 +2315,7 @@ mod tests {
 
     #[test]
     fn basic_auth_401_challenge_and_unknown_total_size_handled_cleanly() {
+        let _proxy_guard = TEST_PROXY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let payload: Vec<u8> = (0u32..4_096).map(|i| (i % 199) as u8).collect();
