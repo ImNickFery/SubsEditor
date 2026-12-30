@@ -1239,6 +1239,11 @@ mod tests {
         clock.update_audio_anchor(500.0);
         let t3 = clock.media_elapsed_ms(5.0);
         assert!((500..=950).contains(&t3));
+
+        // Audio EOF handoff to video-only continues monotonically from the last position
+        clock.transition_to_video_only();
+        let t4 = clock.media_elapsed_ms(1.0);
+        assert!(t4 >= t3);
     }
 
     #[test]

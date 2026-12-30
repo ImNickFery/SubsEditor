@@ -768,8 +768,7 @@ static MUX_TMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
 fn execute_ffmpeg_job(
     args: &[String],
-    temp_output_path: &Path,
-    final_output_path: &Path,
+    (temp_output_path, final_output_path): (&Path, &Path),
     duration_ms: i64,
     attached_sub_count: usize,
     skipped_bitmap_subs: usize,
@@ -992,8 +991,7 @@ pub fn run_video_mux_blocking(
 
     let outcome = execute_ffmpeg_job(
         &args,
-        &temp_output_path,
-        &output_path,
+        (&temp_output_path, &output_path),
         duration_ms,
         meta_refs.len(),
         skipped,
