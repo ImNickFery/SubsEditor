@@ -9341,7 +9341,11 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                             rt.spans[li].text.push_str(" ♪");
                         }
                     }
-                    if prefers_ass { rt.to_ass() } else { rt.to_srt() }
+                    if prefers_ass {
+                        rt.to_ass_text()
+                    } else {
+                        rt.to_srt_html()
+                    }
                 } else {
                     let mut clean = env.clean_text.clone();
                     if clean.starts_with("♪ ") && clean.ends_with(" ♪") && clean.len() > 6 {
@@ -9374,7 +9378,11 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                             rt.spans[fi].text = format!("- {}", rt.spans[fi].text);
                         }
                     }
-                    if prefers_ass { rt.to_ass() } else { rt.to_srt() }
+                    if prefers_ass {
+                        rt.to_ass_text()
+                    } else {
+                        rt.to_srt_html()
+                    }
                 } else {
                     let mut clean = env.clean_text.clone();
                     if let Some(stripped) = clean.strip_prefix("- ") {
