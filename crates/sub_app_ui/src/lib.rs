@@ -5444,20 +5444,20 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         ui.on_search_jump_to_hit(move |cue_id| {
             let mut s = st.borrow_mut();
             let target_id = cue_id as u64;
-            if let Some((idx, c)) = s
+            let found = s
                 .ctrl
                 .subtitle
                 .cues
                 .iter()
                 .enumerate()
                 .find(|(_, c)| c.id == target_id)
-            {
-                let is_empty = c.text.trim().is_empty();
+                .map(|(idx, c)| (idx, c.text.trim().is_empty(), c.start.as_millis_rounded()));
+            if let Some((idx, is_empty, start_ms)) = found {
                 let has_qc = s.cached_sev_map.borrow().contains_key(&(idx + 1));
                 if (s.browse_filter == 1 && !is_empty) || (s.browse_filter == 2 && !has_qc) {
                     s.browse_filter = 0;
                 }
-                s.playhead_ms = c.start.as_millis_rounded();
+                s.playhead_ms = start_ms;
             }
             s.active_cue_id = target_id;
             s.text_edit_checkpoint_cue = None;
@@ -8609,20 +8609,20 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         ui.on_jump_to_cue(move |id| {
             let mut s = st.borrow_mut();
             let target_id = id as u64;
-            if let Some((idx, c)) = s
+            let found = s
                 .ctrl
                 .subtitle
                 .cues
                 .iter()
                 .enumerate()
                 .find(|(_, c)| c.id == target_id)
-            {
-                let is_empty = c.text.trim().is_empty();
+                .map(|(idx, c)| (idx, c.text.trim().is_empty(), c.start.as_millis_rounded()));
+            if let Some((idx, is_empty, start_ms)) = found {
                 let has_qc = s.cached_sev_map.borrow().contains_key(&(idx + 1));
                 if (s.browse_filter == 1 && !is_empty) || (s.browse_filter == 2 && !has_qc) {
                     s.browse_filter = 0;
                 }
-                s.playhead_ms = c.start.as_millis_rounded();
+                s.playhead_ms = start_ms;
             }
             s.active_cue_id = target_id;
             s.text_edit_checkpoint_cue = None;
