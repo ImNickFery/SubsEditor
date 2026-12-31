@@ -168,12 +168,9 @@ pub fn candidate_android_paths_from_uri(uri_str: &str) -> Vec<PathBuf> {
 /// Resolves an Android URI to a local disk path ONLY when the file exists and matches `expected_size`.
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
 pub fn try_resolve_android_disk_path(uri_str: &str, expected_size: Option<usize>) -> Option<PathBuf> {
-    for candidate in candidate_android_paths_from_uri(uri_str) {
-        if verify_candidate_file(&candidate, expected_size) {
-            return Some(candidate);
-        }
-    }
-    None
+    candidate_android_paths_from_uri(uri_str)
+        .into_iter()
+        .find(|candidate| verify_candidate_file(candidate, expected_size))
 }
 
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
