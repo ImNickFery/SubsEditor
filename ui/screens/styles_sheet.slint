@@ -660,7 +660,8 @@ export component StylesSheet inherits Rectangle {
                                                    ((root.ed-align == 3 || root.ed-align == 6 || root.ed-align == 9) ? end : center);
                                         Rectangle {
                                             horizontal-stretch: 0;
-                                            max-width: parent.width;
+                                            min-width: 0px;
+                                            max-width: Math.max(120px, Math.min(root.width - 24px, 540px) - 80px);
                                             border-radius: Tokens.radius-xs;
                                             background: root.ed-opaque-box ? #000000d8 : #00000080;
                                             clip: true;

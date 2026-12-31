@@ -1103,7 +1103,8 @@ export component SettingsSheet inherits Rectangle {
                                 padding-left: 4px; padding-right: 4px;
                                 if root.is-persian && root.playback-engine-label != "": Rectangle {
                                     horizontal-stretch: 0;
-                                    max-width: parent.width * 0.58;
+                                    min-width: 0px;
+                                    max-width: Math.max(110px, Math.min(root.width - 24px, 540px) * 0.52);
                                     height: 22px;
                                     border-radius: Tokens.radius-sm;
                                     background: Tokens.chip-ok-bg;
@@ -1139,7 +1140,8 @@ export component SettingsSheet inherits Rectangle {
                                 }
                                 if !root.is-persian && root.playback-engine-label != "": Rectangle {
                                     horizontal-stretch: 0;
-                                    max-width: parent.width * 0.58;
+                                    min-width: 0px;
+                                    max-width: Math.max(110px, Math.min(root.width - 24px, 540px) * 0.52);
                                     height: 22px;
                                     border-radius: Tokens.radius-sm;
                                     background: Tokens.chip-ok-bg;
