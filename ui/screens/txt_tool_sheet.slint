@@ -17,6 +17,7 @@ export component TxtToolSheet inherits Rectangle {
     in-out property <string> range-to: "200";
     in property <[TxtRangeChipData]> chunk-chips;
     in property <string> txt-preview: "";
+    in property <string> txt-font-family: "";
     in property <string> txt-stats: "";
     in property <bool> txt-is-rtl: false;
     in property <bool> txt-truncated: false;
@@ -101,19 +102,43 @@ export component TxtToolSheet inherits Rectangle {
                     padding: 14px;
                     spacing: 11px;
 
-                    // 1. Subtitle Source Card
+                    // 1. Subtitle Source Card (RTL-mirrored & height-bound)
                     Rectangle {
+                        height: txt-src-col.preferred-height;
                         border-radius: Tokens.radius-md;
                         background: Tokens.bg-base;
                         border-width: 1px;
                         border-color: root.total-cues > 0 ? Tokens.qc-ok : Tokens.border-hairline;
                         clip: true;
-                        VerticalLayout {
+                        txt-src-col := VerticalLayout {
                             padding: 11px;
                             spacing: 7px;
                             HorizontalLayout {
                                 spacing: 8px;
-                                FolderIcon { y: (parent.height - self.height) / 2; icon-color: root.total-cues > 0 ? Tokens.qc-ok : Tokens.text-secondary; }
+                                if !root.is-persian: FolderIcon { y: (parent.height - self.height) / 2; icon-color: root.total-cues > 0 ? Tokens.qc-ok : Tokens.text-secondary; }
+                                if root.is-persian: Rectangle {
+                                    horizontal-stretch: 0;
+                                    width: txt-br-rtl.preferred-width;
+                                    height: 28px;
+                                    y: (parent.height - self.height) / 2;
+                                    border-radius: Tokens.radius-xs;
+                                    background: Tokens.bg-raised;
+                                    border-width: 1px;
+                                    border-color: Tokens.border-strong;
+                                    clip: true;
+                                    txt-br-rtl := HorizontalLayout {
+                                        padding-left: 9px; padding-right: 9px;
+                                        Text {
+                                            text: "انتخاب";
+                                            font-family: root.ui-font-family;
+                                            font-size: 11px;
+                                            font-weight: 500;
+                                            color: Tokens.qc-ok;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                    TouchArea { clicked => { root.pick-sub-file(); } }
+                                }
                                 VerticalLayout {
                                     horizontal-stretch: 1;
                                     min-width: 0px;
@@ -123,12 +148,12 @@ export component TxtToolSheet inherits Rectangle {
                                         text: root.source-name != ""
                                             ? root.source-name
                                             : (root.is-persian ? "انتخاب فایل زیرنویس · SRT / ASS / VTT" : "Pick subtitle file (SRT / ASS / VTT / ...)");
-                                        font-family: root.ui-font-family;
+                                        font-family: root.source-name != "" ? "" : root.ui-font-family;
                                         font-size: 12.5px;
                                         font-weight: 500;
                                         color: Tokens.text-primary;
                                         overflow: elide;
-                                        horizontal-alignment: root.is-persian ? right : left;
+                                        horizontal-alignment: root.source-name != "" ? left : (root.is-persian ? right : left);
                                     }
                                     if root.source-meta != "": Text {
                                         text: root.source-meta;
@@ -139,17 +164,21 @@ export component TxtToolSheet inherits Rectangle {
                                         horizontal-alignment: root.is-persian ? right : left;
                                     }
                                 }
-                                Rectangle {
+                                if root.is-persian: FolderIcon { y: (parent.height - self.height) / 2; icon-color: root.total-cues > 0 ? Tokens.qc-ok : Tokens.text-secondary; }
+                                if !root.is-persian: Rectangle {
+                                    horizontal-stretch: 0;
+                                    width: txt-br-ltr.preferred-width;
                                     height: 28px;
                                     y: (parent.height - self.height) / 2;
                                     border-radius: Tokens.radius-xs;
                                     background: Tokens.bg-raised;
                                     border-width: 1px;
                                     border-color: Tokens.border-strong;
-                                    HorizontalLayout {
+                                    clip: true;
+                                    txt-br-ltr := HorizontalLayout {
                                         padding-left: 9px; padding-right: 9px;
                                         Text {
-                                            text: root.is-persian ? "انتخاب" : "Browse";
+                                            text: "Browse";
                                             font-family: root.ui-font-family;
                                             font-size: 11px;
                                             font-weight: 500;
@@ -167,58 +196,51 @@ export component TxtToolSheet inherits Rectangle {
                                 background: Tokens.bg-raised;
                                 border-width: 1px;
                                 border-color: Tokens.border-hairline;
+                                clip: true;
                                 Text {
+                                    x: 6px; width: parent.width - 12px; height: parent.height;
                                     text: root.is-persian ? "استفاده از زیرنویس پروژه فعلی" : "Use currently open project subtitle";
                                     font-family: root.ui-font-family;
                                     font-size: 10.5px;
                                     color: Tokens.text-secondary;
                                     horizontal-alignment: center; vertical-alignment: center;
+                                    overflow: elide;
                                 }
                                 TouchArea { clicked => { root.use-project-sub(); } }
                             }
                         }
                     }
 
-                    // 2. Output Mode (Default: With Timecodes)
+                    // 2. Output Mode (Default: With Timecodes — RTL-mirrored)
                     HorizontalLayout {
                         spacing: 6px;
-                        Rectangle {
-                            height: 36px; horizontal-stretch: 1;
+                        for slot in [0, 1]: Rectangle {
+                            property <bool> is-timed-btn: root.is-persian ? (slot == 1) : (slot == 0);
+                            property <bool> is-sel: self.is-timed-btn ? root.include-timecodes : !root.include-timecodes;
+                            height: 36px; horizontal-stretch: 1; min-width: 0px;
                             border-radius: Tokens.radius-sm;
-                            background: root.include-timecodes ? Tokens.bg-active : Tokens.bg-base;
+                            background: self.is-sel ? Tokens.bg-active : Tokens.bg-base;
                             border-width: 1px;
-                            border-color: root.include-timecodes ? Tokens.focus-ring : Tokens.border-hairline;
+                            border-color: self.is-sel ? Tokens.focus-ring : Tokens.border-hairline;
+                            animate background, border-color { duration: 150ms; easing: ease-out; }
+                            clip: true;
                             Text {
-                                text: root.is-persian ? "متن + زمان‌بندی · پیش‌فرض" : "With timecodes (Default)";
+                                x: 6px; width: parent.width - 12px; height: parent.height;
+                                text: parent.is-timed-btn
+                                    ? (root.is-persian ? "متن + زمان‌بندی · پیش‌فرض" : "With timecodes (Default)")
+                                    : (root.is-persian ? "فقط متن · ساده" : "Text only");
                                 font-family: root.ui-font-family;
                                 font-size: 11px;
-                                font-weight: root.include-timecodes ? 600 : 400;
-                                color: root.include-timecodes ? Tokens.text-primary : Tokens.text-secondary;
+                                font-weight: parent.is-sel ? 600 : 400;
+                                color: parent.is-sel ? Tokens.text-primary : Tokens.text-secondary;
                                 horizontal-alignment: center; vertical-alignment: center;
                                 overflow: elide;
                             }
-                            TouchArea { clicked => { root.set-include-timecodes(true); } }
-                        }
-                        Rectangle {
-                            height: 36px; horizontal-stretch: 1;
-                            border-radius: Tokens.radius-sm;
-                            background: !root.include-timecodes ? Tokens.bg-active : Tokens.bg-base;
-                            border-width: 1px;
-                            border-color: !root.include-timecodes ? Tokens.focus-ring : Tokens.border-hairline;
-                            Text {
-                                text: root.is-persian ? "فقط متن · ساده" : "Text only";
-                                font-family: root.ui-font-family;
-                                font-size: 11px;
-                                font-weight: !root.include-timecodes ? 600 : 400;
-                                color: !root.include-timecodes ? Tokens.text-primary : Tokens.text-secondary;
-                                horizontal-alignment: center; vertical-alignment: center;
-                                overflow: elide;
-                            }
-                            TouchArea { clicked => { root.set-include-timecodes(false); } }
+                            TouchArea { clicked => { root.set-include-timecodes(parent.is-timed-btn); } }
                         }
                     }
 
-                    // 3. Custom Line Range (e.g., 1..200, 201..400, All)
+                    // 3. Custom Line Range (e.g., 1..200, 201..400, All — compact for 280-320dp phones & RTL-mirrored)
                     if root.total-cues > 0: VerticalLayout {
                         spacing: 7px;
                         Text {
@@ -228,29 +250,29 @@ export component TxtToolSheet inherits Rectangle {
                             color: Tokens.text-muted;
                             horizontal-alignment: root.is-persian ? right : left;
                         }
-                        HorizontalLayout {
-                            spacing: 6px;
+                        if !root.is-persian: HorizontalLayout {
+                            spacing: 5px;
                             height: 36px;
                             Text {
-                                text: root.is-persian ? "از:" : "From:";
+                                text: "From:";
                                 font-family: root.ui-font-family;
-                                font-size: 11.5px;
+                                font-size: 11px;
                                 color: Tokens.text-secondary;
                                 vertical-alignment: center;
                             }
                             Rectangle {
                                 horizontal-stretch: 1;
-                                min-width: 52px;
+                                min-width: 38px;
                                 border-radius: Tokens.radius-xs;
                                 background: Tokens.bg-base;
                                 border-width: 1px;
                                 border-color: Tokens.border-strong;
                                 clip: true;
                                 TextInput {
-                                    x: 8px; width: parent.width - 16px; height: parent.height;
+                                    x: 4px; width: parent.width - 8px; height: parent.height;
                                     text <=> root.range-from;
                                     input-type: InputType.number;
-                                    font-size: 12.5px;
+                                    font-size: 12px;
                                     font-weight: 600;
                                     color: Tokens.text-primary;
                                     single-line: true;
@@ -260,25 +282,25 @@ export component TxtToolSheet inherits Rectangle {
                                 }
                             }
                             Text {
-                                text: root.is-persian ? "تا:" : "To:";
+                                text: "To:";
                                 font-family: root.ui-font-family;
-                                font-size: 11.5px;
+                                font-size: 11px;
                                 color: Tokens.text-secondary;
                                 vertical-alignment: center;
                             }
                             Rectangle {
                                 horizontal-stretch: 1;
-                                min-width: 52px;
+                                min-width: 38px;
                                 border-radius: Tokens.radius-xs;
                                 background: Tokens.bg-base;
                                 border-width: 1px;
                                 border-color: Tokens.border-strong;
                                 clip: true;
                                 TextInput {
-                                    x: 8px; width: parent.width - 16px; height: parent.height;
+                                    x: 4px; width: parent.width - 8px; height: parent.height;
                                     text <=> root.range-to;
                                     input-type: InputType.number;
-                                    font-size: 12.5px;
+                                    font-size: 12px;
                                     font-weight: 600;
                                     color: Tokens.text-primary;
                                     single-line: true;
@@ -288,16 +310,19 @@ export component TxtToolSheet inherits Rectangle {
                                 }
                             }
                             Rectangle {
+                                horizontal-stretch: 0;
+                                width: all-en-row.preferred-width;
                                 border-radius: Tokens.radius-xs;
                                 background: Tokens.bg-raised;
                                 border-width: 1px;
                                 border-color: Tokens.border-hairline;
-                                HorizontalLayout {
-                                    padding-left: 9px; padding-right: 9px;
+                                clip: true;
+                                all-en-row := HorizontalLayout {
+                                    padding-left: 7px; padding-right: 7px;
                                     Text {
-                                        text: root.is-persian ? "همه" : "All";
+                                        text: "All";
                                         font-family: root.ui-font-family;
-                                        font-size: 11px;
+                                        font-size: 10.5px;
                                         color: Tokens.text-primary;
                                         vertical-alignment: center;
                                     }
@@ -305,14 +330,17 @@ export component TxtToolSheet inherits Rectangle {
                                 TouchArea { clicked => { root.apply-range(1, root.total-cues); } }
                             }
                             Rectangle {
+                                horizontal-stretch: 0;
+                                width: next-en-row.preferred-width;
                                 border-radius: Tokens.radius-xs;
                                 background: Tokens.chip-ok-bg;
                                 border-width: 1px;
                                 border-color: Tokens.chip-ok-border;
-                                HorizontalLayout {
-                                    padding-left: 8px; padding-right: 8px;
+                                clip: true;
+                                next-en-row := HorizontalLayout {
+                                    padding-left: 7px; padding-right: 7px;
                                     Text {
-                                        text: root.is-persian ? "بعدی ←" : "Next →";
+                                        text: "Next →";
                                         font-family: root.ui-font-family;
                                         font-size: 10.5px;
                                         font-weight: 600;
@@ -321,6 +349,108 @@ export component TxtToolSheet inherits Rectangle {
                                     }
                                 }
                                 TouchArea { clicked => { root.next-chunk(); } }
+                            }
+                        }
+
+                        if root.is-persian: HorizontalLayout {
+                            spacing: 5px;
+                            height: 36px;
+                            Rectangle {
+                                horizontal-stretch: 0;
+                                width: next-fa-row.preferred-width;
+                                border-radius: Tokens.radius-xs;
+                                background: Tokens.chip-ok-bg;
+                                border-width: 1px;
+                                border-color: Tokens.chip-ok-border;
+                                clip: true;
+                                next-fa-row := HorizontalLayout {
+                                    padding-left: 7px; padding-right: 7px;
+                                    Text {
+                                        text: "بعدی ←";
+                                        font-family: root.ui-font-family;
+                                        font-size: 10.5px;
+                                        font-weight: 600;
+                                        color: Tokens.chip-ok-text;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                                TouchArea { clicked => { root.next-chunk(); } }
+                            }
+                            Rectangle {
+                                horizontal-stretch: 0;
+                                width: all-fa-row.preferred-width;
+                                border-radius: Tokens.radius-xs;
+                                background: Tokens.bg-raised;
+                                border-width: 1px;
+                                border-color: Tokens.border-hairline;
+                                clip: true;
+                                all-fa-row := HorizontalLayout {
+                                    padding-left: 7px; padding-right: 7px;
+                                    Text {
+                                        text: "همه";
+                                        font-family: root.ui-font-family;
+                                        font-size: 10.5px;
+                                        color: Tokens.text-primary;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                                TouchArea { clicked => { root.apply-range(1, root.total-cues); } }
+                            }
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                min-width: 38px;
+                                border-radius: Tokens.radius-xs;
+                                background: Tokens.bg-base;
+                                border-width: 1px;
+                                border-color: Tokens.border-strong;
+                                clip: true;
+                                TextInput {
+                                    x: 4px; width: parent.width - 8px; height: parent.height;
+                                    text <=> root.range-to;
+                                    input-type: InputType.number;
+                                    font-size: 12px;
+                                    font-weight: 600;
+                                    color: Tokens.text-primary;
+                                    single-line: true;
+                                    vertical-alignment: center;
+                                    horizontal-alignment: center;
+                                    edited => { root.range-changed(root.range-from, self.text); }
+                                }
+                            }
+                            Text {
+                                text: "تا:";
+                                font-family: root.ui-font-family;
+                                font-size: 11px;
+                                color: Tokens.text-secondary;
+                                vertical-alignment: center;
+                            }
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                min-width: 38px;
+                                border-radius: Tokens.radius-xs;
+                                background: Tokens.bg-base;
+                                border-width: 1px;
+                                border-color: Tokens.border-strong;
+                                clip: true;
+                                TextInput {
+                                    x: 4px; width: parent.width - 8px; height: parent.height;
+                                    text <=> root.range-from;
+                                    input-type: InputType.number;
+                                    font-size: 12px;
+                                    font-weight: 600;
+                                    color: Tokens.text-primary;
+                                    single-line: true;
+                                    vertical-alignment: center;
+                                    horizontal-alignment: center;
+                                    edited => { root.range-changed(self.text, root.range-to); }
+                                }
+                            }
+                            Text {
+                                text: "از:";
+                                font-family: root.ui-font-family;
+                                font-size: 11px;
+                                color: Tokens.text-secondary;
+                                vertical-alignment: center;
                             }
                         }
 
@@ -352,32 +482,74 @@ export component TxtToolSheet inherits Rectangle {
                         }
                     }
 
-                    // 4. GitHub-style Copyable Code Box Preview
+                    // 4. GitHub-style Copyable Code Box Preview (RTL-mirrored & height-bound)
                     Rectangle {
+                        height: txt-box-col.preferred-height;
                         border-radius: Tokens.radius-md;
                         background: Tokens.bg-base;
                         border-width: 1px;
                         border-color: root.txt-copied ? Tokens.chip-ok-border : Tokens.border-strong;
                         clip: true;
 
-                        VerticalLayout {
+                        txt-box-col := VerticalLayout {
                             Rectangle {
                                 height: 38px;
                                 background: Tokens.bg-deep;
                                 HorizontalLayout {
-                                    padding-left: 10px;
-                                    padding-right: 6px;
+                                    padding-left: root.is-persian ? 6px : 10px;
+                                    padding-right: root.is-persian ? 10px : 6px;
                                     spacing: 8px;
+                                    if root.is-persian: Rectangle {
+                                        horizontal-stretch: 0;
+                                        width: cp-rtl-row.preferred-width;
+                                        height: 28px;
+                                        y: 5px;
+                                        border-radius: Tokens.radius-xs;
+                                        background: root.txt-copied
+                                            ? Tokens.chip-ok-bg
+                                            : (cp-rtl-ta.pressed ? Tokens.bg-active : Tokens.bg-raised);
+                                        border-width: 1px;
+                                        border-color: root.txt-copied ? Tokens.chip-ok-border : Tokens.border-strong;
+                                        opacity: root.total-cues > 0 ? 1.0 : 0.45;
+                                        clip: true;
+                                        cp-rtl-row := HorizontalLayout {
+                                            padding-left: 9px; padding-right: 9px; spacing: 5px;
+                                            Text {
+                                                text: root.txt-copied ? "کپی شد" : "کپی بازه";
+                                                font-family: root.ui-font-family;
+                                                font-size: 11px;
+                                                font-weight: 600;
+                                                color: root.txt-copied ? Tokens.chip-ok-text : Tokens.text-primary;
+                                                vertical-alignment: center;
+                                            }
+                                            if !root.txt-copied: CopyIcon {
+                                                width: 13px; height: 13px;
+                                                y: (parent.height - self.height) / 2;
+                                                icon-color: Tokens.text-primary;
+                                            }
+                                            if root.txt-copied: CheckIcon {
+                                                width: 13px; height: 13px;
+                                                y: (parent.height - self.height) / 2;
+                                                icon-color: Tokens.chip-ok-text;
+                                            }
+                                        }
+                                        cp-rtl-ta := TouchArea {
+                                            enabled: root.total-cues > 0;
+                                            clicked => { root.copy-txt(); }
+                                        }
+                                    }
                                     Text {
                                         text: root.txt-stats != "" ? root.txt-stats : "TXT";
                                         font-family: root.ui-font-family;
                                         font-size: 10.5px;
                                         color: Tokens.text-muted;
                                         horizontal-stretch: 1;
+                                        min-width: 0px;
+                                        horizontal-alignment: root.is-persian ? right : left;
                                         vertical-alignment: center;
                                         overflow: elide;
                                     }
-                                    Rectangle {
+                                    if !root.is-persian: Rectangle {
                                         horizontal-stretch: 0;
                                         width: cp-row.preferred-width;
                                         height: 28px;
@@ -389,6 +561,7 @@ export component TxtToolSheet inherits Rectangle {
                                         border-width: 1px;
                                         border-color: root.txt-copied ? Tokens.chip-ok-border : Tokens.border-strong;
                                         opacity: root.total-cues > 0 ? 1.0 : 0.45;
+                                        clip: true;
                                         cp-row := HorizontalLayout {
                                             padding-left: 9px; padding-right: 9px; spacing: 5px;
                                             if !root.txt-copied: CopyIcon {
@@ -402,9 +575,7 @@ export component TxtToolSheet inherits Rectangle {
                                                 icon-color: Tokens.chip-ok-text;
                                             }
                                             Text {
-                                                text: root.txt-copied
-                                                    ? (root.is-persian ? "کپی شد" : "Copied")
-                                                    : (root.is-persian ? "کپی بازه" : "Copy");
+                                                text: root.txt-copied ? "Copied" : "Copy";
                                                 font-family: root.ui-font-family;
                                                 font-size: 11px;
                                                 font-weight: 600;
@@ -433,20 +604,24 @@ export component TxtToolSheet inherits Rectangle {
                                             : (root.is-persian
                                                 ? "یک فایل زیرنویس انتخاب کنید تا پیش‌نمایش و کپی فوری TXT فعال شود."
                                                 : "Pick a subtitle file above to preview, copy ranges, or save as .txt.");
-                                        font-family: root.ui-font-family;
+                                        font-family: root.total-cues > 0
+                                            ? (root.txt-font-family != "" ? root.txt-font-family : root.ui-font-family)
+                                            : root.ui-font-family;
                                         font-size: 11.5px;
                                         color: root.total-cues > 0 ? Tokens.text-primary : Tokens.text-muted;
                                         horizontal-alignment: root.total-cues > 0
                                             ? (root.txt-is-rtl ? right : left)
-                                            : center;
+                                            : (root.is-persian ? right : center);
                                         wrap: word-wrap;
                                     }
                                 }
                             }
 
                             if root.txt-truncated: Rectangle {
+                                height: txt-trunc-row.preferred-height;
                                 background: Tokens.bg-deep;
-                                HorizontalLayout {
+                                clip: true;
+                                txt-trunc-row := HorizontalLayout {
                                     padding-left: 10px; padding-right: 10px; padding-top: 5px; padding-bottom: 5px;
                                     Text {
                                         text: root.is-persian
@@ -463,31 +638,41 @@ export component TxtToolSheet inherits Rectangle {
                         }
                     }
 
-                    // 5. Destination Folder
+                    // 5. Destination Folder (RTL-mirrored)
                     if root.total-cues > 0: Rectangle {
                         height: 40px;
                         border-radius: Tokens.radius-sm;
                         background: Tokens.bg-base;
                         border-width: 1px;
                         border-color: Tokens.border-hairline;
+                        clip: true;
                         HorizontalLayout {
                             padding-left: 10px; padding-right: 10px; spacing: 7px;
-                            FolderIcon { width: 15px; height: 15px; y: (parent.height - self.height) / 2; icon-color: Tokens.text-secondary; }
-                            Text {
-                                text: root.output-folder;
-                                font-size: 11px;
-                                color: Tokens.text-secondary;
-                                horizontal-stretch: 1;
-                                vertical-alignment: center;
-                                overflow: elide;
-                            }
-                            Text {
-                                text: root.is-persian ? "پوشه" : "Folder";
+                            if !root.is-persian: FolderIcon { width: 15px; height: 15px; y: (parent.height - self.height) / 2; icon-color: Tokens.text-secondary; }
+                            if root.is-persian: Text {
+                                text: "پوشه";
                                 font-family: root.ui-font-family;
                                 font-size: 11px;
                                 color: Tokens.qc-ok;
                                 vertical-alignment: center;
                             }
+                            Text {
+                                text: root.output-folder;
+                                font-size: 11px;
+                                color: Tokens.text-secondary;
+                                horizontal-stretch: 1;
+                                min-width: 0px;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                            if !root.is-persian: Text {
+                                text: "Folder";
+                                font-family: root.ui-font-family;
+                                font-size: 11px;
+                                color: Tokens.qc-ok;
+                                vertical-alignment: center;
+                            }
+                            if root.is-persian: FolderIcon { width: 15px; height: 15px; y: (parent.height - self.height) / 2; icon-color: Tokens.text-secondary; }
                         }
                         TouchArea { clicked => { root.pick-output-folder(); } }
                     }
@@ -496,7 +681,7 @@ export component TxtToolSheet inherits Rectangle {
                         text: root.status-text;
                         font-family: root.ui-font-family;
                         font-size: 11px;
-                        color: root.status-ok ? Tokens.qc-ok : Tokens.qc-err-text;
+                        color: root.status-ok ? Tokens.chip-ok-text : Tokens.qc-err-text;
                         wrap: word-wrap;
                         horizontal-alignment: root.is-persian ? right : left;
                     }
@@ -505,7 +690,7 @@ export component TxtToolSheet inherits Rectangle {
 
             Rectangle { height: 1px; background: Tokens.border-hairline; }
 
-            // Bottom Save TXT File Bar
+            // Bottom Save TXT File Bar (RTL-mirrored & elided)
             Rectangle {
                 height: 60px;
                 background: Tokens.bg-deep;
@@ -517,10 +702,12 @@ export component TxtToolSheet inherits Rectangle {
                         border-radius: Tokens.radius-md;
                         background: root.total-cues > 0 ? Tokens.text-primary : Tokens.bg-raised;
                         opacity: root.total-cues > 0 ? 1.0 : 0.45;
+                        clip: true;
                         HorizontalLayout {
                             alignment: center;
+                            padding-left: 10px; padding-right: 10px;
                             spacing: 7px;
-                            ExportIcon {
+                            if !root.is-persian: ExportIcon {
                                 width: 16px; height: 16px;
                                 y: (parent.height - self.height) / 2;
                                 icon-color: root.total-cues > 0 ? Tokens.text-on-primary : Tokens.text-muted;
@@ -532,6 +719,12 @@ export component TxtToolSheet inherits Rectangle {
                                 font-weight: 600;
                                 color: root.total-cues > 0 ? Tokens.text-on-primary : Tokens.text-muted;
                                 vertical-alignment: center;
+                                overflow: elide;
+                            }
+                            if root.is-persian: ExportIcon {
+                                width: 16px; height: 16px;
+                                y: (parent.height - self.height) / 2;
+                                icon-color: root.total-cues > 0 ? Tokens.text-on-primary : Tokens.text-muted;
                             }
                         }
                         TouchArea {

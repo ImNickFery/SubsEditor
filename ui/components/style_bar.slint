@@ -6,8 +6,8 @@ component ColorSwatchDot inherits Rectangle {
     in property <bool> active: false;
     callback picked(string);
 
-    width: 28px;
-    height: 28px;
+    width: 24px;
+    height: 24px;
     border-radius: Tokens.radius-sm;
     background: root.active ? Tokens.bg-active : (sw-ta.pressed ? Tokens.bg-raised : Tokens.bg-card);
     border-width: root.active ? 1.5px : 1px;
@@ -15,11 +15,11 @@ component ColorSwatchDot inherits Rectangle {
     animate background, border-color { duration: 150ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
 
     Rectangle {
-        x: 5px;
-        y: 5px;
-        width: 18px;
-        height: 18px;
-        border-radius: 9px;
+        x: 4px;
+        y: 4px;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
         background: root.swatch-color;
         border-width: 1px;
         border-color: #00000044;
@@ -301,7 +301,7 @@ export component CueStyleBar inherits VerticalLayout {
                 spacing: 7px;
 
             HorizontalLayout {
-                spacing: 6px;
+                spacing: 4px;
                 alignment: space-between;
                 ColorSwatchDot { swatch-color: #FFFFFF; hex-value: "#FFFFFF"; active: root.active-color-hex == "#FFFFFF"; picked(h) => { root.set-color(h); root.open-tray = 0; } }
                 ColorSwatchDot { swatch-color: #FFE066; hex-value: "#FFE066"; active: root.active-color-hex == "#FFE066"; picked(h) => { root.set-color(h); root.open-tray = 0; } }
@@ -387,7 +387,7 @@ export component CueStyleBar inherits VerticalLayout {
                         padding-left: 8px;
                         padding-right: 8px;
                         Text {
-                            text: root.is-persian ? "حذف استایل" : "Clear";
+                            text: root.is-persian ? "حذف" : "Clear";
                             font-family: root.ui-font-family;
                             font-size: 10px;
                             color: Tokens.qc-err-text;

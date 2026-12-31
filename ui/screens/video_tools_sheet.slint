@@ -123,12 +123,14 @@ export component VideoToolsSheet inherits Rectangle {
                     if root.is-persian: Rectangle {
                         width: 46px; height: 46px;
                         y: (parent.height - self.height) / 2;
+                        opacity: root.is-running ? 0.35 : 1.0;
                         CloseIcon {
                             x: (parent.width - self.width) / 2;
                             y: (parent.height - self.height) / 2;
                             icon-color: root.is-running ? Tokens.text-muted : Tokens.text-secondary;
                         }
                         TouchArea {
+                            enabled: !root.is-running;
                             clicked => { root.close(); }
                         }
                     }
@@ -160,12 +162,14 @@ export component VideoToolsSheet inherits Rectangle {
                     if !root.is-persian: Rectangle {
                         width: 46px; height: 46px;
                         y: (parent.height - self.height) / 2;
+                        opacity: root.is-running ? 0.35 : 1.0;
                         CloseIcon {
                             x: (parent.width - self.width) / 2;
                             y: (parent.height - self.height) / 2;
                             icon-color: root.is-running ? Tokens.text-muted : Tokens.text-secondary;
                         }
                         TouchArea {
+                            enabled: !root.is-running;
                             clicked => { root.close(); }
                         }
                     }
@@ -174,83 +178,67 @@ export component VideoToolsSheet inherits Rectangle {
 
             Rectangle { height: 1px; background: Tokens.border-hairline; }
 
-            // 3-Mode Segmented Control: Remux | Softsub | Combined
+            // 3-Mode Segmented Control: Remux | Softsub | Combined (RTL-mirrored iOS sliding pill)
             Rectangle {
                 height: 50px;
                 background: Tokens.bg-base;
-                HorizontalLayout {
-                    padding-left: 10px;
-                    padding-right: 10px;
-                    padding-top: 7px;
-                    padding-bottom: 7px;
-                    spacing: 6px;
 
+                Rectangle {
+                    x: 10px;
+                    y: 7px;
+                    width: parent.width - 20px;
+                    height: 36px;
+                    border-radius: Tokens.radius-md;
+                    background: Tokens.bg-card;
+                    border-width: 1px;
+                    border-color: Tokens.border-hairline;
+                    opacity: root.is-running ? 0.55 : 1.0;
+                    clip: true;
+
+                    // Fluid sliding active pill
                     Rectangle {
-                        horizontal-stretch: 1;
-                        border-radius: Tokens.radius-md;
-                        background: root.mode == 0 ? Tokens.bg-active : Tokens.bg-card;
+                        property <int> active-slot: root.is-persian ? (2 - root.mode) : root.mode;
+                        x: 2px + self.active-slot * ((parent.width - 4px) / 3);
+                        y: 2px;
+                        width: (parent.width - 4px) / 3;
+                        height: parent.height - 4px;
+                        border-radius: Tokens.radius-sm;
+                        background: Tokens.bg-active;
                         border-width: 1px;
-                        border-color: root.mode == 0 ? Tokens.qc-ok : Tokens.border-hairline;
-                        animate background, border-color { duration: 220ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                        Text {
-                            text: root.is-persian ? "ریماکس" : "Remux";
-                            font-family: root.ui-font-family;
-                            font-size: 12px;
-                            font-weight: root.mode == 0 ? 600 : 400;
-                            color: root.mode == 0 ? Tokens.text-primary : Tokens.text-secondary;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
-                        TouchArea {
-                            enabled: !root.is-running;
-                            clicked => { root.set-mode(0); }
-                        }
+                        border-color: Tokens.qc-ok;
+                        animate x { duration: 280ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                     }
 
-                    Rectangle {
-                        horizontal-stretch: 1;
-                        border-radius: Tokens.radius-md;
-                        background: root.mode == 1 ? Tokens.bg-active : Tokens.bg-card;
-                        border-width: 1px;
-                        border-color: root.mode == 1 ? Tokens.qc-ok : Tokens.border-hairline;
-                        animate background, border-color { duration: 220ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                        Text {
-                            text: root.is-persian
-                                ? (root.attached-subs.length > 0 ? ("سافت‌ساب · " + root.attached-subs.length) : "سافت‌ساب")
-                                : (root.attached-subs.length > 0 ? ("Softsub (" + root.attached-subs.length + ")") : "Softsub");
-                            font-family: root.ui-font-family;
-                            font-size: 12px;
-                            font-weight: root.mode == 1 ? 600 : 400;
-                            color: root.mode == 1 ? Tokens.text-primary : Tokens.text-secondary;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                            overflow: elide;
-                        }
-                        TouchArea {
-                            enabled: !root.is-running;
-                            clicked => { root.set-mode(1); }
-                        }
-                    }
+                    HorizontalLayout {
+                        padding: 2px;
+                        spacing: 0px;
 
-                    Rectangle {
-                        horizontal-stretch: 1;
-                        border-radius: Tokens.radius-md;
-                        background: root.mode == 2 ? Tokens.bg-active : Tokens.bg-card;
-                        border-width: 1px;
-                        border-color: root.mode == 2 ? Tokens.qc-ok : Tokens.border-hairline;
-                        animate background, border-color { duration: 220ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                        Text {
-                            text: root.is-persian ? "ترکیبی ★" : "Combined ★";
-                            font-family: root.ui-font-family;
-                            font-size: 12px;
-                            font-weight: root.mode == 2 ? 600 : 400;
-                            color: root.mode == 2 ? Tokens.text-primary : Tokens.text-secondary;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
-                        TouchArea {
-                            enabled: !root.is-running;
-                            clicked => { root.set-mode(2); }
+                        for slot in [0, 1, 2]: Rectangle {
+                            property <int> mode-idx: root.is-persian ? (2 - slot) : slot;
+                            horizontal-stretch: 1;
+                            min-width: 0px;
+                            clip: true;
+                            Text {
+                                x: 4px; width: parent.width - 8px; height: parent.height;
+                                text: parent.mode-idx == 0
+                                    ? (root.is-persian ? "ریماکس" : "Remux")
+                                    : (parent.mode-idx == 1
+                                        ? (root.is-persian
+                                            ? (root.attached-subs.length > 0 ? ("سافت‌ساب · " + root.attached-subs.length) : "سافت‌ساب")
+                                            : (root.attached-subs.length > 0 ? ("Softsub (" + root.attached-subs.length + ")") : "Softsub"))
+                                        : (root.is-persian ? "ترکیبی ★" : "Combined ★"));
+                                font-family: root.ui-font-family;
+                                font-size: 12px;
+                                font-weight: root.mode == parent.mode-idx ? 600 : 400;
+                                color: root.mode == parent.mode-idx ? Tokens.text-primary : Tokens.text-secondary;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                            TouchArea {
+                                enabled: !root.is-running;
+                                clicked => { root.set-mode(parent.mode-idx); }
+                            }
                         }
                     }
                 }
@@ -271,17 +259,21 @@ export component VideoToolsSheet inherits Rectangle {
 
                     if root.ffmpeg-status != "": Text {
                         text: root.ffmpeg-status;
+                        font-family: root.ui-font-family;
                         font-size: 11px;
                         color: Tokens.text-muted;
+                        wrap: word-wrap;
                         horizontal-alignment: root.is-persian ? right : left;
                     }
 
                     // 1. Input Video Slot
                     Rectangle {
+                        height: vt-slot1-col.preferred-height;
                         border-radius: Tokens.radius-lg;
                         background: Tokens.bg-base;
                         border-width: 1px;
                         border-color: root.input-video-path != "" ? Tokens.qc-ok : Tokens.border-hairline;
+                        clip: true;
 
                         // Declared BEFORE VerticalLayout so inner buttons sit above it in z-order
                         TouchArea {
@@ -289,37 +281,52 @@ export component VideoToolsSheet inherits Rectangle {
                             clicked => { root.pick-video(); }
                         }
 
-                        VerticalLayout {
+                        vt-slot1-col := VerticalLayout {
                             padding: 12px;
                             spacing: 6px;
 
                             HorizontalLayout {
-                                spacing: 8px;
-                                FolderIcon {
+                                spacing: 6px;
+                                if !root.is-persian: FolderIcon {
                                     y: (parent.height - self.height) / 2;
                                     icon-color: Tokens.text-secondary;
                                 }
-                                Text {
-                                    text: root.is-persian ? "۱. فایل ویدیوی ورودی" : "1. Input video file";
-                                    font-family: root.ui-font-family;
-                                    font-size: 13px;
-                                    font-weight: 500;
-                                    color: Tokens.text-primary;
-                                    horizontal-stretch: 1;
-                                    vertical-alignment: center;
-                                    overflow: elide;
-                                    horizontal-alignment: root.is-persian ? right : left;
+                                if root.is-persian: Rectangle {
+                                    horizontal-stretch: 0;
+                                    width: vt-br-rtl.preferred-width;
+                                    height: 26px;
+                                    border-radius: Tokens.radius-xs;
+                                    background: Tokens.bg-raised;
+                                    clip: true;
+                                    vt-br-rtl := HorizontalLayout {
+                                        padding-left: 8px; padding-right: 8px;
+                                        Text {
+                                            text: "انتخاب";
+                                            font-family: root.ui-font-family;
+                                            font-size: 11px;
+                                            font-weight: 500;
+                                            color: Tokens.qc-ok;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                    TouchArea {
+                                        enabled: !root.is-running;
+                                        clicked => { root.pick-video(); }
+                                    }
                                 }
-                                if root.has-project-video: Rectangle {
+                                if root.is-persian && root.has-project-video: Rectangle {
+                                    horizontal-stretch: 0;
+                                    width: vt-pv-rtl.preferred-width;
                                     height: 26px;
                                     border-radius: Tokens.radius-xs;
                                     background: Tokens.bg-raised;
                                     border-width: 1px;
                                     border-color: Tokens.border-strong;
-                                    HorizontalLayout {
+                                    clip: true;
+                                    vt-pv-rtl := HorizontalLayout {
                                         padding-left: 8px; padding-right: 8px;
                                         Text {
-                                            text: root.is-persian ? "فیلم پروژه" : "Project video";
+                                            text: "فیلم پروژه";
                                             font-family: root.ui-font-family;
                                             font-size: 10px;
                                             color: Tokens.text-primary;
@@ -331,14 +338,57 @@ export component VideoToolsSheet inherits Rectangle {
                                         clicked => { root.use-project-video(); }
                                     }
                                 }
-                                Rectangle {
+                                Text {
+                                    text: root.is-persian ? "۱. فایل ویدیوی ورودی" : "1. Input video file";
+                                    font-family: root.ui-font-family;
+                                    font-size: 13px;
+                                    font-weight: 500;
+                                    color: Tokens.text-primary;
+                                    horizontal-stretch: 1;
+                                    min-width: 0px;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                    horizontal-alignment: root.is-persian ? right : left;
+                                }
+                                if root.is-persian: FolderIcon {
+                                    y: (parent.height - self.height) / 2;
+                                    icon-color: Tokens.text-secondary;
+                                }
+                                if !root.is-persian && root.has-project-video: Rectangle {
+                                    horizontal-stretch: 0;
+                                    width: vt-pv-ltr.preferred-width;
                                     height: 26px;
                                     border-radius: Tokens.radius-xs;
                                     background: Tokens.bg-raised;
-                                    HorizontalLayout {
+                                    border-width: 1px;
+                                    border-color: Tokens.border-strong;
+                                    clip: true;
+                                    vt-pv-ltr := HorizontalLayout {
                                         padding-left: 8px; padding-right: 8px;
                                         Text {
-                                            text: root.is-persian ? "انتخاب" : "Browse";
+                                            text: "Project video";
+                                            font-family: root.ui-font-family;
+                                            font-size: 10px;
+                                            color: Tokens.text-primary;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                    TouchArea {
+                                        enabled: !root.is-running;
+                                        clicked => { root.use-project-video(); }
+                                    }
+                                }
+                                if !root.is-persian: Rectangle {
+                                    horizontal-stretch: 0;
+                                    width: vt-br-ltr.preferred-width;
+                                    height: 26px;
+                                    border-radius: Tokens.radius-xs;
+                                    background: Tokens.bg-raised;
+                                    clip: true;
+                                    vt-br-ltr := HorizontalLayout {
+                                        padding-left: 8px; padding-right: 8px;
+                                        Text {
+                                            text: "Browse";
                                             font-family: root.ui-font-family;
                                             font-size: 11px;
                                             font-weight: 500;
@@ -368,13 +418,16 @@ export component VideoToolsSheet inherits Rectangle {
                                 height: 24px;
                                 border-radius: Tokens.radius-xs;
                                 background: Tokens.bg-raised;
+                                clip: true;
                                 HorizontalLayout {
                                     padding-left: 8px; padding-right: 8px;
                                     Text {
                                         text: root.input-video-info;
                                         font-size: 10px;
-                                        color: Tokens.qc-ok;
+                                        color: Tokens.chip-ok-text;
                                         vertical-alignment: center;
+                                        horizontal-stretch: 1;
+                                        min-width: 0px;
                                         overflow: elide;
                                     }
                                 }
@@ -384,11 +437,13 @@ export component VideoToolsSheet inherits Rectangle {
 
                     // Helpful banner in Remux mode when subtitles are already queued
                     if root.mode == 0 && root.attached-subs.length > 0: Rectangle {
+                        height: vt-banner-row.preferred-height;
                         border-radius: Tokens.radius-md;
                         background: Tokens.pill-bg;
                         border-width: 1px;
                         border-color: Tokens.qc-ok;
-                        HorizontalLayout {
+                        clip: true;
+                        vt-banner-row := HorizontalLayout {
                             padding: 10px;
                             spacing: 8px;
                             Text {
@@ -411,42 +466,58 @@ export component VideoToolsSheet inherits Rectangle {
 
                     // 2. Multi-Subtitle Queue (Shown in Softsub & Combined modes)
                     if root.mode == 1 || root.mode == 2: Rectangle {
+                        height: vt-queue-col.preferred-height;
                         border-radius: Tokens.radius-lg;
                         background: Tokens.bg-base;
                         border-width: 1px;
                         border-color: root.attached-subs.length > 0 ? Tokens.qc-ok : Tokens.border-hairline;
+                        clip: true;
 
-                        VerticalLayout {
+                        vt-queue-col := VerticalLayout {
                             padding: 12px;
                             spacing: 10px;
 
-                            // Section Header + Add buttons
+                            // Section Header + Add buttons (RTL-mirrored)
                             HorizontalLayout {
                                 spacing: 6px;
-                                Text {
-                                    text: root.is-persian
-                                        ? ("۲. زیرنویس‌ها · " + root.attached-subs.length)
-                                        : ("2. Subtitles (" + root.attached-subs.length + ")");
-                                    font-family: root.ui-font-family;
-                                    font-size: 13px;
-                                    font-weight: 500;
-                                    color: Tokens.text-primary;
-                                    horizontal-stretch: 1;
-                                    vertical-alignment: center;
-                                    overflow: elide;
-                                    horizontal-alignment: root.is-persian ? right : left;
+                                if root.is-persian: Rectangle {
+                                    horizontal-stretch: 0;
+                                    width: vt-addf-rtl.preferred-width;
+                                    height: 28px;
+                                    border-radius: Tokens.radius-xs;
+                                    background: Tokens.bg-active;
+                                    border-width: 1px;
+                                    border-color: Tokens.qc-ok;
+                                    clip: true;
+                                    vt-addf-rtl := HorizontalLayout {
+                                        padding-left: 9px; padding-right: 9px;
+                                        Text {
+                                            text: "+ افزودن فایل";
+                                            font-family: root.ui-font-family;
+                                            font-size: 11px;
+                                            font-weight: 600;
+                                            color: Tokens.chip-ok-text;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                    TouchArea {
+                                        enabled: !root.is-running;
+                                        clicked => { root.add-sub-file(); }
+                                    }
                                 }
-
-                                if root.has-project-sub: Rectangle {
+                                if root.is-persian && root.has-project-sub: Rectangle {
+                                    horizontal-stretch: 0;
+                                    width: vt-adds-rtl.preferred-width;
                                     height: 28px;
                                     border-radius: Tokens.radius-xs;
                                     background: Tokens.bg-raised;
                                     border-width: 1px;
                                     border-color: Tokens.border-strong;
-                                    HorizontalLayout {
+                                    clip: true;
+                                    vt-adds-rtl := HorizontalLayout {
                                         padding-left: 8px; padding-right: 8px;
                                         Text {
-                                            text: root.is-persian ? "+ زیرنویس پروژه" : "+ Active sub";
+                                            text: "+ زیرنویس پروژه";
                                             font-family: root.ui-font-family;
                                             font-size: 10px;
                                             font-weight: 500;
@@ -460,20 +531,64 @@ export component VideoToolsSheet inherits Rectangle {
                                     }
                                 }
 
-                                Rectangle {
+                                Text {
+                                    text: root.is-persian
+                                        ? ("۲. زیرنویس‌ها · " + root.attached-subs.length)
+                                        : ("2. Subtitles (" + root.attached-subs.length + ")");
+                                    font-family: root.ui-font-family;
+                                    font-size: 13px;
+                                    font-weight: 500;
+                                    color: Tokens.text-primary;
+                                    horizontal-stretch: 1;
+                                    min-width: 0px;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                    horizontal-alignment: root.is-persian ? right : left;
+                                }
+
+                                if !root.is-persian && root.has-project-sub: Rectangle {
+                                    horizontal-stretch: 0;
+                                    width: vt-adds-ltr.preferred-width;
+                                    height: 28px;
+                                    border-radius: Tokens.radius-xs;
+                                    background: Tokens.bg-raised;
+                                    border-width: 1px;
+                                    border-color: Tokens.border-strong;
+                                    clip: true;
+                                    vt-adds-ltr := HorizontalLayout {
+                                        padding-left: 8px; padding-right: 8px;
+                                        Text {
+                                            text: "+ Active sub";
+                                            font-family: root.ui-font-family;
+                                            font-size: 10px;
+                                            font-weight: 500;
+                                            color: Tokens.text-primary;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                    TouchArea {
+                                        enabled: !root.is-running;
+                                        clicked => { root.add-project-sub(); }
+                                    }
+                                }
+
+                                if !root.is-persian: Rectangle {
+                                    horizontal-stretch: 0;
+                                    width: vt-addf-ltr.preferred-width;
                                     height: 28px;
                                     border-radius: Tokens.radius-xs;
                                     background: Tokens.bg-active;
                                     border-width: 1px;
                                     border-color: Tokens.qc-ok;
-                                    HorizontalLayout {
+                                    clip: true;
+                                    vt-addf-ltr := HorizontalLayout {
                                         padding-left: 9px; padding-right: 9px;
                                         Text {
-                                            text: root.is-persian ? "+ افزودن فایل" : "+ Add file";
+                                            text: "+ Add file";
                                             font-family: root.ui-font-family;
                                             font-size: 11px;
                                             font-weight: 600;
-                                            color: Tokens.qc-ok;
+                                            color: Tokens.chip-ok-text;
                                             vertical-alignment: center;
                                         }
                                     }
@@ -485,22 +600,25 @@ export component VideoToolsSheet inherits Rectangle {
                             }
 
                             if root.attached-subs.length == 0: Rectangle {
-                                height: 52px;
+                                height: Math.max(52px, vt-empty-col.preferred-height);
                                 border-radius: Tokens.radius-md;
                                 background: Tokens.bg-card;
                                 border-width: 1px;
                                 border-color: Tokens.border-hairline;
-                                Text {
-                                    x: 10px; width: parent.width - 20px; height: parent.height;
-                                    text: root.is-persian
-                                        ? "می‌توانید هم‌زمان چند زیرنویس فارسی، انگلیسی، ASS، SRT و Win-1256 اضافه کنید"
-                                        : "Add one or multiple subtitles (SRT, ASS, VTT, SBV — auto Win-1256 → UTF-8)";
-                                    font-family: root.ui-font-family;
-                                    font-size: 11px;
-                                    color: Tokens.text-muted;
-                                    wrap: word-wrap;
-                                    horizontal-alignment: center;
-                                    vertical-alignment: center;
+                                clip: true;
+                                vt-empty-col := VerticalLayout {
+                                    padding: 10px;
+                                    alignment: center;
+                                    Text {
+                                        text: root.is-persian
+                                            ? "می‌توانید هم‌زمان چند زیرنویس فارسی، انگلیسی، ASS، SRT و Win-1256 اضافه کنید"
+                                            : "Add one or multiple subtitles (SRT, ASS, VTT, SBV — auto Win-1256 → UTF-8)";
+                                        font-family: root.ui-font-family;
+                                        font-size: 11px;
+                                        color: Tokens.text-muted;
+                                        wrap: word-wrap;
+                                        horizontal-alignment: center;
+                                    }
                                 }
                                 TouchArea {
                                     enabled: !root.is-running;
@@ -510,20 +628,62 @@ export component VideoToolsSheet inherits Rectangle {
 
                             // Queued Subtitle Track Cards
                             for sub[i] in root.attached-subs: Rectangle {
+                                height: vt-sub-col.preferred-height;
                                 border-radius: Tokens.radius-md;
                                 background: Tokens.bg-card;
                                 border-width: 1px;
                                 border-color: sub.is-default ? Tokens.qc-ok : Tokens.border-hairline;
+                                clip: true;
 
-                                VerticalLayout {
+                                vt-sub-col := VerticalLayout {
                                     padding: 9px;
                                     spacing: 7px;
 
-                                    // Row 1: #index + filename + Default Star + Remove
+                                    // Row 1: #index + filename + Default Star + Remove (RTL-mirrored)
                                     HorizontalLayout {
                                         spacing: 6px;
-                                        Rectangle {
+                                        if root.is-persian: Rectangle {
+                                            width: 26px; height: 26px;
+                                            border-radius: Tokens.radius-xs;
+                                            background: Tokens.bg-raised;
+                                            CloseIcon {
+                                                width: 12px; height: 12px;
+                                                x: (parent.width - self.width) / 2;
+                                                y: (parent.height - self.height) / 2;
+                                                icon-color: Tokens.qc-err-text;
+                                            }
+                                            TouchArea {
+                                                enabled: !root.is-running;
+                                                clicked => { root.remove-sub(sub.index); }
+                                            }
+                                        }
+                                        if root.is-persian: Rectangle {
+                                            horizontal-stretch: 0;
+                                            width: def-rtl-row.preferred-width;
+                                            height: 26px;
+                                            border-radius: Tokens.radius-xs;
+                                            background: sub.is-default ? Tokens.qc-ok : Tokens.bg-raised;
+                                            border-width: 1px;
+                                            border-color: sub.is-default ? Tokens.qc-ok : Tokens.border-hairline;
+                                            def-rtl-row := HorizontalLayout {
+                                                padding-left: 7px; padding-right: 7px;
+                                                Text {
+                                                    text: sub.is-default ? "★ پیش‌فرض" : "☆ پیش‌فرض";
+                                                    font-family: root.ui-font-family;
+                                                    font-size: 10px;
+                                                    font-weight: 600;
+                                                    color: sub.is-default ? Tokens.text-on-primary : Tokens.text-secondary;
+                                                    vertical-alignment: center;
+                                                }
+                                            }
+                                            TouchArea {
+                                                enabled: !root.is-running;
+                                                clicked => { root.toggle-sub-default(sub.index); }
+                                            }
+                                        }
+                                        if !root.is-persian: Rectangle {
                                             width: 24px; height: 22px;
+                                            y: 2px;
                                             border-radius: Tokens.radius-xs;
                                             background: sub.is-default ? Tokens.qc-ok : Tokens.bg-raised;
                                             Text {
@@ -537,34 +697,50 @@ export component VideoToolsSheet inherits Rectangle {
                                         }
                                         VerticalLayout {
                                             horizontal-stretch: 1;
+                                            min-width: 0px;
                                             spacing: 1px;
                                             Text {
                                                 text: sub.name;
                                                 font-size: 12px;
                                                 font-weight: 500;
                                                 color: Tokens.text-primary;
+                                                horizontal-alignment: root.is-persian ? right : left;
                                                 overflow: elide;
                                             }
                                             Text {
                                                 text: sub.detail;
                                                 font-size: 10px;
                                                 color: Tokens.text-muted;
+                                                horizontal-alignment: root.is-persian ? right : left;
                                                 overflow: elide;
                                             }
                                         }
-                                        // Default track toggle button
-                                        Rectangle {
+                                        if root.is-persian: Rectangle {
+                                            width: 24px; height: 22px;
+                                            y: 2px;
+                                            border-radius: Tokens.radius-xs;
+                                            background: sub.is-default ? Tokens.qc-ok : Tokens.bg-raised;
+                                            Text {
+                                                text: "#" + (i + 1);
+                                                font-size: 10px;
+                                                font-weight: 600;
+                                                color: sub.is-default ? Tokens.text-on-primary : Tokens.text-secondary;
+                                                horizontal-alignment: center;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                        if !root.is-persian: Rectangle {
+                                            horizontal-stretch: 0;
+                                            width: def-ltr-row.preferred-width;
                                             height: 26px;
                                             border-radius: Tokens.radius-xs;
                                             background: sub.is-default ? Tokens.qc-ok : Tokens.bg-raised;
                                             border-width: 1px;
                                             border-color: sub.is-default ? Tokens.qc-ok : Tokens.border-hairline;
-                                            HorizontalLayout {
+                                            def-ltr-row := HorizontalLayout {
                                                 padding-left: 7px; padding-right: 7px;
                                                 Text {
-                                                    text: root.is-persian
-                                                        ? (sub.is-default ? "★ پیش‌فرض" : "☆ پیش‌فرض")
-                                                        : (sub.is-default ? "★ Default" : "☆ Default");
+                                                    text: sub.is-default ? "★ Default" : "☆ Default";
                                                     font-family: root.ui-font-family;
                                                     font-size: 10px;
                                                     font-weight: 600;
@@ -577,8 +753,7 @@ export component VideoToolsSheet inherits Rectangle {
                                                 clicked => { root.toggle-sub-default(sub.index); }
                                             }
                                         }
-                                        // Remove button
-                                        Rectangle {
+                                        if !root.is-persian: Rectangle {
                                             width: 26px; height: 26px;
                                             border-radius: Tokens.radius-xs;
                                             background: Tokens.bg-raised;
@@ -595,16 +770,18 @@ export component VideoToolsSheet inherits Rectangle {
                                         }
                                     }
 
-                                    // Row 2: Compact Language Pills (FA/EN/AR/TR/UND) + Editable Title
+                                    // Row 2a: Language Pills (full width, balanced)
                                     HorizontalLayout {
                                         spacing: 4px;
                                         for lbl[li] in ["FA", "EN", "AR", "TR", "UND"]: Rectangle {
-                                            width: li == 4 ? 34px : 28px;
-                                            height: 28px;
+                                            horizontal-stretch: 1;
+                                            min-width: 0px;
+                                            height: 26px;
                                             border-radius: Tokens.radius-xs;
                                             background: sub.lang-idx == li ? Tokens.bg-active : Tokens.bg-base;
                                             border-width: 1px;
                                             border-color: sub.lang-idx == li ? Tokens.qc-ok : Tokens.border-hairline;
+                                            clip: true;
                                             Text {
                                                 text: lbl;
                                                 font-size: 10px;
@@ -618,30 +795,39 @@ export component VideoToolsSheet inherits Rectangle {
                                                 clicked => { root.set-sub-lang(sub.index, li); }
                                             }
                                         }
+                                    }
 
-                                        // Editable track title in player
-                                        Rectangle {
-                                            horizontal-stretch: 1;
-                                            min-width: 0px;
-                                            height: 28px;
-                                            border-radius: Tokens.radius-xs;
-                                            background: Tokens.bg-base;
-                                            border-width: 1px;
-                                            border-color: Tokens.border-strong;
-                                            clip: true;
-                                            TextInput {
-                                                x: 7px; y: 0px;
-                                                width: parent.width - 14px;
-                                                height: parent.height;
-                                                text: sub.title;
-                                                font-family: root.ui-font-family;
-                                                font-size: 11px;
-                                                color: Tokens.text-primary;
-                                                single-line: true;
-                                                vertical-alignment: center;
-                                                read-only: root.is-running;
-                                                edited => { root.set-sub-title(sub.index, self.text); }
-                                            }
+                                    // Row 2b: Full-width Editable Track Title in Player (never crushed on narrow phones)
+                                    Rectangle {
+                                        height: 30px;
+                                        border-radius: Tokens.radius-xs;
+                                        background: Tokens.bg-base;
+                                        border-width: 1px;
+                                        border-color: Tokens.border-strong;
+                                        clip: true;
+                                        if sub.title == "": Text {
+                                            x: 8px; width: parent.width - 16px; height: parent.height;
+                                            text: root.is-persian ? "عنوان ترک در پلیر (اختیاری)" : "Track title in player (optional)";
+                                            font-family: root.ui-font-family;
+                                            font-size: 10.5px;
+                                            color: Tokens.text-muted;
+                                            horizontal-alignment: root.is-persian ? right : left;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                        }
+                                        TextInput {
+                                            x: 8px; y: 0px;
+                                            width: parent.width - 16px;
+                                            height: parent.height;
+                                            text: sub.title;
+                                            font-family: root.ui-font-family;
+                                            font-size: 11px;
+                                            color: Tokens.text-primary;
+                                            single-line: true;
+                                            horizontal-alignment: root.is-persian ? right : left;
+                                            vertical-alignment: center;
+                                            read-only: root.is-running;
+                                            edited => { root.set-sub-title(sub.index, self.text); }
                                         }
                                     }
                                 }
@@ -715,22 +901,25 @@ export component VideoToolsSheet inherits Rectangle {
 
                         // Live single-pass pipeline badge
                         if root.pipeline-summary != "": Rectangle {
-                            height: 26px;
+                            height: Math.max(26px, vt-pipe-row.preferred-height);
                             border-radius: Tokens.radius-xs;
                             background: Tokens.chip-ok-bg;
                             border-width: 1px;
                             border-color: Tokens.chip-ok-border;
-                            HorizontalLayout {
+                            clip: true;
+                            vt-pipe-row := HorizontalLayout {
                                 padding-left: 10px; padding-right: 10px;
+                                padding-top: 4px; padding-bottom: 4px;
                                 Text {
                                     text: root.pipeline-summary;
                                     font-family: root.ui-font-family;
                                     font-size: 11px;
                                     font-weight: 500;
-                                    color: Tokens.qc-ok;
+                                    color: Tokens.chip-ok-text;
                                     vertical-alignment: center;
                                     horizontal-alignment: root.is-persian ? right : left;
                                     horizontal-stretch: 1;
+                                    min-width: 0px;
                                     overflow: elide;
                                 }
                             }
@@ -739,12 +928,14 @@ export component VideoToolsSheet inherits Rectangle {
 
                     // 4. Keep Existing Subtitles Toggle (whenever container supports subtitles)
                     if !(root.mode == 0 && root.output-container == 3): Rectangle {
+                        height: vt-keep-row.preferred-height;
                         border-radius: Tokens.radius-lg;
                         background: Tokens.bg-base;
                         border-width: 1px;
                         border-color: Tokens.border-hairline;
+                        clip: true;
 
-                        HorizontalLayout {
+                        vt-keep-row := HorizontalLayout {
                             padding: 12px;
                             spacing: 10px;
                             if root.is-persian: ToggleSwitch {
@@ -820,25 +1011,36 @@ export component VideoToolsSheet inherits Rectangle {
                             background: Tokens.bg-base;
                             border-width: 1px;
                             border-color: Tokens.border-hairline;
+                            clip: true;
                             HorizontalLayout {
                                 padding-left: 12px; padding-right: 12px; spacing: 8px;
-                                FolderIcon { y: (parent.height - self.height) / 2; icon-color: Tokens.text-secondary; }
-                                Text {
-                                    text: root.output-folder;
-                                    font-size: 11px;
-                                    color: Tokens.text-secondary;
-                                    horizontal-stretch: 1;
-                                    vertical-alignment: center;
-                                    overflow: elide;
-                                }
-                                Text {
-                                    text: root.is-persian ? "تغییر" : "Change";
+                                if !root.is-persian: FolderIcon { y: (parent.height - self.height) / 2; icon-color: Tokens.text-secondary; }
+                                if root.is-persian: Text {
+                                    text: "تغییر";
                                     font-family: root.ui-font-family;
                                     font-size: 11px;
                                     font-weight: 500;
                                     color: Tokens.qc-ok;
                                     vertical-alignment: center;
                                 }
+                                Text {
+                                    text: root.output-folder;
+                                    font-size: 11px;
+                                    color: Tokens.text-secondary;
+                                    horizontal-stretch: 1;
+                                    min-width: 0px;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+                                if !root.is-persian: Text {
+                                    text: "Change";
+                                    font-family: root.ui-font-family;
+                                    font-size: 11px;
+                                    font-weight: 500;
+                                    color: Tokens.qc-ok;
+                                    vertical-alignment: center;
+                                }
+                                if root.is-persian: FolderIcon { y: (parent.height - self.height) / 2; icon-color: Tokens.text-secondary; }
                             }
                             TouchArea {
                                 enabled: !root.is-running;
@@ -849,19 +1051,28 @@ export component VideoToolsSheet inherits Rectangle {
 
                     // 6. Live Progress / Result Status Card
                     if root.is-running || root.result-status != "": Rectangle {
+                        height: vt-prog-col.preferred-height;
                         border-radius: Tokens.radius-md;
                         background: root.result-is-error ? Tokens.qc-err-bg : Tokens.bg-raised;
                         border-width: 1px;
                         border-color: root.result-is-error
                             ? Tokens.qc-err
                             : (root.result-ok ? Tokens.qc-ok : Tokens.border-strong);
+                        clip: true;
 
-                        VerticalLayout {
+                        vt-prog-col := VerticalLayout {
                             padding: 12px;
                             spacing: 8px;
 
                             if root.is-running: HorizontalLayout {
                                 spacing: 8px;
+                                if root.is-persian: Text {
+                                    text: root.progress + "%";
+                                    font-size: 12px;
+                                    font-weight: 600;
+                                    color: Tokens.chip-ok-text;
+                                    vertical-alignment: center;
+                                }
                                 Text {
                                     text: root.progress-detail != ""
                                         ? root.progress-detail
@@ -870,13 +1081,16 @@ export component VideoToolsSheet inherits Rectangle {
                                     font-size: 12px;
                                     color: Tokens.text-primary;
                                     horizontal-stretch: 1;
+                                    min-width: 0px;
+                                    horizontal-alignment: root.is-persian ? right : left;
                                     overflow: elide;
                                 }
-                                Text {
+                                if !root.is-persian: Text {
                                     text: root.progress + "%";
                                     font-size: 12px;
                                     font-weight: 600;
-                                    color: Tokens.qc-ok;
+                                    color: Tokens.chip-ok-text;
+                                    vertical-alignment: center;
                                 }
                             }
 
@@ -901,7 +1115,7 @@ export component VideoToolsSheet inherits Rectangle {
                                 font-size: 12px;
                                 color: root.result-is-error
                                     ? Tokens.qc-err-text
-                                    : (root.result-ok ? Tokens.qc-ok : Tokens.text-secondary);
+                                    : (root.result-ok ? Tokens.chip-ok-text : Tokens.text-secondary);
                                 wrap: word-wrap;
                                 horizontal-alignment: root.is-persian ? right : left;
                             }
@@ -926,7 +1140,9 @@ export component VideoToolsSheet inherits Rectangle {
                             ? (start-ta.pressed ? Tokens.focus-ring : Tokens.text-primary)
                             : Tokens.bg-raised;
                         animate background { duration: 130ms; easing: ease-out; }
+                        clip: true;
                         Text {
+                            x: 10px; width: parent.width - 20px; height: parent.height;
                             text: root.mode == 0
                                 ? (root.is-persian ? "شروع ریماکس بدون افت کیفیت" : "Start Lossless Remux")
                                 : (root.mode == 1

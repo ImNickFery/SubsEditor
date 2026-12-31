@@ -389,101 +389,105 @@ export component StylesSheet inherits Rectangle {
 
             Rectangle { height: 1px; background: Tokens.border-hairline; }
 
-            // 2. Unified Studio Underline Tab Bar (40px — matches Browse filter strip, RTL-mirrored)
+            // 2. Unified Studio Underline Tab Bar (40px — smooth sliding iOS indicator, RTL-mirrored)
             Rectangle {
                 height: 40px;
                 background: Tokens.bg-deep;
-                HorizontalLayout {
-                    padding-left: 12px;
-                    padding-right: 12px;
-                    spacing: 8px;
 
-                    // Left tab slot: in Persian = Tab 1 (Bulk), in English = Tab 0 (ASS Styles)
-                    tab-left := Rectangle {
-                        horizontal-stretch: 1;
-                        property <bool> is-this-active: root.is-persian ? (root.active-tab == 1) : (root.active-tab == 0);
-                        HorizontalLayout {
-                            alignment: center;
-                            spacing: 6px;
-                            Text {
-                                text: root.is-persian ? "اعمال دسته‌ای" : "ASS Styles";
-                                font-family: root.ui-font-family;
-                                font-size: 12px;
-                                font-weight: tab-left.is-this-active ? 500 : 400;
-                                color: tab-left.is-this-active ? Tokens.text-primary : Tokens.text-muted;
-                                vertical-alignment: center;
-                            }
-                            if !root.is-persian: Rectangle {
-                                horizontal-stretch: 0;
-                                height: 18px;
-                                y: 11px;
-                                border-radius: Tokens.radius-xs;
-                                background: tab-left.is-this-active ? Tokens.bg-raised : transparent;
-                                HorizontalLayout {
-                                    padding-left: 5px;
-                                    padding-right: 5px;
-                                    Text {
-                                        text: root.ass-styles.length + "";
-                                        font-size: 10px;
-                                        color: tab-left.is-this-active ? Tokens.text-secondary : Tokens.text-muted;
-                                        vertical-alignment: center;
+                Rectangle {
+                    x: 12px;
+                    y: 0px;
+                    width: parent.width - 24px;
+                    height: parent.height;
+
+                    HorizontalLayout {
+                        spacing: 8px;
+
+                        // Left tab slot: in Persian = Tab 1 (Bulk), in English = Tab 0 (ASS Styles)
+                        tab-left := Rectangle {
+                            horizontal-stretch: 1;
+                            property <bool> is-this-active: root.is-persian ? (root.active-tab == 1) : (root.active-tab == 0);
+                            HorizontalLayout {
+                                alignment: center;
+                                spacing: 6px;
+                                Text {
+                                    text: root.is-persian ? "اعمال دسته‌ای" : "ASS Styles";
+                                    font-family: root.ui-font-family;
+                                    font-size: 12px;
+                                    font-weight: tab-left.is-this-active ? 500 : 400;
+                                    color: tab-left.is-this-active ? Tokens.text-primary : Tokens.text-muted;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+                                if !root.is-persian: Rectangle {
+                                    horizontal-stretch: 0;
+                                    height: 18px;
+                                    y: 11px;
+                                    border-radius: Tokens.radius-xs;
+                                    background: tab-left.is-this-active ? Tokens.bg-raised : transparent;
+                                    HorizontalLayout {
+                                        padding-left: 5px;
+                                        padding-right: 5px;
+                                        Text {
+                                            text: root.ass-styles.length + "";
+                                            font-size: 10px;
+                                            color: tab-left.is-this-active ? Tokens.text-secondary : Tokens.text-muted;
+                                            vertical-alignment: center;
+                                        }
                                     }
                                 }
                             }
+                            TouchArea { clicked => { root.active-tab = root.is-persian ? 1 : 0; } }
                         }
-                        if tab-left.is-this-active: Rectangle {
-                            x: 12px;
-                            y: parent.height - 2px;
-                            width: parent.width - 24px;
-                            height: 2px;
-                            border-radius: 1px;
-                            background: Tokens.qc-ok;
+
+                        // Right tab slot: in Persian = Tab 0 (ASS Styles), in English = Tab 1 (Bulk)
+                        tab-right := Rectangle {
+                            horizontal-stretch: 1;
+                            property <bool> is-this-active: root.is-persian ? (root.active-tab == 0) : (root.active-tab == 1);
+                            HorizontalLayout {
+                                alignment: center;
+                                spacing: 6px;
+                                if root.is-persian: Rectangle {
+                                    horizontal-stretch: 0;
+                                    height: 18px;
+                                    y: 11px;
+                                    border-radius: Tokens.radius-xs;
+                                    background: tab-right.is-this-active ? Tokens.bg-raised : transparent;
+                                    HorizontalLayout {
+                                        padding-left: 5px;
+                                        padding-right: 5px;
+                                        Text {
+                                            text: root.ass-styles.length + "";
+                                            font-size: 10px;
+                                            color: tab-right.is-this-active ? Tokens.text-secondary : Tokens.text-muted;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
+                                Text {
+                                    text: root.is-persian ? "استایل‌های سند" : "Bulk Styling";
+                                    font-family: root.ui-font-family;
+                                    font-size: 12px;
+                                    font-weight: tab-right.is-this-active ? 500 : 400;
+                                    color: tab-right.is-this-active ? Tokens.text-primary : Tokens.text-muted;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+                            }
+                            TouchArea { clicked => { root.active-tab = root.is-persian ? 0 : 1; } }
                         }
-                        TouchArea { clicked => { root.active-tab = root.is-persian ? 1 : 0; } }
                     }
 
-                    // Right tab slot: in Persian = Tab 0 (ASS Styles), in English = Tab 1 (Bulk)
-                    tab-right := Rectangle {
-                        horizontal-stretch: 1;
-                        property <bool> is-this-active: root.is-persian ? (root.active-tab == 0) : (root.active-tab == 1);
-                        HorizontalLayout {
-                            alignment: center;
-                            spacing: 6px;
-                            if root.is-persian: Rectangle {
-                                horizontal-stretch: 0;
-                                height: 18px;
-                                y: 11px;
-                                border-radius: Tokens.radius-xs;
-                                background: tab-right.is-this-active ? Tokens.bg-raised : transparent;
-                                HorizontalLayout {
-                                    padding-left: 5px;
-                                    padding-right: 5px;
-                                    Text {
-                                        text: root.ass-styles.length + "";
-                                        font-size: 10px;
-                                        color: tab-right.is-this-active ? Tokens.text-secondary : Tokens.text-muted;
-                                        vertical-alignment: center;
-                                    }
-                                }
-                            }
-                            Text {
-                                text: root.is-persian ? "استایل‌های سند" : "Bulk Styling";
-                                font-family: root.ui-font-family;
-                                font-size: 12px;
-                                font-weight: tab-right.is-this-active ? 500 : 400;
-                                color: tab-right.is-this-active ? Tokens.text-primary : Tokens.text-muted;
-                                vertical-alignment: center;
-                            }
-                        }
-                        if tab-right.is-this-active: Rectangle {
-                            x: 12px;
-                            y: parent.height - 2px;
-                            width: parent.width - 24px;
-                            height: 2px;
-                            border-radius: 1px;
-                            background: Tokens.qc-ok;
-                        }
-                        TouchArea { clicked => { root.active-tab = root.is-persian ? 0 : 1; } }
+                    // Single fluid sliding underline indicator
+                    Rectangle {
+                        property <int> active-slot: root.is-persian ? (1 - root.active-tab) : root.active-tab;
+                        x: self.active-slot * ((parent.width + 8px) / 2) + 12px;
+                        y: parent.height - 2px;
+                        width: Math.max(24px, (parent.width - 8px) / 2 - 24px);
+                        height: 2px;
+                        border-radius: 1px;
+                        background: Tokens.qc-ok;
+                        animate x { duration: 280ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                     }
                 }
             }
@@ -616,12 +620,14 @@ export component StylesSheet inherits Rectangle {
 
                     // Inline ASS Style Editor with Live 16:9 Cinema Monitor Preview
                     if root.editor-open: Rectangle {
+                        height: ed-col.preferred-height;
                         border-radius: Tokens.radius-md;
                         background: Tokens.bg-base;
                         border-width: 1px;
                         border-color: Tokens.border-strong;
+                        clip: true;
 
-                        VerticalLayout {
+                        ed-col := VerticalLayout {
                             padding: 12px;
                             spacing: 12px;
 
@@ -654,8 +660,10 @@ export component StylesSheet inherits Rectangle {
                                                    ((root.ed-align == 3 || root.ed-align == 6 || root.ed-align == 9) ? end : center);
                                         Rectangle {
                                             horizontal-stretch: 0;
+                                            max-width: parent.width;
                                             border-radius: Tokens.radius-xs;
                                             background: root.ed-opaque-box ? #000000d8 : #00000080;
+                                            clip: true;
                                             VerticalLayout {
                                                 padding-left: 10px;
                                                 padding-right: 10px;
@@ -664,12 +672,13 @@ export component StylesSheet inherits Rectangle {
                                                 spacing: 0px;
                                                 Text {
                                                     text: root.is-persian ? "این یک نمونه پیش‌نمایش زیرنویس است" : "Live subtitle style preview";
-                                                    font-family: root.ed-font == "Arial" ? "" : root.ed-font;
+                                                    font-family: root.ed-font == "Arial" ? (root.is-persian ? root.ui-font-family : "") : root.ed-font;
                                                     font-size: 13px;
                                                     font-weight: root.ed-bold ? 700 : 400;
                                                     font-italic: root.ed-italic;
                                                     color: root.ed-preview-color;
                                                     horizontal-alignment: center;
+                                                    overflow: elide;
                                                 }
                                                 if root.ed-underline: Rectangle {
                                                     height: 1px;
@@ -992,84 +1001,103 @@ export component StylesSheet inherits Rectangle {
                                     ui-font-family: root.ui-font-family;
                                 }
 
-                                // Center Metadata Column
-                                VerticalLayout {
+                                // Center Metadata Column (clipped & elided for narrow phones)
+                                Rectangle {
                                     horizontal-stretch: 1;
                                     min-width: 0px;
-                                    alignment: center;
-                                    spacing: 4px;
+                                    clip: true;
 
-                                    HorizontalLayout {
-                                        spacing: 6px;
-                                        alignment: root.is-persian ? end : start;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        spacing: 4px;
 
-                                        if root.is-persian: Text {
-                                            text: st.usage-count + " خط";
-                                            font-family: root.ui-font-family;
-                                            font-size: 10px;
-                                            color: Tokens.text-muted;
-                                            vertical-alignment: center;
-                                        }
-                                        if root.is-persian: Rectangle {
-                                            horizontal-stretch: 0;
-                                            height: 18px;
-                                            border-radius: Tokens.radius-xs;
-                                            background: Tokens.bg-card;
-                                            border-width: 1px;
-                                            border-color: Tokens.border-hairline;
-                                            HorizontalLayout {
-                                                padding-left: 5px;
-                                                padding-right: 5px;
-                                                Text {
-                                                    text: st.align-label;
-                                                    font-size: 9px;
-                                                    color: Tokens.text-secondary;
-                                                    vertical-alignment: center;
-                                                }
-                                            }
-                                        }
-
+                                        // Row 1: Style name gets full width with clean ellipsis
                                         Text {
                                             text: st.name;
                                             font-size: 13px;
                                             font-weight: 500;
                                             color: Tokens.text-primary;
+                                            horizontal-alignment: root.is-persian ? right : left;
                                             overflow: elide;
-                                            vertical-alignment: center;
                                         }
 
-                                        if !root.is-persian: Rectangle {
-                                            horizontal-stretch: 0;
-                                            height: 18px;
-                                            border-radius: Tokens.radius-xs;
-                                            background: Tokens.bg-card;
-                                            border-width: 1px;
-                                            border-color: Tokens.border-hairline;
-                                            HorizontalLayout {
-                                                padding-left: 5px;
-                                                padding-right: 5px;
-                                                Text {
-                                                    text: st.align-label;
-                                                    font-size: 9px;
-                                                    color: Tokens.text-secondary;
-                                                    vertical-alignment: center;
+                                        // Row 2: Font/size + align badge + usage count
+                                        HorizontalLayout {
+                                            spacing: 5px;
+                                            alignment: root.is-persian ? end : start;
+
+                                            if root.is-persian: Text {
+                                                text: st.font-name + " · " + st.font-size + "pt";
+                                                font-size: 10px;
+                                                color: Tokens.text-muted;
+                                                horizontal-stretch: 1;
+                                                min-width: 0px;
+                                                horizontal-alignment: right;
+                                                vertical-alignment: center;
+                                                overflow: elide;
+                                            }
+                                            if root.is-persian: Rectangle {
+                                                horizontal-stretch: 0;
+                                                height: 16px;
+                                                border-radius: Tokens.radius-xs;
+                                                background: Tokens.bg-card;
+                                                border-width: 1px;
+                                                border-color: Tokens.border-hairline;
+                                                HorizontalLayout {
+                                                    padding-left: 4px;
+                                                    padding-right: 4px;
+                                                    Text {
+                                                        text: st.align-label;
+                                                        font-size: 9px;
+                                                        color: Tokens.text-secondary;
+                                                        vertical-alignment: center;
+                                                    }
                                                 }
                                             }
-                                        }
-                                        if !root.is-persian: Text {
-                                            text: st.usage-count + " cues";
-                                            font-size: 10px;
-                                            color: Tokens.text-muted;
-                                            vertical-alignment: center;
-                                        }
-                                    }
+                                            if root.is-persian: Text {
+                                                horizontal-stretch: 0;
+                                                text: st.usage-count + " خط";
+                                                font-family: root.ui-font-family;
+                                                font-size: 9.5px;
+                                                color: Tokens.text-muted;
+                                                vertical-alignment: center;
+                                            }
 
-                                    Text {
-                                        text: st.font-name + " · " + st.font-size + "pt";
-                                        font-size: 10px;
-                                        color: Tokens.text-muted;
-                                        overflow: elide;
-                                        horizontal-alignment: root.is-persian ? right : left;
+                                            if !root.is-persian: Rectangle {
+                                                horizontal-stretch: 0;
+                                                height: 16px;
+                                                border-radius: Tokens.radius-xs;
+                                                background: Tokens.bg-card;
+                                                border-width: 1px;
+                                                border-color: Tokens.border-hairline;
+                                                HorizontalLayout {
+                                                    padding-left: 4px;
+                                                    padding-right: 4px;
+                                                    Text {
+                                                        text: st.align-label;
+                                                        font-size: 9px;
+                                                        color: Tokens.text-secondary;
+                                                        vertical-alignment: center;
+                                                    }
+                                                }
+                                            }
+                                            if !root.is-persian: Text {
+                                                horizontal-stretch: 0;
+                                                text: st.usage-count + " cues";
+                                                font-size: 9.5px;
+                                                color: Tokens.text-muted;
+                                                vertical-alignment: center;
+                                            }
+                                            if !root.is-persian: Text {
+                                                text: "· " + st.font-name + " " + st.font-size + "pt";
+                                                font-size: 10px;
+                                                color: Tokens.text-muted;
+                                                horizontal-stretch: 1;
+                                                min-width: 0px;
+                                                vertical-alignment: center;
+                                                overflow: elide;
+                                            }
+                                        }
                                     }
                                 }
 
@@ -1278,32 +1306,35 @@ export component StylesSheet inherits Rectangle {
                                 padding: 12px;
                                 spacing: 10px;
 
-                                // Target Pattern selector
+                                // Target Pattern selector (RTL-mirrored & elided on narrow phones)
                                 HorizontalLayout {
                                     spacing: 4px;
-                                    for pat[i] in [
-                                        root.is-persian ? "شعر ♪" : "Lyrics",
-                                        root.is-persian ? "تابلو []" : "Signs",
-                                        root.is-persian ? "توضیح ()" : "Notes",
-                                        root.is-persian ? "ایتالیک" : "Italic",
-                                        root.is-persian ? "همه" : "All",
-                                    ]: Rectangle {
+                                    for slot in [0, 1, 2, 3, 4]: Rectangle {
+                                        property <int> pat-idx: root.is-persian ? (4 - slot) : slot;
                                         horizontal-stretch: 1;
+                                        min-width: 0px;
                                         height: 32px;
                                         border-radius: Tokens.radius-sm;
-                                        background: root.bulk-pattern == i ? Tokens.bg-active : Tokens.bg-card;
+                                        background: root.bulk-pattern == self.pat-idx ? Tokens.bg-active : Tokens.bg-card;
                                         border-width: 1px;
-                                        border-color: root.bulk-pattern == i ? Tokens.qc-ok : Tokens.border-hairline;
+                                        border-color: root.bulk-pattern == self.pat-idx ? Tokens.qc-ok : Tokens.border-hairline;
+                                        clip: true;
                                         Text {
-                                            text: pat;
+                                            x: 3px; width: parent.width - 6px; height: parent.height;
+                                            text: parent.pat-idx == 0 ? (root.is-persian ? "شعر ♪" : "Lyrics") :
+                                                  (parent.pat-idx == 1 ? (root.is-persian ? "تابلو []" : "Signs") :
+                                                  (parent.pat-idx == 2 ? (root.is-persian ? "توضیح ()" : "Notes") :
+                                                  (parent.pat-idx == 3 ? (root.is-persian ? "ایتالیک" : "Italic") :
+                                                                       (root.is-persian ? "همه" : "All"))));
                                             font-family: root.ui-font-family;
                                             font-size: 10px;
-                                            font-weight: root.bulk-pattern == i ? 500 : 400;
-                                            color: root.bulk-pattern == i ? Tokens.text-primary : Tokens.text-secondary;
+                                            font-weight: root.bulk-pattern == parent.pat-idx ? 500 : 400;
+                                            color: root.bulk-pattern == parent.pat-idx ? Tokens.text-primary : Tokens.text-secondary;
                                             horizontal-alignment: center;
                                             vertical-alignment: center;
+                                            overflow: elide;
                                         }
-                                        TouchArea { clicked => { root.bulk-pattern = i; } }
+                                        TouchArea { clicked => { root.bulk-pattern = parent.pat-idx; } }
                                     }
                                 }
 
@@ -1349,42 +1380,48 @@ export component StylesSheet inherits Rectangle {
                                     }
                                 }
 
-                                // Alignment & Flags row
+                                // Alignment & Flags row (balanced widths so Keep/ثابت and I/B never clip on 320dp phones)
                                 HorizontalLayout {
                                     spacing: 4px;
                                     height: 30px;
                                     for al in [0, 2, 8, 7, 9]: Rectangle {
-                                        horizontal-stretch: 1;
+                                        horizontal-stretch: al == 0 ? 1.45 : 1;
+                                        min-width: 0px;
                                         border-radius: Tokens.radius-xs;
                                         background: root.bulk-align == al ? Tokens.bg-active : Tokens.bg-card;
                                         border-width: 1px;
                                         border-color: root.bulk-align == al ? Tokens.qc-ok : Tokens.border-hairline;
+                                        clip: true;
                                         Text {
+                                            x: 2px; width: parent.width - 4px; height: parent.height;
                                             text: al == 0 ? (root.is-persian ? "ثابت" : "Keep") : (al == 2 ? "↓2" : (al == 8 ? "↑8" : (al == 7 ? "↖7" : "↗9")));
                                             font-family: al == 0 ? root.ui-font-family : "";
                                             font-size: 10px;
                                             color: root.bulk-align == al ? Tokens.qc-ok : Tokens.text-secondary;
                                             horizontal-alignment: center;
                                             vertical-alignment: center;
+                                            overflow: elide;
                                         }
                                         TouchArea { clicked => { root.bulk-align = al; } }
                                     }
                                     Rectangle {
-                                        width: 44px;
+                                        width: 34px;
                                         border-radius: Tokens.radius-xs;
                                         background: root.bulk-italic-mode == 1 ? Tokens.bg-active : (root.bulk-italic-mode == 0 ? Tokens.qc-err-bg : Tokens.bg-card);
                                         border-width: 1px;
                                         border-color: root.bulk-italic-mode == 1 ? Tokens.qc-ok : Tokens.border-hairline;
-                                        Text { text: root.bulk-italic-mode == 1 ? "I +" : (root.bulk-italic-mode == 0 ? "I -" : "I"); font-size: 10px; font-italic: true; color: root.bulk-italic-mode == 1 ? Tokens.qc-ok : Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
+                                        clip: true;
+                                        Text { text: root.bulk-italic-mode == 1 ? "I+" : (root.bulk-italic-mode == 0 ? "I−" : "I"); font-size: 10px; font-italic: true; color: root.bulk-italic-mode == 1 ? Tokens.qc-ok : Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
                                         TouchArea { clicked => { root.bulk-italic-mode = root.bulk-italic-mode == -1 ? 1 : (root.bulk-italic-mode == 1 ? 0 : -1); } }
                                     }
                                     Rectangle {
-                                        width: 44px;
+                                        width: 34px;
                                         border-radius: Tokens.radius-xs;
                                         background: root.bulk-bold-mode == 1 ? Tokens.bg-active : (root.bulk-bold-mode == 0 ? Tokens.qc-err-bg : Tokens.bg-card);
                                         border-width: 1px;
                                         border-color: root.bulk-bold-mode == 1 ? Tokens.qc-ok : Tokens.border-hairline;
-                                        Text { text: root.bulk-bold-mode == 1 ? "B +" : (root.bulk-bold-mode == 0 ? "B -" : "B"); font-size: 10px; font-weight: 700; color: root.bulk-bold-mode == 1 ? Tokens.qc-ok : Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
+                                        clip: true;
+                                        Text { text: root.bulk-bold-mode == 1 ? "B+" : (root.bulk-bold-mode == 0 ? "B−" : "B"); font-size: 10px; font-weight: 700; color: root.bulk-bold-mode == 1 ? Tokens.qc-ok : Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
                                         TouchArea { clicked => { root.bulk-bold-mode = root.bulk-bold-mode == -1 ? 1 : (root.bulk-bold-mode == 1 ? 0 : -1); } }
                                     }
                                 }
@@ -1477,6 +1514,8 @@ export component StylesSheet inherits Rectangle {
                         color: Tokens.text-muted;
                         vertical-alignment: center;
                         horizontal-stretch: 1;
+                        min-width: 0px;
+                        overflow: elide;
                         horizontal-alignment: root.is-persian ? right : left;
                     }
                 }

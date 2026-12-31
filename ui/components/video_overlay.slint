@@ -6,6 +6,7 @@ component StyledOverlayPill inherits Rectangle {
 
     border-radius: Tokens.radius-xs;
     background: #000000cc;
+    clip: true;
 
     VerticalLayout {
         padding-left: 11px;
@@ -39,6 +40,7 @@ component StyledOverlayPill inherits Rectangle {
                 alignment: root.cue.align-h == 0 ? start : (root.cue.align-h == 2 ? end : center);
                 spacing: 0px;
                 for sp in ln.spans: VerticalLayout {
+                    min-width: 0px;
                     spacing: 0px;
                     Text {
                         text: sp.text;
@@ -47,6 +49,8 @@ component StyledOverlayPill inherits Rectangle {
                         font-weight: sp.bold ? 700 : 400;
                         color: sp.color;
                         font-size: root.font-size;
+                        min-width: 0px;
+                        overflow: elide;
                     }
                     if sp.underline: Rectangle {
                         height: 1px;

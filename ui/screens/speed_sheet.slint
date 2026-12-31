@@ -10,7 +10,7 @@ export component SpeedPickerSheet inherits Rectangle {
     in property <string> active-speed-label: "1.0x";
 
     callback close();
-    callback select-speed(int);
+    callback select-speed(int, bool); // (speed_idx, close_after)
 
     background: transparent;
 
@@ -90,7 +90,7 @@ export component SpeedPickerSheet inherits Rectangle {
                         Text { text: "−"; font-size: 18px; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; }
                         TouchArea {
                             enabled: root.active-speed-idx > 0;
-                            clicked => { root.select-speed(root.active-speed-idx - 1); }
+                            clicked => { root.select-speed(root.active-speed-idx - 1, false); }
                         }
                     }
 
@@ -124,7 +124,7 @@ export component SpeedPickerSheet inherits Rectangle {
                             horizontal-alignment: center;
                             vertical-alignment: center;
                         }
-                        TouchArea { clicked => { root.select-speed(2); } }
+                        TouchArea { clicked => { root.select-speed(2, false); } }
                     }
 
                     Rectangle {
@@ -137,7 +137,7 @@ export component SpeedPickerSheet inherits Rectangle {
                         Text { text: "+"; font-size: 17px; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; }
                         TouchArea {
                             enabled: root.active-speed-idx < 15;
-                            clicked => { root.select-speed(root.active-speed-idx + 1); }
+                            clicked => { root.select-speed(root.active-speed-idx + 1, false); }
                         }
                     }
                 }
@@ -167,7 +167,7 @@ export component SpeedPickerSheet inherits Rectangle {
                                 color: root.active-speed-idx == item.idx ? Tokens.chip-ok-text : Tokens.text-primary;
                                 horizontal-alignment: center; vertical-alignment: center;
                             }
-                            TouchArea { clicked => { root.select-speed(item.idx); } }
+                            TouchArea { clicked => { root.select-speed(item.idx, true); } }
                         }
                     }
 
@@ -192,7 +192,7 @@ export component SpeedPickerSheet inherits Rectangle {
                                 color: root.active-speed-idx == item.idx ? Tokens.chip-ok-text : Tokens.text-primary;
                                 horizontal-alignment: center; vertical-alignment: center;
                             }
-                            TouchArea { clicked => { root.select-speed(item.idx); } }
+                            TouchArea { clicked => { root.select-speed(item.idx, true); } }
                         }
                     }
 
@@ -217,7 +217,7 @@ export component SpeedPickerSheet inherits Rectangle {
                                 color: root.active-speed-idx == item.idx ? Tokens.chip-ok-text : Tokens.text-primary;
                                 horizontal-alignment: center; vertical-alignment: center;
                             }
-                            TouchArea { clicked => { root.select-speed(item.idx); } }
+                            TouchArea { clicked => { root.select-speed(item.idx, true); } }
                         }
                     }
 
@@ -242,7 +242,7 @@ export component SpeedPickerSheet inherits Rectangle {
                                 color: root.active-speed-idx == item.idx ? Tokens.chip-ok-text : Tokens.text-primary;
                                 horizontal-alignment: center; vertical-alignment: center;
                             }
-                            TouchArea { clicked => { root.select-speed(item.idx); } }
+                            TouchArea { clicked => { root.select-speed(item.idx, true); } }
                         }
                     }
                 }

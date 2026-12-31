@@ -80,7 +80,7 @@ export component FileBrowserSheet inherits Rectangle {
                 }
             }
 
-            // Quick shortcuts strip
+            // Horizontally scrollable Quick Shortcuts Strip (prevents 43px squeezing on 320dp phones)
             Rectangle {
                 height: 44px;
                 background: Tokens.bg-base;
@@ -90,28 +90,40 @@ export component FileBrowserSheet inherits Rectangle {
                     spacing: 6px;
                     Rectangle {
                         width: 40px; height: 32px; y: 6px;
-                        border-radius: Tokens.radius-sm; background: Tokens.bg-raised;
+                        border-radius: Tokens.radius-sm; background: up-ta.pressed ? Tokens.bg-active : Tokens.bg-raised;
+                        animate background { duration: 120ms; easing: cubic-bezier(0.2, 0.0, 0.0, 1.0); }
                         Text { text: ".."; font-size: 12px; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; }
-                        TouchArea { clicked => { root.go-up(); } }
+                        up-ta := TouchArea { clicked => { root.go-up(); } }
                     }
-                    for s in root.shortcuts: Rectangle {
-                        height: 32px; y: 6px; horizontal-stretch: 1;
-                        border-radius: Tokens.radius-sm;
-                        background: Tokens.bg-raised;
-                        Text {
-                            text: s.label;
-                            font-size: 11px;
-                            color: Tokens.text-secondary;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                            overflow: elide;
+                    Flickable {
+                        horizontal-stretch: 1;
+                        height: 44px;
+                        content-width: Math.max(self.width, fb-sc-row.preferred-width);
+                        fb-sc-row := HorizontalLayout {
+                            height: 44px;
+                            spacing: 6px;
+                            for s in root.shortcuts: Rectangle {
+                                horizontal-stretch: 0;
+                                width: Math.max(58px, sc-lbl.preferred-width + 18px);
+                                height: 32px; y: 6px;
+                                border-radius: Tokens.radius-sm;
+                                background: sc-ta.pressed ? Tokens.bg-active : Tokens.bg-raised;
+                                animate background { duration: 120ms; easing: cubic-bezier(0.2, 0.0, 0.0, 1.0); }
+                                sc-lbl := Text {
+                                    text: s.label;
+                                    font-size: 11px;
+                                    color: Tokens.text-secondary;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                                sc-ta := TouchArea { clicked => { root.navigate-dir(s.path); } }
+                            }
                         }
-                        TouchArea { clicked => { root.navigate-dir(s.path); } }
                     }
                 }
             }
 
-            // Editable current path bar
+            // Editable current path bar (Enter / Go submits navigation)
             Rectangle {
                 height: 40px;
                 background: Tokens.bg-deep;
@@ -132,14 +144,15 @@ export component FileBrowserSheet inherits Rectangle {
                             color: Tokens.text-secondary;
                             single-line: true;
                             vertical-alignment: center;
+                            accepted => { root.navigate-dir(root.current-dir); }
                         }
                     }
                     Rectangle {
                         width: 48px; height: 28px; y: 6px;
                         border-radius: Tokens.radius-xs;
-                        background: Tokens.bg-raised;
+                        background: go-ta.pressed ? Tokens.bg-active : Tokens.bg-raised;
                         Text { text: root.is-persian ? "برو" : "Go"; font-family: root.ui-font-family; font-size: 11px; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; }
-                        TouchArea { clicked => { root.navigate-dir(root.current-dir); } }
+                        go-ta := TouchArea { clicked => { root.navigate-dir(root.current-dir); } }
                     }
                 }
             }
@@ -147,7 +160,9 @@ export component FileBrowserSheet inherits Rectangle {
             // Smart fuzzy/similar file search bar (This folder | All device)
             Rectangle {
                 background: Tokens.bg-base;
-                VerticalLayout {
+                height: fb-search-col.preferred-height;
+                clip: true;
+                fb-search-col := VerticalLayout {
                     padding-left: 10px;
                     padding-right: 10px;
                     padding-top: 7px;
@@ -203,6 +218,7 @@ export component FileBrowserSheet inherits Rectangle {
                                         color: Tokens.text-primary;
                                         single-line: true;
                                         vertical-alignment: center;
+                                        horizontal-alignment: root.is-persian ? right : left;
                                         edited => { root.search-changed(self.text); }
                                         accepted => { root.search-changed(self.text); }
                                     }
@@ -226,20 +242,46 @@ export component FileBrowserSheet inherits Rectangle {
                             }
                         }
 
-                        // Compact 2-way Scope Switch: Folder | Device
+                        // Compact 2-way Scope Switch: Folder | Device (bounded width, RTL-mirrored, smooth animation)
                         Rectangle {
+                            horizontal-stretch: 0;
+                            width: scope-row.preferred-width;
                             height: 36px;
                             border-radius: Tokens.radius-sm;
                             background: Tokens.bg-card;
                             border-width: 1px;
                             border-color: Tokens.border-hairline;
-                            HorizontalLayout {
+                            scope-row := HorizontalLayout {
                                 padding: 2px;
                                 spacing: 2px;
+                                if root.is-persian: Rectangle {
+                                    horizontal-stretch: 0;
+                                    width: sc-dev-fa.preferred-width;
+                                    border-radius: Tokens.radius-xs;
+                                    background: root.search-scope == 1 ? Tokens.chip-ok-bg : transparent;
+                                    border-width: root.search-scope == 1 ? 1px : 0px;
+                                    border-color: Tokens.chip-ok-border;
+                                    animate background, border-color { duration: 180ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                                    sc-dev-fa := HorizontalLayout {
+                                        padding-left: 7px; padding-right: 7px;
+                                        Text {
+                                            text: "کل گوشی";
+                                            font-family: root.ui-font-family;
+                                            font-size: 10.5px;
+                                            font-weight: root.search-scope == 1 ? 600 : 400;
+                                            color: root.search-scope == 1 ? Tokens.chip-ok-text : Tokens.text-muted;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                    TouchArea { clicked => { root.set-search-scope(1); } }
+                                }
                                 Rectangle {
+                                    horizontal-stretch: 0;
+                                    width: sc-fld-row.preferred-width;
                                     border-radius: Tokens.radius-xs;
                                     background: root.search-scope == 0 ? Tokens.bg-active : transparent;
-                                    HorizontalLayout {
+                                    animate background { duration: 180ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                                    sc-fld-row := HorizontalLayout {
                                         padding-left: 7px; padding-right: 7px;
                                         Text {
                                             text: root.is-persian ? "پوشه" : "Folder";
@@ -252,15 +294,18 @@ export component FileBrowserSheet inherits Rectangle {
                                     }
                                     TouchArea { clicked => { root.set-search-scope(0); } }
                                 }
-                                Rectangle {
+                                if !root.is-persian: Rectangle {
+                                    horizontal-stretch: 0;
+                                    width: sc-dev-en.preferred-width;
                                     border-radius: Tokens.radius-xs;
                                     background: root.search-scope == 1 ? Tokens.chip-ok-bg : transparent;
                                     border-width: root.search-scope == 1 ? 1px : 0px;
                                     border-color: Tokens.chip-ok-border;
-                                    HorizontalLayout {
+                                    animate background, border-color { duration: 180ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                                    sc-dev-en := HorizontalLayout {
                                         padding-left: 7px; padding-right: 7px;
                                         Text {
-                                            text: root.is-persian ? "کل گوشی" : "Device";
+                                            text: "Device";
                                             font-family: root.ui-font-family;
                                             font-size: 10.5px;
                                             font-weight: root.search-scope == 1 ? 600 : 400;
@@ -287,32 +332,34 @@ export component FileBrowserSheet inherits Rectangle {
 
             Rectangle { height: 1px; background: Tokens.border-hairline; }
 
-            if root.error-text != "": Rectangle {
-                background: Tokens.qc-err-bg;
-                height: fb-err-col.preferred-height;
-                clip: true;
-                fb-err-col := VerticalLayout {
-                    padding: 12px;
-                    spacing: 6px;
-                    Text { text: root.error-text; font-family: root.ui-font-family; font-size: 12px; color: Tokens.qc-err-text; horizontal-alignment: root.is-persian ? right : left; wrap: word-wrap; }
-                    Rectangle {
-                        height: 32px; border-radius: Tokens.radius-xs; background: Tokens.bg-raised;
-                        Text {
-                            text: root.is-persian ? "اعطای دسترسی به حافظه" : "Grant storage access";
-                            font-family: root.ui-font-family;
-                            font-size: 11px; color: Tokens.text-primary;
-                            horizontal-alignment: center; vertical-alignment: center;
-                        }
-                        TouchArea { clicked => { root.grant-storage(); } }
-                    }
-                }
-            }
-
             Flickable {
                 vertical-stretch: 1;
                 content-width: self.width;
                 VerticalLayout {
                     alignment: start;
+
+                    // Error banner inside Flickable so landscape / keyboard-open phones never crush entries to 0px
+                    if root.error-text != "": Rectangle {
+                        background: Tokens.qc-err-bg;
+                        height: fb-err-col.preferred-height;
+                        clip: true;
+                        fb-err-col := VerticalLayout {
+                            padding: 12px;
+                            spacing: 6px;
+                            Text { text: root.error-text; font-family: root.ui-font-family; font-size: 12px; color: Tokens.qc-err-text; horizontal-alignment: root.is-persian ? right : left; wrap: word-wrap; }
+                            Rectangle {
+                                height: 32px; border-radius: Tokens.radius-xs; background: Tokens.bg-raised;
+                                Text {
+                                    text: root.is-persian ? "اعطای دسترسی به حافظه" : "Grant storage access";
+                                    font-family: root.ui-font-family;
+                                    font-size: 11px; color: Tokens.text-primary;
+                                    horizontal-alignment: center; vertical-alignment: center;
+                                }
+                                TouchArea { clicked => { root.grant-storage(); } }
+                            }
+                        }
+                    }
+
                     if root.search-query != "" && !root.search-busy && root.entries.length == 0: Rectangle {
                         height: 92px;
                         Text {
@@ -332,7 +379,8 @@ export component FileBrowserSheet inherits Rectangle {
 
                     for e in root.entries: Rectangle {
                         height: e.parent-label != "" ? 58px : 50px;
-                        background: touch.has-hover ? Tokens.bg-raised : transparent;
+                        background: touch.pressed ? Tokens.bg-active : (touch.has-hover ? Tokens.bg-raised : transparent);
+                        animate background { duration: 110ms; easing: cubic-bezier(0.2, 0.0, 0.0, 1.0); }
                         HorizontalLayout {
                             padding-left: 14px;
                             padding-right: 14px;

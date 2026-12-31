@@ -95,7 +95,7 @@ export component AboutSheet inherits Rectangle {
     in property <float> anim-progress: 1.0;
     in property <bool> is-persian: false;
     in property <string> ui-font-family: "";
-    in property <string> current-version: "V0.1.7";
+    in property <string> current-version: "V0.1.8";
 
     callback close();
     callback open-guide();
@@ -484,15 +484,18 @@ export component AboutSheet inherits Rectangle {
 
                     Rectangle {
                         horizontal-stretch: 1;
+                        min-width: 0px;
                         border-radius: Tokens.radius-sm;
                         background: gd-ta.pressed ? Tokens.bg-active : Tokens.bg-raised;
                         border-width: 1px;
                         border-color: Tokens.border-hairline;
                         animate background { duration: 120ms; }
+                        clip: true;
                         HorizontalLayout {
                             alignment: center;
+                            padding-left: 8px; padding-right: 8px;
                             spacing: 6px;
-                            HelpIcon {
+                            if !root.is-persian: HelpIcon {
                                 width: 15px; height: 15px;
                                 y: (parent.height - self.height) / 2;
                                 icon-color: Tokens.text-secondary;
@@ -504,6 +507,12 @@ export component AboutSheet inherits Rectangle {
                                 font-weight: 500;
                                 color: Tokens.text-primary;
                                 vertical-alignment: center;
+                                overflow: elide;
+                            }
+                            if root.is-persian: HelpIcon {
+                                width: 15px; height: 15px;
+                                y: (parent.height - self.height) / 2;
+                                icon-color: Tokens.text-secondary;
                             }
                         }
                         gd-ta := TouchArea {
@@ -516,13 +525,16 @@ export component AboutSheet inherits Rectangle {
 
                     Rectangle {
                         horizontal-stretch: 1;
+                        min-width: 0px;
                         border-radius: Tokens.radius-sm;
                         background: up-ta.pressed ? Tokens.focus-ring : Tokens.text-primary;
                         animate background { duration: 120ms; }
+                        clip: true;
                         HorizontalLayout {
                             alignment: center;
+                            padding-left: 8px; padding-right: 8px;
                             spacing: 6px;
-                            DownloadIcon {
+                            if !root.is-persian: DownloadIcon {
                                 width: 14px; height: 14px;
                                 y: (parent.height - self.height) / 2;
                                 icon-color: Tokens.text-on-primary;
@@ -534,6 +546,12 @@ export component AboutSheet inherits Rectangle {
                                 font-weight: 600;
                                 color: Tokens.text-on-primary;
                                 vertical-alignment: center;
+                                overflow: elide;
+                            }
+                            if root.is-persian: DownloadIcon {
+                                width: 14px; height: 14px;
+                                y: (parent.height - self.height) / 2;
+                                icon-color: Tokens.text-on-primary;
                             }
                         }
                         up-ta := TouchArea {

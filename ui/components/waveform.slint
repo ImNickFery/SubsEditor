@@ -272,7 +272,8 @@ export component WaveformTimeline inherits Rectangle {
                 border-width: 1px;
                 border-color: #34d39955;
                 online-wf-lbl := Text {
-                    width: parent.width;
+                    x: 11px;
+                    width: parent.width - 22px;
                     height: parent.height;
                     text: root.online-wf-enabled
                         ? (root.is-persian ? "در انتظار دریافت موج صدای ±20s..." : "Waiting for ±20s audio waveform...")
@@ -352,7 +353,7 @@ export component WaveformTimeline inherits Rectangle {
                 y: 0;
                 height: 1px;
                 width: parent.width;
-                background: Tokens.border-hairline;
+                background: #222a34;
             }
 
             HorizontalLayout {

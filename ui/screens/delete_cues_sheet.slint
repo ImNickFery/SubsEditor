@@ -36,6 +36,7 @@ export component DeleteCuesSheet inherits Rectangle {
     in property <float> anim-progress: 1.0;
     in property <bool> is-persian: false;
     in property <string> ui-font-family: "";
+    in property <bool> lock-timing: false;
     in property <int> active-tab: 0; // 0=Pick lines, 1=Delete range
     in property <int> total-cues: 0;
     in property <int> selected-count: 0;
@@ -233,6 +234,28 @@ export component DeleteCuesSheet inherits Rectangle {
 
             Rectangle { height: 1px; background: Tokens.border-hairline; }
 
+            // Lock Timing warning banner (so user knows immediately before selecting lines)
+            if root.lock-timing: Rectangle {
+                background: Tokens.warn-tint-bg;
+                height: dc-lock-row.preferred-height;
+                clip: true;
+                dc-lock-row := HorizontalLayout {
+                    padding-left: 14px; padding-right: 14px; padding-top: 8px; padding-bottom: 8px;
+                    Text {
+                        text: root.is-persian
+                            ? "قفل زمان‌بندی فعال است — برای حذف خطوط ابتدا قفل را از منو باز کنید."
+                            : "Timing Lock is active — unlock timing from the menu to delete lines.";
+                        font-family: root.ui-font-family;
+                        font-size: 11px;
+                        font-weight: 500;
+                        color: Tokens.qc-warn;
+                        horizontal-stretch: 1;
+                        wrap: word-wrap;
+                        horizontal-alignment: root.is-persian ? right : left;
+                    }
+                }
+            }
+
             // Empty document guard
             if root.total-cues == 0: Rectangle {
                 vertical-stretch: 1;
@@ -251,10 +274,13 @@ export component DeleteCuesSheet inherits Rectangle {
             }
 
             // =================================================================
-            // TAB 0: Pick Individual Lines (with search, quick range & paging)
+            // TAB 0: Pick Individual Lines (all controls + rows inside Flickable so IME / landscape never crushes list to 0px)
             // =================================================================
-            if root.total-cues > 0 && root.active-tab == 0: VerticalLayout {
+            if root.total-cues > 0 && root.active-tab == 0: Flickable {
                 vertical-stretch: 1;
+                content-width: self.width;
+                VerticalLayout {
+                    alignment: start;
 
                 // Controls strip (filter + selection tools + inline quick range adder)
                 Rectangle {
@@ -339,7 +365,9 @@ export component DeleteCuesSheet inherits Rectangle {
                                 background: Tokens.bg-raised;
                                 border-width: 1px;
                                 border-color: Tokens.border-hairline;
+                                clip: true;
                                 Text {
+                                    x: 4px; width: parent.width - 8px; height: parent.height;
                                     text: root.is-persian ? "انتخاب همه" : "Select all";
                                     font-family: root.ui-font-family;
                                     font-size: 10.5px;
@@ -356,7 +384,9 @@ export component DeleteCuesSheet inherits Rectangle {
                                 background: Tokens.bg-raised;
                                 border-width: 1px;
                                 border-color: Tokens.border-hairline;
+                                clip: true;
                                 Text {
+                                    x: 4px; width: parent.width - 8px; height: parent.height;
                                     text: root.is-persian ? "لغو همه" : "Clear";
                                     font-family: root.ui-font-family;
                                     font-size: 10.5px;
@@ -373,7 +403,9 @@ export component DeleteCuesSheet inherits Rectangle {
                                 background: Tokens.bg-raised;
                                 border-width: 1px;
                                 border-color: Tokens.border-hairline;
+                                clip: true;
                                 Text {
+                                    x: 4px; width: parent.width - 8px; height: parent.height;
                                     text: root.is-persian ? "معکوس" : "Invert";
                                     font-family: root.ui-font-family;
                                     font-size: 10.5px;
@@ -390,7 +422,9 @@ export component DeleteCuesSheet inherits Rectangle {
                                 background: root.selected-only ? Tokens.qc-err-bg : Tokens.bg-raised;
                                 border-width: 1px;
                                 border-color: root.selected-only ? Tokens.qc-err : Tokens.border-hairline;
+                                clip: true;
                                 Text {
+                                    x: 4px; width: parent.width - 8px; height: parent.height;
                                     text: root.is-persian
                                         ? ("انتخابی‌ها · " + root.selected-count)
                                         : ("Selected (" + root.selected-count + ")");
@@ -406,11 +440,32 @@ export component DeleteCuesSheet inherits Rectangle {
                             }
                         }
 
-                        // Compact Inline Range Adder (combine range + individual ticks seamlessly)
+                        // Compact Inline Range Adder (RTL-mirrored in Persian)
                         HorizontalLayout {
                             spacing: 6px;
-                            Text {
-                                text: root.is-persian ? "افزودن بازه:" : "Add range:";
+                            if root.is-persian: Rectangle {
+                                horizontal-stretch: 0;
+                                height: 32px;
+                                width: qr-fa-lbl.preferred-width + 18px;
+                                border-radius: Tokens.radius-sm;
+                                background: qr-fa-ta.pressed ? Tokens.bg-active : Tokens.bg-raised;
+                                border-width: 1px;
+                                border-color: Tokens.border-strong;
+                                qr-fa-lbl := Text {
+                                    text: "+ تیک بازه";
+                                    font-family: root.ui-font-family;
+                                    font-size: 10.5px;
+                                    font-weight: 500;
+                                    color: Tokens.text-primary;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                                qr-fa-ta := TouchArea {
+                                    clicked => { root.add-quick-range(root.quick-range-from, root.quick-range-to); }
+                                }
+                            }
+                            if !root.is-persian: Text {
+                                text: "Add range:";
                                 font-family: root.ui-font-family;
                                 font-size: 10.5px;
                                 color: Tokens.text-muted;
@@ -466,7 +521,15 @@ export component DeleteCuesSheet inherits Rectangle {
                                     vertical-alignment: center;
                                 }
                             }
-                            Rectangle {
+                            if root.is-persian: Text {
+                                text: "افزودن بازه:";
+                                font-family: root.ui-font-family;
+                                font-size: 10.5px;
+                                color: Tokens.text-muted;
+                                vertical-alignment: center;
+                            }
+                            if !root.is-persian: Rectangle {
+                                horizontal-stretch: 0;
                                 height: 32px;
                                 width: qr-btn-lbl.preferred-width + 18px;
                                 border-radius: Tokens.radius-sm;
@@ -474,7 +537,7 @@ export component DeleteCuesSheet inherits Rectangle {
                                 border-width: 1px;
                                 border-color: Tokens.border-strong;
                                 qr-btn-lbl := Text {
-                                    text: root.is-persian ? "+ تیک بازه" : "+ Tick range";
+                                    text: "+ Tick range";
                                     font-family: root.ui-font-family;
                                     font-size: 10.5px;
                                     font-weight: 500;
@@ -492,7 +555,7 @@ export component DeleteCuesSheet inherits Rectangle {
 
                 Rectangle { height: 1px; background: Tokens.border-hairline; }
 
-                // Pagination Bar (shown whenever filtered rows span > 1 page of 150)
+                // Pagination Bar (RTL-mirrored: Prev on right, Next on left in Persian)
                 if root.page-count > 1: Rectangle {
                     height: 36px;
                     background: Tokens.bg-deep;
@@ -500,7 +563,24 @@ export component DeleteCuesSheet inherits Rectangle {
                         padding-left: 12px;
                         padding-right: 12px;
                         spacing: 8px;
-                        Rectangle {
+                        if root.is-persian: Rectangle {
+                            width: 64px; height: 26px; y: 5px;
+                            border-radius: Tokens.radius-sm;
+                            background: root.page-index + 1 < root.page-count ? Tokens.bg-raised : transparent;
+                            border-width: 1px;
+                            border-color: Tokens.border-hairline;
+                            opacity: root.page-index + 1 < root.page-count ? 1.0 : 0.35;
+                            Text {
+                                text: "بعدی";
+                                font-family: root.ui-font-family;
+                                font-size: 11px;
+                                color: Tokens.text-primary;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            TouchArea { enabled: root.page-index + 1 < root.page-count; clicked => { root.next-page(); } }
+                        }
+                        if !root.is-persian: Rectangle {
                             width: 64px; height: 26px; y: 5px;
                             border-radius: Tokens.radius-sm;
                             background: root.page-index > 0 ? Tokens.bg-raised : transparent;
@@ -508,7 +588,7 @@ export component DeleteCuesSheet inherits Rectangle {
                             border-color: Tokens.border-hairline;
                             opacity: root.page-index > 0 ? 1.0 : 0.35;
                             Text {
-                                text: root.is-persian ? "قبلی" : "Prev";
+                                text: "Prev";
                                 font-family: root.ui-font-family;
                                 font-size: 11px;
                                 color: Tokens.text-primary;
@@ -523,11 +603,29 @@ export component DeleteCuesSheet inherits Rectangle {
                             font-size: 11px;
                             color: Tokens.text-secondary;
                             horizontal-stretch: 1;
+                            min-width: 0px;
                             horizontal-alignment: center;
                             vertical-alignment: center;
                             overflow: elide;
                         }
-                        Rectangle {
+                        if root.is-persian: Rectangle {
+                            width: 64px; height: 26px; y: 5px;
+                            border-radius: Tokens.radius-sm;
+                            background: root.page-index > 0 ? Tokens.bg-raised : transparent;
+                            border-width: 1px;
+                            border-color: Tokens.border-hairline;
+                            opacity: root.page-index > 0 ? 1.0 : 0.35;
+                            Text {
+                                text: "قبلی";
+                                font-family: root.ui-font-family;
+                                font-size: 11px;
+                                color: Tokens.text-primary;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            TouchArea { enabled: root.page-index > 0; clicked => { root.prev-page(); } }
+                        }
+                        if !root.is-persian: Rectangle {
                             width: 64px; height: 26px; y: 5px;
                             border-radius: Tokens.radius-sm;
                             background: root.page-index + 1 < root.page-count ? Tokens.bg-raised : transparent;
@@ -535,7 +633,7 @@ export component DeleteCuesSheet inherits Rectangle {
                             border-color: Tokens.border-hairline;
                             opacity: root.page-index + 1 < root.page-count ? 1.0 : 0.35;
                             Text {
-                                text: root.is-persian ? "بعدی" : "Next";
+                                text: "Next";
                                 font-family: root.ui-font-family;
                                 font-size: 11px;
                                 color: Tokens.text-primary;
@@ -550,7 +648,7 @@ export component DeleteCuesSheet inherits Rectangle {
 
                 // Checklist rows
                 if root.rows.length == 0: Rectangle {
-                    vertical-stretch: 1;
+                    height: 110px;
                     background: Tokens.bg-card;
                     VerticalLayout {
                         alignment: center;
@@ -567,12 +665,7 @@ export component DeleteCuesSheet inherits Rectangle {
                     }
                 }
 
-                if root.rows.length > 0: Flickable {
-                    vertical-stretch: 1;
-                    content-width: self.width;
-                    VerticalLayout {
-                        alignment: start;
-                        for row in root.rows: Rectangle {
+                for row in root.rows: Rectangle {
                             height: Math.max(54px, 54px * Math.min(1.12, Tokens.fs));
                             background: row.selected ? Tokens.qc-err-bg : (r-ta.pressed ? Tokens.bg-active : Tokens.bg-card);
                             animate background { duration: 100ms; }
@@ -617,16 +710,17 @@ export component DeleteCuesSheet inherits Rectangle {
                                             font-size: 10px;
                                             color: Tokens.text-muted;
                                             horizontal-stretch: 1;
+                                            min-width: 0px;
                                             overflow: elide;
                                             vertical-alignment: center;
                                         }
                                     }
                                     Text {
                                         text: row.text != "" ? row.text : (root.is-persian ? "خط خالی" : "(empty line)");
-                                        font-family: row.font-family;
+                                        font-family: row.text != "" ? row.font-family : root.ui-font-family;
                                         font-size: 12.5px * Math.min(1.1, Tokens.fs);
                                         color: row.text != "" ? Tokens.text-primary : Tokens.text-muted;
-                                        horizontal-alignment: row.is-rtl ? right : left;
+                                        horizontal-alignment: (row.text != "" ? row.is-rtl : root.is-persian) ? right : left;
                                         overflow: elide;
                                     }
                                 }
@@ -650,7 +744,6 @@ export component DeleteCuesSheet inherits Rectangle {
                             Rectangle { y: parent.height - 1px; height: 1px; background: Tokens.border-hairline; }
                             r-ta := TouchArea { clicked => { root.toggle-row(row.id); } }
                         }
-                    }
                 }
             }
 
@@ -676,9 +769,44 @@ export component DeleteCuesSheet inherits Rectangle {
                         horizontal-alignment: root.is-persian ? right : left;
                     }
 
-                    // From # and To # Inputs
+                    // From # and To # Inputs (RTL-mirrored: From on right, To on left in Persian)
                     HorizontalLayout {
                         spacing: 10px;
+                        if root.is-persian: VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 6px;
+                            Text {
+                                text: "تا خط شماره";
+                                font-family: root.ui-font-family;
+                                font-size: 11.5px;
+                                color: Tokens.text-muted;
+                                horizontal-alignment: right;
+                            }
+                            Rectangle {
+                                height: 44px;
+                                min-width: 0px;
+                                border-radius: Tokens.radius-md;
+                                background: Tokens.bg-base;
+                                border-width: 1px;
+                                border-color: Tokens.border-strong;
+                                clip: true;
+                                TextInput {
+                                    x: 12px; y: 0px;
+                                    width: parent.width - 24px;
+                                    height: parent.height;
+                                    text <=> root.range-to;
+                                    input-type: InputType.number;
+                                    font-size: 15px;
+                                    font-weight: 600;
+                                    color: Tokens.text-primary;
+                                    single-line: true;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                    edited => { root.range-changed(root.range-from, root.range-to); }
+                                }
+                            }
+                        }
+
                         VerticalLayout {
                             horizontal-stretch: 1;
                             spacing: 6px;
@@ -714,15 +842,15 @@ export component DeleteCuesSheet inherits Rectangle {
                             }
                         }
 
-                        VerticalLayout {
+                        if !root.is-persian: VerticalLayout {
                             horizontal-stretch: 1;
                             spacing: 6px;
                             Text {
-                                text: root.is-persian ? "تا خط شماره" : "To line #";
+                                text: "To line #";
                                 font-family: root.ui-font-family;
                                 font-size: 11.5px;
                                 color: Tokens.text-muted;
-                                horizontal-alignment: root.is-persian ? right : left;
+                                horizontal-alignment: left;
                             }
                             Rectangle {
                                 height: 44px;
@@ -785,6 +913,13 @@ export component DeleteCuesSheet inherits Rectangle {
 
                             HorizontalLayout {
                                 spacing: 8px;
+                                if root.is-persian: Text {
+                                    text: "باقیمانده: " + root.range-remaining;
+                                    font-family: root.ui-font-family;
+                                    font-size: 11px;
+                                    color: Tokens.text-muted;
+                                    vertical-alignment: center;
+                                }
                                 Text {
                                     text: root.is-persian
                                         ? (root.range-count + " خط حذف می‌شود")
@@ -794,12 +929,12 @@ export component DeleteCuesSheet inherits Rectangle {
                                     font-weight: 600;
                                     color: Tokens.qc-err-text;
                                     horizontal-stretch: 1;
+                                    min-width: 0px;
+                                    overflow: elide;
                                     horizontal-alignment: root.is-persian ? right : left;
                                 }
-                                Text {
-                                    text: root.is-persian
-                                        ? ("باقیمانده: " + root.range-remaining)
-                                        : ("Remaining: " + root.range-remaining);
+                                if !root.is-persian: Text {
+                                    text: "Remaining: " + root.range-remaining;
                                     font-family: root.ui-font-family;
                                     font-size: 11px;
                                     color: Tokens.text-muted;
@@ -809,13 +944,13 @@ export component DeleteCuesSheet inherits Rectangle {
 
                             Rectangle { height: 1px; background: Tokens.border-hairline; }
 
-                            // First line preview
+                            // First line preview (RTL-mirrored + proper empty-line font/color)
                             VerticalLayout {
                                 spacing: 3px;
                                 HorizontalLayout {
                                     spacing: 6px;
-                                    Text {
-                                        text: root.is-persian ? "اولین خط بازه:" : "First line:";
+                                    if !root.is-persian: Text {
+                                        text: "First line:";
                                         font-family: root.ui-font-family;
                                         font-size: 10.5px;
                                         color: Tokens.text-muted;
@@ -825,28 +960,35 @@ export component DeleteCuesSheet inherits Rectangle {
                                         font-size: 10.5px;
                                         color: Tokens.text-secondary;
                                         horizontal-stretch: 1;
+                                        min-width: 0px;
                                         overflow: elide;
+                                    }
+                                    if root.is-persian: Text {
+                                        text: "اولین خط بازه:";
+                                        font-family: root.ui-font-family;
+                                        font-size: 10.5px;
+                                        color: Tokens.text-muted;
                                     }
                                 }
                                 Text {
                                     text: root.range-first-text != "" ? root.range-first-text : (root.is-persian ? "خط خالی" : "(empty)");
-                                    font-family: root.range-first-font;
+                                    font-family: root.range-first-text != "" ? root.range-first-font : root.ui-font-family;
                                     font-size: 12.5px;
-                                    color: Tokens.text-primary;
-                                    horizontal-alignment: root.range-first-rtl ? right : left;
+                                    color: root.range-first-text != "" ? Tokens.text-primary : Tokens.text-muted;
+                                    horizontal-alignment: (root.range-first-text != "" ? root.range-first-rtl : root.is-persian) ? right : left;
                                     overflow: elide;
                                 }
                             }
 
                             if root.range-count > 1: Rectangle { height: 1px; background: Tokens.border-hairline; }
 
-                            // Last line preview
+                            // Last line preview (RTL-mirrored + proper empty-line font/color)
                             if root.range-count > 1: VerticalLayout {
                                 spacing: 3px;
                                 HorizontalLayout {
                                     spacing: 6px;
-                                    Text {
-                                        text: root.is-persian ? "آخرین خط بازه:" : "Last line:";
+                                    if !root.is-persian: Text {
+                                        text: "Last line:";
                                         font-family: root.ui-font-family;
                                         font-size: 10.5px;
                                         color: Tokens.text-muted;
@@ -856,15 +998,22 @@ export component DeleteCuesSheet inherits Rectangle {
                                         font-size: 10.5px;
                                         color: Tokens.text-secondary;
                                         horizontal-stretch: 1;
+                                        min-width: 0px;
                                         overflow: elide;
+                                    }
+                                    if root.is-persian: Text {
+                                        text: "آخرین خط بازه:";
+                                        font-family: root.ui-font-family;
+                                        font-size: 10.5px;
+                                        color: Tokens.text-muted;
                                     }
                                 }
                                 Text {
                                     text: root.range-last-text != "" ? root.range-last-text : (root.is-persian ? "خط خالی" : "(empty)");
-                                    font-family: root.range-last-font;
+                                    font-family: root.range-last-text != "" ? root.range-last-font : root.ui-font-family;
                                     font-size: 12.5px;
-                                    color: Tokens.text-primary;
-                                    horizontal-alignment: root.range-last-rtl ? right : left;
+                                    color: root.range-last-text != "" ? Tokens.text-primary : Tokens.text-muted;
+                                    horizontal-alignment: (root.range-last-text != "" ? root.range-last-rtl : root.is-persian) ? right : left;
                                     overflow: elide;
                                 }
                             }
@@ -878,7 +1027,11 @@ export component DeleteCuesSheet inherits Rectangle {
                         background: rev-ta.pressed ? Tokens.bg-active : Tokens.bg-raised;
                         border-width: 1px;
                         border-color: Tokens.border-strong;
+                        clip: true;
                         Text {
+                            x: 10px;
+                            width: parent.width - 20px;
+                            height: parent.height;
                             text: root.is-persian
                                 ? "انتخاب این بازه و ویرایش تیک‌ها در لیست"
                                 : "Select this range & review ticks in list";
@@ -888,6 +1041,7 @@ export component DeleteCuesSheet inherits Rectangle {
                             color: Tokens.text-primary;
                             horizontal-alignment: center;
                             vertical-alignment: center;
+                            overflow: elide;
                         }
                         rev-ta := TouchArea {
                             clicked => { root.review-range-in-list(root.range-from, root.range-to); }
@@ -920,15 +1074,15 @@ export component DeleteCuesSheet inherits Rectangle {
                     if root.active-tab == 0: Rectangle {
                         height: 44px;
                         border-radius: Tokens.radius-md;
-                        background: root.selected-count > 0 ? Tokens.qc-err : Tokens.bg-raised;
-                        opacity: root.selected-count > 0 ? 1.0 : 0.45;
+                        background: (!root.lock-timing && root.selected-count > 0) ? Tokens.qc-err : Tokens.bg-raised;
+                        opacity: (!root.lock-timing && root.selected-count > 0) ? 1.0 : 0.45;
                         HorizontalLayout {
                             alignment: center;
                             spacing: 8px;
                             TrashIcon {
                                 width: 16px; height: 16px;
                                 y: (parent.height - self.height) / 2;
-                                icon-color: root.selected-count > 0 ? #ffffff : Tokens.text-muted;
+                                icon-color: (!root.lock-timing && root.selected-count > 0) ? #ffffff : Tokens.text-muted;
                             }
                             Text {
                                 text: root.selected-count > 0
@@ -939,12 +1093,12 @@ export component DeleteCuesSheet inherits Rectangle {
                                 font-family: root.ui-font-family;
                                 font-size: 13.5px;
                                 font-weight: 600;
-                                color: root.selected-count > 0 ? #ffffff : Tokens.text-muted;
+                                color: (!root.lock-timing && root.selected-count > 0) ? #ffffff : Tokens.text-muted;
                                 vertical-alignment: center;
                             }
                         }
                         TouchArea {
-                            enabled: root.selected-count > 0;
+                            enabled: !root.lock-timing && root.selected-count > 0;
                             clicked => { root.delete-selected(); }
                         }
                     }
@@ -952,15 +1106,15 @@ export component DeleteCuesSheet inherits Rectangle {
                     if root.active-tab == 1: Rectangle {
                         height: 44px;
                         border-radius: Tokens.radius-md;
-                        background: root.range-valid ? Tokens.qc-err : Tokens.bg-raised;
-                        opacity: root.range-valid ? 1.0 : 0.45;
+                        background: (!root.lock-timing && root.range-valid) ? Tokens.qc-err : Tokens.bg-raised;
+                        opacity: (!root.lock-timing && root.range-valid) ? 1.0 : 0.45;
                         HorizontalLayout {
                             alignment: center;
                             spacing: 8px;
                             TrashIcon {
                                 width: 16px; height: 16px;
                                 y: (parent.height - self.height) / 2;
-                                icon-color: root.range-valid ? #ffffff : Tokens.text-muted;
+                                icon-color: (!root.lock-timing && root.range-valid) ? #ffffff : Tokens.text-muted;
                             }
                             Text {
                                 text: root.range-valid
@@ -971,12 +1125,12 @@ export component DeleteCuesSheet inherits Rectangle {
                                 font-family: root.ui-font-family;
                                 font-size: 13.5px;
                                 font-weight: 600;
-                                color: root.range-valid ? #ffffff : Tokens.text-muted;
+                                color: (!root.lock-timing && root.range-valid) ? #ffffff : Tokens.text-muted;
                                 vertical-alignment: center;
                             }
                         }
                         TouchArea {
-                            enabled: root.range-valid;
+                            enabled: !root.lock-timing && root.range-valid;
                             clicked => { root.delete-range(root.range-from, root.range-to); }
                         }
                     }
