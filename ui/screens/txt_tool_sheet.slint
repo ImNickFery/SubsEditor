@@ -5,6 +5,7 @@ import { CloseIcon, FolderIcon, CopyIcon, CheckIcon, ExportIcon } from "../compo
 // Pick any subtitle (with smart fuzzy search), choose custom or 200-line chunk ranges
 // (default: timed output), inspect/copy cleanly via GitHub-style Copy icon, or save .txt.
 export component TxtToolSheet inherits Rectangle {
+    in property <float> anim-progress: 1.0;
     in property <bool> is-persian: false;
     in property <string> ui-font-family: "";
     in property <string> source-name: "";
@@ -35,14 +36,21 @@ export component TxtToolSheet inherits Rectangle {
     callback pick-output-folder();
     callback save-txt();
 
-    background: Tokens.scrim-bg;
-    TouchArea { clicked => { root.close(); } }
+    background: transparent;
+
+    Rectangle {
+        width: 100%; height: 100%;
+        background: Tokens.scrim-bg;
+        opacity: root.anim-progress;
+        TouchArea { enabled: root.anim-progress > 0.15; clicked => { root.close(); } }
+    }
 
     Rectangle {
         width: Math.min(parent.width - 20px, 540px);
         height: Math.min(parent.height - 28px, 680px);
         x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2;
+        y: (parent.height - self.height) / 2 + (1.0 - root.anim-progress) * 44px;
+        opacity: Math.clamp(root.anim-progress * 1.45, 0.0, 1.0);
         border-radius: Tokens.radius-xl;
         background: Tokens.bg-card;
         border-width: 1px;

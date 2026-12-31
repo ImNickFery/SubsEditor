@@ -3,21 +3,22 @@ import { CloseIcon, DownloadIcon, CheckIcon } from "../components/icons.slint";
 
 component SettingsSwitch inherits Rectangle {
     in property <bool> checked: false;
+    in property <bool> pressed: false;
     width: 44px;
     height: 24px;
     border-radius: 12px;
     background: root.checked ? Tokens.qc-ok : Tokens.bg-active;
-    animate background { duration: 130ms; }
+    animate background { duration: 220ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
 
     Rectangle {
-        x: root.checked ? 22px : 2px;
+        x: root.checked ? (root.pressed ? 18px : 22px) : 2px;
         y: 2px;
-        width: 20px;
+        width: root.pressed ? 24px : 20px;
         height: 20px;
         border-radius: 10px;
         background: root.checked ? Tokens.text-on-primary : Tokens.text-secondary;
-        animate x { duration: 130ms; }
-        animate background { duration: 130ms; }
+        animate x, width { duration: 260ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+        animate background { duration: 200ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
     }
 }
 
@@ -31,7 +32,7 @@ component SettingsToggleRow inherits Rectangle {
 
     height: Math.max(52px * Math.min(1.18, Tokens.fs), row-inner.preferred-height);
     background: row-ta.pressed ? Tokens.bg-active : transparent;
-    animate background { duration: 100ms; }
+    animate background { duration: 130ms; easing: cubic-bezier(0.2, 0.0, 0.0, 1.0); }
     clip: true;
 
     row-inner := HorizontalLayout {
@@ -44,6 +45,7 @@ component SettingsToggleRow inherits Rectangle {
         if root.is-persian: SettingsSwitch {
             y: (parent.height - self.height) / 2;
             checked: root.checked;
+            pressed: row-ta.pressed;
         }
 
         VerticalLayout {
@@ -71,6 +73,7 @@ component SettingsToggleRow inherits Rectangle {
         if !root.is-persian: SettingsSwitch {
             y: (parent.height - self.height) / 2;
             checked: root.checked;
+            pressed: row-ta.pressed;
         }
     }
 
@@ -174,10 +177,8 @@ component SettingsTabPill inherits Rectangle {
     horizontal-stretch: 1;
     height: Math.max(32px, 32px * Math.min(1.12, Tokens.fs));
     border-radius: 7px;
-    background: root.active ? Tokens.bg-card : transparent;
-    border-width: root.active ? 1px : 0px;
-    border-color: Tokens.border-strong;
-    animate background { duration: 120ms; }
+    background: (!root.active && tp-ta.pressed) ? Tokens.bg-raised : transparent;
+    animate background { duration: 130ms; easing: cubic-bezier(0.2, 0.0, 0.0, 1.0); }
 
     Text {
         text: root.label;
@@ -188,14 +189,16 @@ component SettingsTabPill inherits Rectangle {
         horizontal-alignment: center;
         vertical-alignment: center;
         overflow: elide;
+        animate color { duration: 200ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     }
-    TouchArea { clicked => { root.clicked(); } }
+    tp-ta := TouchArea { clicked => { root.clicked(); } }
 }
 
 // Categorized 4-tab Settings sheet:
 // Look (language, theme previews, scale, layout) | Fonts (BiDi + FA/EN font pickers)
 // Player (decode quality, timeline sync, keyboard auto-correct) | Update (version card + feed)
 export component SettingsSheet inherits Rectangle {
+    in property <float> anim-progress: 1.0;
     in property <bool> is-persian: false;
     in property <string> ui-font-family: "";
     in property <[FontOptionData]> fa-fonts;
@@ -221,7 +224,7 @@ export component SettingsSheet inherits Rectangle {
     in-out property <int> active-tab: 0;
 
     // Auto-update state
-    in property <string> current-version: "V0.1.6";
+    in property <string> current-version: "V0.1.7";
     in property <bool> auto-check-updates: true;
     in property <bool> update-available: false;
     in property <string> update-tag: "";
@@ -256,15 +259,22 @@ export component SettingsSheet inherits Rectangle {
     callback download-install-update();
     callback save-update-config(string, string);
 
-    // Dim backdrop
-    background: Tokens.scrim-bg;
-    TouchArea { clicked => { root.close(); } }
+    // Dim backdrop (fades independently while card glides like iOS sheet)
+    background: transparent;
+
+    Rectangle {
+        width: 100%; height: 100%;
+        background: Tokens.scrim-bg;
+        opacity: root.anim-progress;
+        TouchArea { enabled: root.anim-progress > 0.15; clicked => { root.close(); } }
+    }
 
     Rectangle {
         width: Math.min(parent.width - 20px, 560px);
         height: Math.min(parent.height - 28px, 720px);
         x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2;
+        y: (parent.height - self.height) / 2 + (1.0 - root.anim-progress) * 44px;
+        opacity: Math.clamp(root.anim-progress * 1.45, 0.0, 1.0);
         border-radius: Tokens.radius-xl;
         background: Tokens.bg-card;
         border-width: 1px;
@@ -341,9 +351,24 @@ export component SettingsSheet inherits Rectangle {
                         border-width: 1px;
                         border-color: Tokens.border-hairline;
                         height: tab-row.preferred-height;
+                        clip: true;
+
+                        // Sliding iOS segmented pill indicator (RTL-mirrored in Persian)
+                        Rectangle {
+                            x: 3px + ((parent.width - 6px) / 4) * (root.is-persian ? (3 - root.active-tab) : root.active-tab);
+                            y: 3px;
+                            width: (parent.width - 6px) / 4;
+                            height: parent.height - 6px;
+                            border-radius: 7px;
+                            background: Tokens.bg-card;
+                            border-width: 1px;
+                            border-color: Tokens.border-strong;
+                            animate x { duration: 280ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                        }
+
                         tab-row := HorizontalLayout {
                             padding: 3px;
-                            spacing: 2px;
+                            spacing: 0px;
 
                             if !root.is-persian: SettingsTabPill {
                                 active: root.active-tab == 0;

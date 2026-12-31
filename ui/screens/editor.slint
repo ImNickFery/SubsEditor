@@ -82,7 +82,7 @@ component MobileEditorTabBar inherits Rectangle {
                 height: parent.height - 4px;
                 border-radius: Tokens.radius-sm;
                 background: Tokens.bg-active;
-                animate x { duration: 200ms; easing: ease-out; }
+                animate x { duration: 280ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
             }
 
             HorizontalLayout {
@@ -99,7 +99,7 @@ component MobileEditorTabBar inherits Rectangle {
                         horizontal-alignment: center;
                         vertical-alignment: center;
                         overflow: elide;
-                        animate color { duration: 150ms; }
+                        animate color { duration: 200ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                     }
                     TouchArea { clicked => { root.select-tab(0); } }
                 }
@@ -114,7 +114,7 @@ component MobileEditorTabBar inherits Rectangle {
                         horizontal-alignment: center;
                         vertical-alignment: center;
                         overflow: elide;
-                        animate color { duration: 150ms; }
+                        animate color { duration: 200ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                     }
                     TouchArea { clicked => { root.select-tab(1); } }
                 }
@@ -129,7 +129,7 @@ component MobileEditorTabBar inherits Rectangle {
                         horizontal-alignment: center;
                         vertical-alignment: center;
                         overflow: elide;
-                        animate color { duration: 150ms; }
+                        animate color { duration: 200ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                     }
                     TouchArea { clicked => { root.select-tab(2); } }
                 }
@@ -208,7 +208,7 @@ component MobileVideoBlock inherits VerticalLayout {
         height: root.video-collapsed ? 0px : root.video-height;
         background: #070708;
         clip: true;
-        animate height { duration: 200ms; easing: ease-out; }
+        animate height { duration: 300ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
         Image {
             width: parent.width;
             height: root.video-height;
@@ -295,7 +295,7 @@ component MobileVideoBlock inherits VerticalLayout {
             Rectangle {
                 width: 46px; height: 24px; y: (parent.height - self.height) / 2; border-radius: Tokens.radius-xs;
                 background: root.is-playing ? Tokens.qc-ok : Tokens.text-primary;
-                animate background { duration: 140ms; easing: ease-out; }
+                animate background { duration: 200ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
                 if !root.is-playing: PlayIcon { width: 13px; height: 13px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.text-on-primary; }
                 if root.is-playing: PauseIcon { width: 13px; height: 13px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.text-on-primary; }
                 TouchArea { clicked => { root.toggle-play(); } }
@@ -471,11 +471,17 @@ export component EditorScreen inherits Rectangle {
     in property <bool> has-unsaved-changes: false;
     in property <bool> has-disk-sub-path: false;
     in property <bool> rtl-player-punct-preview: false;
-    in property <string> current-version: "V0.1.6";
+    in property <string> current-version: "V0.1.7";
     in-out property <bool> top-bar-collapsed: false;
     in-out property <bool> drawer-open: false;
     in-out property <bool> qc-sheet-open: false;
     in-out property <bool> video-collapsed: false;
+
+    // Authentic iOS presentation drivers for slide-over drawer and Mobile QC modal sheet
+    private property <float> drawer-anim: root.drawer-open ? 1.0 : 0.0;
+    animate drawer-anim { duration: 340ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
+    private property <float> qc-anim: root.qc-sheet-open ? 1.0 : 0.0;
+    animate qc-anim { duration: 340ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
     in property <[CueRowData]> cues;
     in property <[QcIssueItemData]> qc-issues;
     in property <int> issue-count: 0;
@@ -634,6 +640,7 @@ export component EditorScreen inherits Rectangle {
     callback toggle-online-waveform();
 
     background: Tokens.bg-base;
+    animate background { duration: 260ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
 
     VerticalLayout {
         // Collapsible TopBar (48px expanded -> 22px compact handle with smooth 220ms animation)
@@ -641,14 +648,14 @@ export component EditorScreen inherits Rectangle {
             height: (!root.is-desktop && root.top-bar-collapsed) ? 22px : 48px;
             background: Tokens.bg-deep;
             clip: true;
-            animate height { duration: 220ms; easing: ease-out; }
+            animate height { duration: 280ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
 
             // Expanded toolbar contents
             // Mobile: Spacious filename (160+ dp) + 4 essential actions (Undo, Redo, Search, Export) + Collapse
             // Desktop (>= 840px): Full 7-action toolbar
             HorizontalLayout {
                 opacity: (!root.is-desktop && root.top-bar-collapsed) ? 0.0 : 1.0;
-                animate opacity { duration: 160ms; easing: ease-out; }
+                animate opacity { duration: 220ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
                 padding-left: 12px;
                 padding-right: 4px;
                 spacing: 0px;
@@ -1133,6 +1140,7 @@ export component EditorScreen inherits Rectangle {
                                 Rectangle {
                                     height: 32px;
                                     background: Tokens.bg-base;
+    animate background { duration: 260ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
                                     HorizontalLayout {
                                         padding-left: 12px;
                                         padding-right: 12px;
@@ -1811,6 +1819,7 @@ export component EditorScreen inherits Rectangle {
                 if root.total-cue-count == 0: Rectangle {
                     vertical-stretch: 1;
                     background: Tokens.bg-base;
+    animate background { duration: 260ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
                     VerticalLayout {
                         alignment: center;
                         padding: 24px;
@@ -1861,6 +1870,7 @@ export component EditorScreen inherits Rectangle {
                 if root.total-cue-count > 0 && root.cues.length == 0: Rectangle {
                     vertical-stretch: 1;
                     background: Tokens.bg-base;
+    animate background { duration: 260ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
                     VerticalLayout {
                         alignment: center;
                         padding: 24px;
@@ -1901,6 +1911,7 @@ export component EditorScreen inherits Rectangle {
                 if root.cues.length > 0: Rectangle {
                     vertical-stretch: 1;
                     background: Tokens.bg-base;
+    animate background { duration: 260ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
                     clip: true;
 
                     browse-flick := Flickable {
@@ -2326,6 +2337,7 @@ export component EditorScreen inherits Rectangle {
                                     height: 132px;
                                     border-radius: Tokens.radius-md;
                                     background: Tokens.bg-base;
+    animate background { duration: 260ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
                                     border-width: 1px;
                                     border-color: root.active-raw-mode ? Tokens.chip-ok-border : (root.active-line-over ? Tokens.qc-warn : Tokens.border-strong);
                                     clip: true;
@@ -3024,18 +3036,30 @@ export component EditorScreen inherits Rectangle {
         }
     }
 
-    // Slide-Over Navigation Drawer (RTL-aware: right edge in Persian, left edge in English)
-    if root.drawer-open: Rectangle {
+    // Slide-Over Navigation Drawer (authentic iOS RTL/LTR edge slide + synchronized scrim fade)
+    if root.drawer-open || root.drawer-anim > 0.005: Rectangle {
         width: 100%;
         height: 100%;
-        background: Tokens.scrim-bg;
+        background: transparent;
+        clip: true;
 
-        TouchArea { clicked => { root.drawer-open = false; } }
+        Rectangle {
+            width: 100%;
+            height: 100%;
+            background: Tokens.scrim-bg;
+            opacity: root.drawer-anim;
+            TouchArea {
+                enabled: root.drawer-anim > 0.15;
+                clicked => { root.drawer-open = false; }
+            }
+        }
 
         Rectangle {
             width: Math.min(parent.width - 52px, 300px);
             height: parent.height;
-            x: root.is-persian ? parent.width - self.width : 0px;
+            x: root.is-persian
+                ? (parent.width - self.width * root.drawer-anim)
+                : (-self.width * (1.0 - root.drawer-anim));
             y: 0px;
             background: Tokens.bg-card;
             clip: true;
@@ -3916,18 +3940,29 @@ export component EditorScreen inherits Rectangle {
         }
     }
 
-    // Mobile QC Issues Modal Sheet (separates real CPS/overlap/CPL QC issues from untranslated lines)
-    if root.qc-sheet-open: Rectangle {
+    // Mobile QC Issues Modal Sheet (iOS spring-rise sheet + scrim fade)
+    if root.qc-sheet-open || root.qc-anim > 0.005: Rectangle {
         width: 100%;
         height: 100%;
-        background: Tokens.scrim-bg;
-        TouchArea { clicked => { root.qc-sheet-open = false; } }
+        background: transparent;
+
+        Rectangle {
+            width: 100%;
+            height: 100%;
+            background: Tokens.scrim-bg;
+            opacity: root.qc-anim;
+            TouchArea {
+                enabled: root.qc-anim > 0.15;
+                clicked => { root.qc-sheet-open = false; }
+            }
+        }
 
         Rectangle {
             width: Math.min(parent.width - 20px, 500px);
             height: Math.min(parent.height - 56px, 580px);
             x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
+            y: (parent.height - self.height) / 2 + (1.0 - root.qc-anim) * 44px;
+            opacity: Math.clamp(root.qc-anim * 1.45, 0.0, 1.0);
             border-radius: Tokens.radius-xl;
             background: Tokens.bg-card;
             border-width: 1px;
@@ -3996,6 +4031,7 @@ export component EditorScreen inherits Rectangle {
                 Rectangle {
                     height: 44px;
                     background: Tokens.bg-base;
+    animate background { duration: 260ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
                     HorizontalLayout {
                         padding-left: 12px;
                         padding-right: 12px;

@@ -44,6 +44,16 @@ const CHAPTERS_FA: &[ChapterSpec] = &[
                 tip: "حتی بدون اتصال ویدیو هم می‌توانید متن زیرنویس را بنویسید و بعداً فیلم را به همان پروژه اضافه کنید.",
             },
             LessonSpec {
+                title: "باز کردن مستقیم از فایل‌منیجر، تلگرام و واتس‌اپ (Open With)",
+                summary: "می‌توانید روی هر فایل زیرنویس در گوشی ضربه بزنید و مستقیم با Subs Editor باز کنید — بدون نیاز به جستجوی دستی فایل.",
+                steps: &[
+                    "در فایل‌منیجر گوشی (Files، My Files، ZArchiver)، تلگرام، واتس‌اپ یا بخش دانلودها، روی هر فایل SRT، ASS، SSA، VTT، SBV، SUB، TTML، SMI، LRC، SCC، STL یا PAC ضربه بزنید.",
+                    "در پنجره «باز کردن با / Open With» گزینه Subs Editor را انتخاب کنید (یا در پیام‌رسان‌ها گزینه «اشتراک‌گذاری / Share ← Subs Editor» را بزنید).",
+                    "فایل بلافاصله داخل ویرایشگر باز می‌شود؛ حتی اگر برنامه از قبل باز باشد، بدون ایجاد پنجره تکراری و پس از ذخیره خودکار کار قبلی، زیرنویس جدید بارگذاری می‌شود.",
+                ],
+                tip: "اگر فایل از حافظه گوشی باز شده باشد، «ذخیره روی فایل اصلی» به‌طور خودکار فعال است؛ اگر از حافظه موقت پیام‌رسان باشد، می‌توانید با «ذخیره با نام جدید» آن را هر کجا ذخیره کنید.",
+            },
+            LessonSpec {
                 title: "فایل‌های اخیر و ذخیره خودکار",
                 summary: "برنامه تغییرات شما را به‌صورت خودکار ذخیره می‌کند تا هنگام بستن برنامه یا جابه‌جایی بین قسمت‌ها چیزی از دست نرود.",
                 steps: &[
@@ -385,6 +395,16 @@ const CHAPTERS_EN: &[ChapterSpec] = &[
                     "Switch to the Timing tab to spot new cues live against the audio waveform.",
                 ],
                 tip: "You can start drafting text without a video attached and link the video file later at any time.",
+            },
+            LessonSpec {
+                title: "Open Directly from Files, Telegram & WhatsApp (Open With)",
+                summary: "Tap any subtitle file anywhere on Android to launch it directly in Subs Editor without browsing manually.",
+                steps: &[
+                    "In Files, My Files, ZArchiver, Telegram, WhatsApp, or Downloads, tap any SRT, ASS, SSA, VTT, SBV, SUB, TTML, SMI, LRC, SCC, STL, or PAC subtitle file.",
+                    "Choose Subs Editor from Android's Open With chooser (or use Share -> Subs Editor from messaging apps).",
+                    "The file opens straight into the Editor; if Subs Editor is already running, your previous edits are autosaved and the new file loads cleanly without duplicate windows.",
+                ],
+                tip: "Local storage files support direct in-place Save right away; messenger attachments can be exported anywhere via Save As.",
             },
             LessonSpec {
                 title: "Recent Projects & Background Autosave",

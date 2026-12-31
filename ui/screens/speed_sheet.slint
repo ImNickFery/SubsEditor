@@ -3,6 +3,7 @@ import { CloseIcon } from "../components/icons.slint";
 
 // Compact 4x4 pitch-preserved playback speed selector (0.5x up to 5x).
 export component SpeedPickerSheet inherits Rectangle {
+    in property <float> anim-progress: 1.0;
     in property <bool> is-persian: false;
     in property <string> ui-font-family: "";
     in property <int> active-speed-idx: 2; // index into 16-speed ladder (2 = 1.0x)
@@ -11,14 +12,21 @@ export component SpeedPickerSheet inherits Rectangle {
     callback close();
     callback select-speed(int);
 
-    background: Tokens.scrim-bg;
-    TouchArea { clicked => { root.close(); } }
+    background: transparent;
+
+    Rectangle {
+        width: 100%; height: 100%;
+        background: Tokens.scrim-bg;
+        opacity: root.anim-progress;
+        TouchArea { enabled: root.anim-progress > 0.15; clicked => { root.close(); } }
+    }
 
     Rectangle {
         width: Math.min(parent.width - 28px, 348px);
         height: Math.min(parent.height - 24px, 47px + speed-body.preferred-height);
         x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2;
+        y: (parent.height - self.height) / 2 + (1.0 - root.anim-progress) * 28px;
+        opacity: Math.clamp(root.anim-progress * 1.45, 0.0, 1.0);
         border-radius: Tokens.radius-xl;
         background: Tokens.bg-card;
         border-width: 1px;

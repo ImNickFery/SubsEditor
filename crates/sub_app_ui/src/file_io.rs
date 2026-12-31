@@ -119,7 +119,26 @@ fn is_video_ext(ext: &str) -> bool {
 }
 
 fn is_sub_ext(ext: &str) -> bool {
-    matches!(ext, "srt" | "ass" | "ssa" | "vtt" | "sbv" | "sub" | "ttml" | "xml")
+    matches!(
+        ext,
+        "srt"
+            | "ass"
+            | "ssa"
+            | "vtt"
+            | "sbv"
+            | "sub"
+            | "ttml"
+            | "dfxp"
+            | "xml"
+            | "smi"
+            | "sami"
+            | "lrc"
+            | "scc"
+            | "stl"
+            | "pac"
+            | "890"
+            | "srv3"
+    )
 }
 
 /// Formats a byte count into a compact human-readable string (`B` / `KB` / `MB` / `GB`).
@@ -638,6 +657,58 @@ pub fn import_subtitle_bytes(bytes: &[u8]) -> Result<ParseReport, String> {
         },
     )
     .map_err(|e| format!("Subtitle parse failed: {e}"))
+}
+
+/// Imports arbitrary subtitle bytes (e.g. from an Android `content://` URI) with automatic
+/// binary/content detection and filename-extension fallback across all `subcore` formats.
+pub fn import_subtitle_bytes_with_hint(
+    bytes: &[u8],
+    file_name: &str,
+) -> Result<ParseReport, String> {
+    let reg = FormatRegistry::with_builtins();
+    let ext = Path::new(file_name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase());
+
+    // 1. Prefer binary auto-detection (e.g. EBU STL, PAC, Cavena 890)
+    if reg
+        .all()
+        .iter()
+        .any(|f| f.is_binary() && f.detect_bytes(bytes) >= 70)
+    {
+        return reg
+            .parse_bytes(bytes, &ParseOptions::default())
+            .map_err(|e| format!("Subtitle parse failed: {e}"));
+    }
+
+    // 2. Try content confidence auto-detection first; fall back to extension hint when weak
+    let mut opts = ParseOptions::default();
+    if let Ok(decoded) = subcore::encoding::decode_auto(bytes)
+        && reg.detect(&decoded.text).is_none_or(|(_, score)| score < 40)
+        && let Some(ref ext_str) = ext
+        && let Some(fmt) = reg.find(ext_str)
+    {
+        opts.format = Some(fmt.id().to_string());
+    }
+
+    match reg.parse_bytes(bytes, &opts) {
+        Ok(rep) => Ok(rep),
+        Err(first_err) => {
+            if let Some(ref ext_str) = ext
+                && let Some(fmt) = reg.find(ext_str)
+            {
+                let fallback = ParseOptions {
+                    format: Some(fmt.id().to_string()),
+                    ..ParseOptions::default()
+                };
+                if let Ok(rep) = reg.parse_bytes(bytes, &fallback) {
+                    return Ok(rep);
+                }
+            }
+            Err(format!("Subtitle parse failed: {first_err}"))
+        }
+    }
 }
 
 /// Matches each cue in `target` with the best time-overlapping cue text in `reference`.

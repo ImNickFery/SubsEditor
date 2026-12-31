@@ -4,6 +4,7 @@
 //! **Windows**, **macOS**, and **Linux** using Rust 1.101.0, Slint 1.19.1, and FFmpeg 9.1.
 
 mod android_hw_video;
+mod android_intent;
 mod file_io;
 mod guide_data;
 mod media_engine;
@@ -12,11 +13,15 @@ mod playback_engine;
 mod updater_client;
 mod video_tools;
 
+use android_intent::{
+    IncomingExternalSubtitle, external_subtitle_seq, take_pending_external_subtitle,
+};
 use file_io::{
     BrowsePurpose, DirEntryItem, FileSearchResult, align_reference_texts, default_start_dir,
     export_subtitle_file, format_id_from_path_or_hint, format_subtitle_as_txt,
-    format_subtitle_range_as_txt, import_subtitle_bytes, import_subtitle_file, list_directory,
-    quick_folders, save_subtitle_in_place, search_files_in_dir, search_files_on_device,
+    format_subtitle_range_as_txt, import_subtitle_bytes, import_subtitle_bytes_with_hint,
+    import_subtitle_file, list_directory, quick_folders, save_subtitle_in_place,
+    search_files_in_dir, search_files_on_device,
 };
 use media_engine::{
     FrameFetcher, VideoProbe, extract_audio_waveform_window, extract_embedded_subtitle,
@@ -3402,6 +3407,149 @@ fn spawn_waveform_job(path: PathBuf, sw: SharedWaveform, wf_gen: Arc<AtomicU64>)
     });
 }
 
+/// Queues a local subtitle file path (used by Desktop CLI / OS file associations) to open
+/// directly inside the editor once the UI starts.
+pub fn queue_external_subtitle_file(path: PathBuf) -> Result<(), String> {
+    android_intent::enqueue_external_file_path(path)
+}
+
+fn close_all_overlays(ui: &AppWindow) {
+    ui.set_browser_open(false);
+    ui.set_import_open(false);
+    ui.set_export_open(false);
+    ui.set_delete_cues_open(false);
+    ui.set_styles_open(false);
+    ui.set_sync_open(false);
+    ui.set_search_open(false);
+    ui.set_goto_open(false);
+    ui.set_speed_picker_open(false);
+    ui.set_txt_tool_open(false);
+    ui.set_video_tools_open(false);
+    ui.set_settings_open(false);
+    ui.set_guide_open(false);
+    ui.set_about_open(false);
+    ui.set_editor_drawer_open(false);
+    ui.set_editor_qc_open(false);
+    ui.set_hub_help_open(false);
+}
+
+fn open_external_subtitle_into_editor(
+    ui: &AppWindow,
+    s: &mut UiState,
+    pb: &PlaybackEngine,
+    wg: &Arc<AtomicU64>,
+    og: &Arc<AtomicU64>,
+    incoming: IncomingExternalSubtitle,
+) {
+    let is_fa = s.settings.ui_persian;
+    match import_subtitle_bytes_with_hint(&incoming.bytes, &incoming.display_name) {
+        Ok(report) => {
+            let n = report.subtitle.cues.len();
+            let same_disk_file = incoming
+                .disk_path
+                .as_ref()
+                .is_some_and(|p| s.disk_sub_path.as_ref() == Some(p));
+            s.reset_document_transient_state(pb);
+            if !same_disk_file {
+                wg.fetch_add(1, Ordering::SeqCst);
+                og.fetch_add(1, Ordering::SeqCst);
+                s.ref_sub = None;
+                s.ref_sub_path.clear();
+                s.disk_ref_path = None;
+                s.video_path = None;
+                s.video_duration_ms = 0;
+                s.video_w = 1280;
+                s.video_h = 720;
+                s.video_is_online = false;
+                s.video_online_url.clear();
+                s.video_online_seekable = true;
+                s.video_online_hls = false;
+                s.video_online_connecting = false;
+                s.online_open_when_connected = false;
+                s.online_auth_required = false;
+                s.online_auth_realm.clear();
+                s.real_waveform = None;
+                s.real_vad.clear();
+                s.online_wf_start_ms = 0;
+                s.online_wf_end_ms = 0;
+                s.online_wf_loading = false;
+                s.online_wf_last_req_ms = -1;
+                s.online_wf_pending_since = None;
+                s.embedded_track_labels.clear();
+                s.selected_main_track = -1;
+                s.selected_ref_track = -1;
+                ui.set_has_video_frame(false);
+            }
+
+            let name = incoming.display_name;
+            s.import_picked_trans = true;
+            s.import_picked_ref = false;
+            s.ctrl.subtitle = report.subtitle;
+            s.active_cue_id = s.ctrl.subtitle.cues.first().map(|c| c.id).unwrap_or(0);
+            s.playhead_ms = s
+                .ctrl
+                .subtitle
+                .cues
+                .first()
+                .map(|c| c.start.as_millis_rounded())
+                .unwrap_or(0);
+            s.file_name = name.clone();
+            s.file_meta = format!(
+                "{} · {} · {n} cues",
+                report.format_id.to_ascii_uppercase(),
+                report.encoding.name()
+            );
+            s.disk_sub_path = incoming.disk_path.clone();
+            s.disk_sub_format = report.format_id.to_string();
+            s.disk_sub_encoding = report.encoding;
+            s.trans_sub_path = incoming
+                .disk_path
+                .as_ref()
+                .map(|p| p.to_string_lossy().to_string())
+                .unwrap_or_else(|| name.clone());
+            if let Some(parent) = incoming
+                .disk_path
+                .as_ref()
+                .and_then(|p| p.parent())
+                .filter(|p| p.exists())
+            {
+                s.export_folder = parent.to_path_buf();
+            }
+            s.mobile_tab = 0;
+            s.browse_filter = 0;
+            s.project_dirty = false;
+            s.record_recent_project(&name, report.format_id, n);
+
+            close_all_overlays(ui);
+            ui.set_export_file_name(SharedString::from(name.as_str()));
+            ui.set_in_editor(true);
+            sync_to_window(ui, s);
+            request_browse_scroll_to_active(ui, s);
+            ui.invoke_focus_root();
+            show_toast(
+                ui,
+                if is_fa {
+                    format!("فایل «{name}» باز شد ({n} خط) ✓")
+                } else {
+                    format!("Opened \"{name}\" ({n} cues) ✓")
+                },
+                TOAST_OK,
+            );
+        }
+        Err(err) => {
+            show_toast(
+                ui,
+                if is_fa {
+                    format!("فرمت فایل «{}» قابل خواندن نبود", incoming.display_name)
+                } else {
+                    format!("Could not open \"{}\": {err}", incoming.display_name)
+                },
+                TOAST_ERR,
+            );
+        }
+    }
+}
+
 /// Starts the Slint event loop shared across Windows, macOS, Linux, and Android.
 pub fn run_app() -> Result<(), slint::PlatformError> {
     let ui = AppWindow::new()?;
@@ -3450,6 +3598,12 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
     ui.set_update_token(SharedString::from(state.borrow().settings.update_token.as_str()));
     sync_to_window(&ui, &state.borrow());
 
+    // Cold-start external "Open With" / "Share" / Desktop CLI subtitle file -> jump straight to Editor!
+    if let Some(incoming) = take_pending_external_subtitle() {
+        let mut s = state.borrow_mut();
+        open_external_subtitle_into_editor(&ui, &mut s, &playback, &waveform_gen, &online_gen, incoming);
+    }
+
     // Pull completed real FFmpeg waveform (or instant SWFM disk cache) & flush periodic autosave
     let wf_timer = slint::Timer::default();
     {
@@ -3466,10 +3620,23 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         let uw = ui.as_weak();
         let last_pause = Rc::new(std::cell::Cell::new(ANDROID_PAUSE_SEQ.load(Ordering::Relaxed)));
         let last_resume = Rc::new(std::cell::Cell::new(ANDROID_RESUME_SEQ.load(Ordering::Relaxed)));
+        let last_ext_sub = Rc::new(std::cell::Cell::new(external_subtitle_seq()));
         wf_timer.start(
             slint::TimerMode::Repeated,
             std::time::Duration::from_millis(250),
             move || {
+                // Handle warm-start Android "Open With" / "Share" subtitle handoff seamlessly
+                let cur_ext = external_subtitle_seq();
+                if cur_ext != last_ext_sub.get() {
+                    last_ext_sub.set(cur_ext);
+                    if let Some(incoming) = take_pending_external_subtitle()
+                        && let Some(u) = uw.upgrade()
+                    {
+                        let mut s = st.borrow_mut();
+                        open_external_subtitle_into_editor(&u, &mut s, &pb, &wg, &og, incoming);
+                    }
+                }
+
                 // Handle Android sleep / lock (`Pause` / `TerminateWindow`) cleanly
                 let cur_pause = ANDROID_PAUSE_SEQ.load(Ordering::SeqCst);
                 if cur_pause != last_pause.get() {
@@ -10041,6 +10208,13 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
 static ANDROID_PAUSE_SEQ: AtomicU64 = AtomicU64::new(0);
 static ANDROID_RESUME_SEQ: AtomicU64 = AtomicU64::new(0);
 
+#[cfg(target_os = "android")]
+static SLINT_UI_ACTIVE: AtomicBool = AtomicBool::new(false);
+#[cfg(target_os = "android")]
+static MAIN_ACTIVITY_TASK_ID: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
+#[cfg(target_os = "android")]
+static MAIN_SESSION_GEN: AtomicU64 = AtomicU64::new(0);
+
 /// Pure Rust Android entry point (`cdylib` via `backend-android-activity-06` + `cargo-apk2`).
 #[cfg(target_os = "android")]
 #[unsafe(no_mangle)]
@@ -10050,7 +10224,37 @@ fn android_main(app: slint::android::AndroidApp) {
     if updater_client::handle_install_callback_intent(&app) {
         return;
     }
+
+    // Immediately extract any incoming "Open With" / "Share" subtitle while this Activity's
+    // temporary ContentResolver read permission is active.
+    if let Some(incoming) = android_intent::extract_incoming_subtitle_intent(&app) {
+        android_intent::enqueue_external_subtitle(incoming);
+    }
+
+    // Warm-start handoff & single-instance protection: if the live Slint UI is already active in
+    // this process, focus the existing task and cleanly finish this transient NativeActivity.
+    if SLINT_UI_ACTIVE
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        let main_tid = MAIN_ACTIVITY_TASK_ID.load(Ordering::SeqCst);
+        android_intent::focus_main_activity_and_finish(&app, main_tid);
+        return;
+    }
+
+    struct ActiveUiGuard;
+    impl Drop for ActiveUiGuard {
+        fn drop(&mut self) {
+            SLINT_UI_ACTIVE.store(false, Ordering::SeqCst);
+            MAIN_ACTIVITY_TASK_ID.store(-1, Ordering::SeqCst);
+        }
+    }
+    let session_gen = MAIN_SESSION_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+    let _active_guard = ActiveUiGuard;
+
+    MAIN_ACTIVITY_TASK_ID.store(android_intent::get_activity_task_id(&app), Ordering::SeqCst);
     updater_client::register_android_app(&app);
+
     let _ = slint::android::init_with_event_listener(app, |event| {
         if let PollEvent::Main(main_ev) = event {
             match main_ev {
@@ -10071,5 +10275,17 @@ fn android_main(app: slint::android::AndroidApp) {
             }
         }
     });
-    run_app().expect("failed to run Subs Editor");
+    let _ = run_app();
+    drop(_active_guard);
+
+    // Let `android-activity` finish `ANativeActivity_onDestroy` cleanly, then exit the idle
+    // process if no new Activity started so the next cold launch gets a fresh Slint init.
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(180));
+        if !SLINT_UI_ACTIVE.load(Ordering::SeqCst)
+            && MAIN_SESSION_GEN.load(Ordering::SeqCst) == session_gen
+        {
+            std::process::exit(0);
+        }
+    });
 }

@@ -2,6 +2,7 @@ import { Tokens, SearchHitData } from "../tokens.slint";
 import { CloseIcon, SearchIcon, CheckIcon } from "../components/icons.slint";
 
 export component SearchSheet inherits Rectangle {
+    in property <float> anim-progress: 1.0;
     in property <bool> is-persian: false;
     in property <string> ui-font-family: "";
     in-out property <string> find-text: "";
@@ -32,13 +33,19 @@ export component SearchSheet inherits Rectangle {
     callback replace-all();
     callback jump-to-hit(int);
 
-    background: Tokens.scrim-bg;
+    background: transparent;
 
-    TouchArea { clicked => { root.close(); } }
+    Rectangle {
+        width: 100%; height: 100%;
+        background: Tokens.scrim-bg;
+        opacity: root.anim-progress;
+        TouchArea { enabled: root.anim-progress > 0.15; clicked => { root.close(); } }
+    }
 
     Rectangle {
         x: Math.max(10px, (parent.width - 540px) / 2);
-        y: Math.max(12px, (parent.height - 680px) / 2);
+        y: Math.max(12px, (parent.height - 680px) / 2) + (1.0 - root.anim-progress) * 44px;
+        opacity: Math.clamp(root.anim-progress * 1.45, 0.0, 1.0);
         width: Math.min(parent.width - 20px, 540px);
         height: Math.min(parent.height - 24px, 680px);
         border-radius: Tokens.radius-xl;

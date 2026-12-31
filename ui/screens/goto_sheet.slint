@@ -3,6 +3,7 @@ import { CloseIcon, HashIcon } from "../components/icons.slint";
 
 // Compact floating Go-to-Line / Timecode modal for fast navigation in large (2,000+ line) subtitles.
 export component GoToSheet inherits Rectangle {
+    in property <float> anim-progress: 1.0;
     in property <bool> is-persian: false;
     in property <string> ui-font-family: "";
     in property <int> total-cues: 0;
@@ -26,15 +27,21 @@ export component GoToSheet inherits Rectangle {
         goto-input.focus();
     }
 
-    background: Tokens.scrim-bg;
+    background: transparent;
 
     // Tap dimmed backdrop to dismiss
-    TouchArea { clicked => { root.close(); } }
+    Rectangle {
+        width: 100%; height: 100%;
+        background: Tokens.scrim-bg;
+        opacity: root.anim-progress;
+        TouchArea { enabled: root.anim-progress > 0.15; clicked => { root.close(); } }
+    }
 
     Rectangle {
         x: Math.max(14px, (parent.width - self.width) / 2);
         // Anchored slightly above vertical center so it stays clearly visible above Android's numeric keypad
-        y: Math.max(24px, Math.min((parent.height - self.height) * 0.24, parent.height - self.height - 20px));
+        y: Math.max(24px, Math.min((parent.height - self.height) * 0.24, parent.height - self.height - 20px)) + (1.0 - root.anim-progress) * 28px;
+        opacity: Math.clamp(root.anim-progress * 1.45, 0.0, 1.0);
         width: Math.min(parent.width - 28px, 360px);
         height: Math.min(parent.height - 24px, 49px + goto-body.preferred-height);
         border-radius: Tokens.radius-xl;

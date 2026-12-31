@@ -3,6 +3,7 @@ import { CloseIcon, FolderIcon, SearchIcon } from "../components/icons.slint";
 
 // Built-in pure Rust cross-platform file & folder browser with smart fuzzy/similar search.
 export component FileBrowserSheet inherits Rectangle {
+    in property <float> anim-progress: 1.0;
     in property <bool> is-persian: false;
     in property <string> ui-font-family: "";
     in property <string> title-text: "Select file";
@@ -25,14 +26,21 @@ export component FileBrowserSheet inherits Rectangle {
     callback confirm-folder(string);
     callback grant-storage();
 
-    background: Tokens.scrim-bg;
-    TouchArea { clicked => { root.close(); } }
+    background: transparent;
+
+    Rectangle {
+        width: 100%; height: 100%;
+        background: Tokens.scrim-bg;
+        opacity: root.anim-progress;
+        TouchArea { enabled: root.anim-progress > 0.15; clicked => { root.close(); } }
+    }
 
     Rectangle {
         width: Math.min(parent.width - 16px, 600px);
         height: Math.min(parent.height - 24px, 700px);
         x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2;
+        y: (parent.height - self.height) / 2 + (1.0 - root.anim-progress) * 44px;
+        opacity: Math.clamp(root.anim-progress * 1.45, 0.0, 1.0);
         border-radius: Tokens.radius-xl;
         background: Tokens.bg-card;
         border-width: 1px;

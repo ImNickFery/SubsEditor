@@ -83,7 +83,7 @@ export component GuideContentView inherits Rectangle {
                     border-width: 1px;
                     border-color: is-ch-open ? Tokens.chip-ok-border : Tokens.border-hairline;
                     clip: true;
-                    animate border-color { duration: 140ms; easing: ease-out; }
+                    animate border-color { duration: 220ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
 
                     VerticalLayout {
                         alignment: start;
@@ -93,7 +93,7 @@ export component GuideContentView inherits Rectangle {
                             height: ch-hdr.preferred-height;
                             clip: true;
                             background: ch-ta.pressed ? Tokens.bg-active : (is-ch-open ? Tokens.bg-raised : transparent);
-                            animate background { duration: 120ms; }
+                            animate background { duration: 150ms; easing: cubic-bezier(0.2, 0.0, 0.0, 1.0); }
 
                             // Quiet emerald side edge marker when expanded (RTL-aware)
                             if is-ch-open: Rectangle {
@@ -236,7 +236,7 @@ export component GuideContentView inherits Rectangle {
                                     Rectangle {
                                         height: Math.max(48px, les-title.preferred-height + 24px);
                                         background: les-ta.pressed ? Tokens.bg-active : (is-les-open ? Tokens.bg-raised : transparent);
-                                        animate background { duration: 110ms; }
+                                        animate background { duration: 150ms; easing: cubic-bezier(0.2, 0.0, 0.0, 1.0); }
 
                                         if root.is-persian: ChevronIcon {
                                             x: 14px;
@@ -411,20 +411,28 @@ export component GuideContentView inherits Rectangle {
 
 // Modal wrapper when opening the full Guide from inside the Editor or About sheet
 export component GuideSheet inherits Rectangle {
+    in property <float> anim-progress: 1.0;
     in property <bool> is-persian: false;
     in property <string> ui-font-family: "";
     in property <[GuideChapterData]> chapters;
 
     callback close();
 
-    background: Tokens.scrim-bg;
-    TouchArea { clicked => { root.close(); } }
+    background: transparent;
+
+    Rectangle {
+        width: 100%; height: 100%;
+        background: Tokens.scrim-bg;
+        opacity: root.anim-progress;
+        TouchArea { enabled: root.anim-progress > 0.15; clicked => { root.close(); } }
+    }
 
     Rectangle {
         width: Math.min(parent.width - 16px, 560px);
         height: Math.min(parent.height - 40px, 760px);
         x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2;
+        y: (parent.height - self.height) / 2 + (1.0 - root.anim-progress) * 44px;
+        opacity: Math.clamp(root.anim-progress * 1.45, 0.0, 1.0);
         border-radius: Tokens.radius-lg;
         background: Tokens.bg-base;
         border-width: 1px;

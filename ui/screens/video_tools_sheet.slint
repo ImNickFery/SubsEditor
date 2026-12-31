@@ -10,32 +10,34 @@ component ToggleSwitch inherits Rectangle {
     in property <bool> enabled: true;
     callback toggled();
 
-    width: 42px;
+    width: 44px;
     height: 24px;
     border-radius: 12px;
     background: root.checked ? Tokens.qc-ok : Tokens.bg-active;
     border-width: 1px;
     border-color: root.checked ? Tokens.qc-ok : Tokens.border-strong;
     opacity: root.enabled ? 1.0 : 0.45;
-    animate background, border-color { duration: 150ms; easing: ease-out; }
+    animate background, border-color { duration: 220ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
 
     Rectangle {
-        x: root.checked ? parent.width - self.width - 3px : 3px;
+        x: root.checked ? (parent.width - self.width - 3px) : 3px;
         y: 3px;
-        width: 18px;
+        width: ts-ta.pressed ? 22px : 18px;
         height: 18px;
         border-radius: 9px;
         background: root.checked ? Tokens.text-on-primary : Tokens.text-primary;
-        animate x { duration: 150ms; easing: ease-out; }
+        animate x, width { duration: 260ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+        animate background { duration: 200ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
     }
 
-    TouchArea {
+    ts-ta := TouchArea {
         enabled: root.enabled;
         clicked => { root.toggled(); }
     }
 }
 
 export component VideoToolsSheet inherits Rectangle {
+    in property <float> anim-progress: 1.0;
     in property <bool> is-persian: false;
     in property <string> ui-font-family: "";
     in property <string> ffmpeg-status: "";
@@ -78,11 +80,18 @@ export component VideoToolsSheet inherits Rectangle {
         && root.input-video-path != ""
         && (root.mode != 1 || root.attached-subs.length > 0);
 
-    background: Tokens.scrim-bg;
-    TouchArea {
-        clicked => {
-            if (!root.is-running) {
-                root.close();
+    background: transparent;
+
+    Rectangle {
+        width: 100%; height: 100%;
+        background: Tokens.scrim-bg;
+        opacity: root.anim-progress;
+        TouchArea {
+            enabled: root.anim-progress > 0.15;
+            clicked => {
+                if (!root.is-running) {
+                    root.close();
+                }
             }
         }
     }
@@ -91,7 +100,8 @@ export component VideoToolsSheet inherits Rectangle {
         width: Math.min(parent.width - 18px, 556px);
         height: Math.min(parent.height - 24px, 720px);
         x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2;
+        y: (parent.height - self.height) / 2 + (1.0 - root.anim-progress) * 44px;
+        opacity: Math.clamp(root.anim-progress * 1.45, 0.0, 1.0);
         border-radius: Tokens.radius-xl;
         background: Tokens.bg-card;
         border-width: 1px;
@@ -181,7 +191,7 @@ export component VideoToolsSheet inherits Rectangle {
                         background: root.mode == 0 ? Tokens.bg-active : Tokens.bg-card;
                         border-width: 1px;
                         border-color: root.mode == 0 ? Tokens.qc-ok : Tokens.border-hairline;
-                        animate background, border-color { duration: 140ms; easing: ease-out; }
+                        animate background, border-color { duration: 220ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                         Text {
                             text: root.is-persian ? "ریماکس" : "Remux";
                             font-family: root.ui-font-family;
@@ -203,7 +213,7 @@ export component VideoToolsSheet inherits Rectangle {
                         background: root.mode == 1 ? Tokens.bg-active : Tokens.bg-card;
                         border-width: 1px;
                         border-color: root.mode == 1 ? Tokens.qc-ok : Tokens.border-hairline;
-                        animate background, border-color { duration: 140ms; easing: ease-out; }
+                        animate background, border-color { duration: 220ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                         Text {
                             text: root.is-persian
                                 ? (root.attached-subs.length > 0 ? ("سافت‌ساب · " + root.attached-subs.length) : "سافت‌ساب")
@@ -228,7 +238,7 @@ export component VideoToolsSheet inherits Rectangle {
                         background: root.mode == 2 ? Tokens.bg-active : Tokens.bg-card;
                         border-width: 1px;
                         border-color: root.mode == 2 ? Tokens.qc-ok : Tokens.border-hairline;
-                        animate background, border-color { duration: 140ms; easing: ease-out; }
+                        animate background, border-color { duration: 220ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                         Text {
                             text: root.is-persian ? "ترکیبی ★" : "Combined ★";
                             font-family: root.ui-font-family;

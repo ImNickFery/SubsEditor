@@ -1,6 +1,6 @@
 [package]
 name = "sub_app_ui"
-version = "0.1.6"
+version = "0.1.7"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -70,7 +70,6 @@ uses_cleartext_traffic = true
 [[package.metadata.android.application.activity]]
 name = "android.app.NativeActivity"
 exported = true
-launch_mode = "singleTask"
 config_changes = "orientation|keyboard|keyboardHidden|navigation|screenSize|screenLayout|smallestScreenSize|density|layoutDirection|uiMode|fontScale|locale|colorMode|touchscreen|mcc|mnc"
 window_soft_input_mode = "stateAlwaysHidden|adjustResize"
 
@@ -78,9 +77,478 @@ window_soft_input_mode = "stateAlwaysHidden|adjustResize"
 name = "android.app.lib_name"
 value = "sub_app_ui"
 
+# 1. Standard Android App Launcher
 [[package.metadata.android.application.activity.intent_filter]]
 actions = ["android.intent.action.MAIN"]
 categories = ["android.intent.category.LAUNCHER"]
+
+# 2. Android "Open With" by Subtitle MIME Type (catches opaque content:// URIs from Files, Downloads, Gmail, Telegram, WhatsApp)
+[[package.metadata.android.application.activity.intent_filter]]
+actions = ["android.intent.action.VIEW", "android.intent.action.EDIT"]
+categories = ["android.intent.category.DEFAULT", "android.intent.category.BROWSABLE"]
+[[package.metadata.android.application.activity.intent_filter.data]]
+scheme = "content"
+[[package.metadata.android.application.activity.intent_filter.data]]
+scheme = "file"
+[[package.metadata.android.application.activity.intent_filter.data]]
+mime_type = "application/x-subrip"
+[[package.metadata.android.application.activity.intent_filter.data]]
+mime_type = "text/x-subrip"
+[[package.metadata.android.application.activity.intent_filter.data]]
+mime_type = "text/srt"
+[[package.metadata.android.application.activity.intent_filter.data]]
+mime_type = "application/x-srt"
+[[package.metadata.android.application.activity.intent_filter.data]]
+mime_type = "application/srt"
+[[package.metadata.android.application.activity.intent_filter.data]]
+mime_type = "text/x-ssa"
+[[package.metadata.android.application.activity.intent_filter.data]]
+mime_type = "text/x-ass"
+[[package.metadata.android.application.activity.intent_filter.data]]
+mime_type = "application/x-ssa"
+[[package.metadata.android.application.activity.intent_filter.data]]
+mime_type = "application/x-ass"
+[[package.metadata.android.application.activity.intent_filter.data]]
+mime_type = "text/ssa"
+[[package.metadata.android.application.activity.intent_filter.data]]
+mime_type = "text/ass"
+[[package.metadata.android.application.activity.intent_filter.data]]
+mime_type = "text/vtt"
+[[package.metadata.android.application.activity.intent_filter.data]]
+mime_type = "text/webvtt"
+[[package.metadata.android.application.activity.intent_filter.data]]
+mime_type = "application/ttml+xml"
+[[package.metadata.android.application.activity.intent_filter.data]]
+mime_type = "application/smil+xml"
+[[package.metadata.android.application.activity.intent_filter.data]]
+mime_type = "application/x-sami"
+[[package.metadata.android.application.activity.intent_filter.data]]
+mime_type = "text/x-sami"
+[[package.metadata.android.application.activity.intent_filter.data]]
+mime_type = "text/x-sbv"
+[[package.metadata.android.application.activity.intent_filter.data]]
+mime_type = "text/x-subviewer"
+[[package.metadata.android.application.activity.intent_filter.data]]
+mime_type = "text/x-microdvd"
+[[package.metadata.android.application.activity.intent_filter.data]]
+mime_type = "text/x-mpl2"
+[[package.metadata.android.application.activity.intent_filter.data]]
+mime_type = "text/x-lrc"
+[[package.metadata.android.application.activity.intent_filter.data]]
+mime_type = "application/x-lrc"
+[[package.metadata.android.application.activity.intent_filter.data]]
+mime_type = "text/x-scc"
+[[package.metadata.android.application.activity.intent_filter.data]]
+mime_type = "application/x-subtitle"
+[[package.metadata.android.application.activity.intent_filter.data]]
+mime_type = "text/x-subtitle"
+[[package.metadata.android.application.activity.intent_filter.data]]
+mime_type = "application/x-subtitles"
+[[package.metadata.android.application.activity.intent_filter.data]]
+mime_type = "text/x-subtitles"
+[[package.metadata.android.application.activity.intent_filter.data]]
+mime_type = "application/x-matroska-subtitle"
+
+# 3. Android "Open With" by Subtitle Extension WITH Generic MIME (`*/*`, `application/octet-stream`, `text/plain`)
+# Multi-dot path_pattern variants handle Android PATTERN_SIMPLE_GLOB on multi-dot release names (e.g. Show.S01E03.1080p.WEB-DL.H264.srt)
+[[package.metadata.android.application.activity.intent_filter]]
+actions = ["android.intent.action.VIEW", "android.intent.action.EDIT"]
+categories = ["android.intent.category.DEFAULT", "android.intent.category.BROWSABLE"]
+[[package.metadata.android.application.activity.intent_filter.data]]
+scheme = "content"
+[[package.metadata.android.application.activity.intent_filter.data]]
+scheme = "file"
+[[package.metadata.android.application.activity.intent_filter.data]]
+host = "*"
+[[package.metadata.android.application.activity.intent_filter.data]]
+mime_type = "*/*"
+# .srt / .SRT (1–10 dots)
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\.srt'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\.srt'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\.srt'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\..*\\.srt'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\..*\\..*\\.srt'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\..*\\..*\\..*\\.srt'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\..*\\..*\\..*\\..*\\.srt'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\.srt'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\.srt'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\.srt'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\.SRT'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\.SRT'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\.SRT'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\..*\\.SRT'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\..*\\..*\\.SRT'
+# .ass / .ASS (1–10 dots)
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\.ass'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\.ass'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\.ass'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\..*\\.ass'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\..*\\..*\\.ass'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\..*\\..*\\..*\\.ass'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\..*\\..*\\..*\\..*\\.ass'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\.ass'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\.ass'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\.ass'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\.ASS'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\.ASS'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\.ASS'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\..*\\.ASS'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\..*\\..*\\.ASS'
+# .ssa / .SSA
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\.ssa'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\.ssa'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\.ssa'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\..*\\.ssa'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\..*\\..*\\.ssa'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\..*\\..*\\..*\\.ssa'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\..*\\..*\\..*\\..*\\.ssa'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\.SSA'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\.SSA'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\.SSA'
+# .vtt / .VTT
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\.vtt'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\.vtt'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\.vtt'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\..*\\.vtt'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\..*\\..*\\.vtt'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\..*\\..*\\..*\\.vtt'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\..*\\..*\\..*\\..*\\.vtt'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\.vtt'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\.VTT'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\.VTT'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\.VTT'
+# .sbv / .sub / .ttml / .dfxp / .smi / .sami / .lrc / .scc / .stl / .pac / .890 / .srv3
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\.sbv'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\.sbv'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\.sbv'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\..*\\.sbv'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\..*\\..*\\.sbv'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\.SBV'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\.sub'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\.sub'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\.sub'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\..*\\.sub'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\..*\\..*\\.sub'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\..*\\..*\\..*\\.sub'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\.SUB'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\.ttml'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\.ttml'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\.ttml'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\..*\\.ttml'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\..*\\..*\\.ttml'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\.TTML'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\.dfxp'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\.dfxp'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\.dfxp'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\.DFXP'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\.smi'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\.smi'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\.smi'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\..*\\.smi'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\.SMI'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\.sami'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\.sami'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\.sami'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\.SAMI'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\.lrc'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\.lrc'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\.lrc'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\..*\\.lrc'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\.LRC'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\.scc'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\.scc'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\.scc'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\.SCC'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\.stl'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\.stl'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\.stl'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\.STL'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\.pac'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\.pac'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\.pac'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\.PAC'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\.890'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\.890'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\.srv3'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\.srv3'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\.srv3'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\.SRV3'
+
+# 4. Android "Open With" by Subtitle Extension WITHOUT MIME Type (catches apps calling setData(uri) with null MIME)
+[[package.metadata.android.application.activity.intent_filter]]
+actions = ["android.intent.action.VIEW", "android.intent.action.EDIT"]
+categories = ["android.intent.category.DEFAULT", "android.intent.category.BROWSABLE"]
+[[package.metadata.android.application.activity.intent_filter.data]]
+scheme = "content"
+[[package.metadata.android.application.activity.intent_filter.data]]
+scheme = "file"
+[[package.metadata.android.application.activity.intent_filter.data]]
+host = "*"
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\.srt'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\.srt'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\.srt'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\..*\\.srt'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\..*\\..*\\.srt'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\..*\\..*\\..*\\.srt'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\..*\\..*\\..*\\..*\\.srt'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\.srt'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\.srt'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\.srt'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\.SRT'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\.SRT'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\.SRT'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\.ass'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\.ass'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\.ass'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\..*\\.ass'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\..*\\..*\\.ass'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\..*\\..*\\..*\\.ass'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\..*\\..*\\..*\\..*\\.ass'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\.ass'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\.ASS'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\.ASS'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\.ssa'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\.ssa'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\.ssa'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\..*\\.ssa'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\..*\\..*\\.ssa'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\.SSA'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\.vtt'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\.vtt'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\.vtt'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\..*\\.vtt'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\..*\\..*\\.vtt'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\.VTT'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\.sbv'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\.sbv'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\.sbv'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\.sub'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\.sub'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\.sub'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\..*\\.sub'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\.ttml'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\.ttml'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\..*\\.ttml'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\.dfxp'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\.dfxp'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\.smi'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\.smi'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\.sami'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\.sami'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\.lrc'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\.lrc'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\.scc'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\.scc'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\.stl'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\.stl'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\.pac'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\.pac'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\.890'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\.srv3'
+[[package.metadata.android.application.activity.intent_filter.data]]
+path_pattern = '.*\\..*\\.srv3'
+
+# 5. Android Share Sheet (`ACTION_SEND`) — lets users Share subtitle files directly from Telegram, WhatsApp, Files, Gmail
+[[package.metadata.android.application.activity.intent_filter]]
+actions = ["android.intent.action.SEND"]
+categories = ["android.intent.category.DEFAULT"]
+[[package.metadata.android.application.activity.intent_filter.data]]
+mime_type = "application/x-subrip"
+[[package.metadata.android.application.activity.intent_filter.data]]
+mime_type = "text/x-subrip"
+[[package.metadata.android.application.activity.intent_filter.data]]
+mime_type = "text/srt"
+[[package.metadata.android.application.activity.intent_filter.data]]
+mime_type = "text/x-ssa"
+[[package.metadata.android.application.activity.intent_filter.data]]
+mime_type = "text/x-ass"
+[[package.metadata.android.application.activity.intent_filter.data]]
+mime_type = "application/x-ssa"
+[[package.metadata.android.application.activity.intent_filter.data]]
+mime_type = "application/x-ass"
+[[package.metadata.android.application.activity.intent_filter.data]]
+mime_type = "text/vtt"
+[[package.metadata.android.application.activity.intent_filter.data]]
+mime_type = "text/webvtt"
+[[package.metadata.android.application.activity.intent_filter.data]]
+mime_type = "application/ttml+xml"
+[[package.metadata.android.application.activity.intent_filter.data]]
+mime_type = "application/smil+xml"
+[[package.metadata.android.application.activity.intent_filter.data]]
+mime_type = "application/x-subtitle"
+[[package.metadata.android.application.activity.intent_filter.data]]
+mime_type = "text/x-subtitle"
+[[package.metadata.android.application.activity.intent_filter.data]]
+mime_type = "text/plain"
+[[package.metadata.android.application.activity.intent_filter.data]]
+mime_type = "application/octet-stream"
 
 [lints]
 workspace = true

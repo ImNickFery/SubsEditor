@@ -10,10 +10,8 @@ component DeleteTabPill inherits Rectangle {
     horizontal-stretch: 1;
     height: Math.max(34px, 34px * Math.min(1.1, Tokens.fs));
     border-radius: 7px;
-    background: root.active ? Tokens.bg-card : transparent;
-    border-width: root.active ? 1px : 0px;
-    border-color: Tokens.border-strong;
-    animate background { duration: 120ms; }
+    background: (!root.active && dtp-ta.pressed) ? Tokens.bg-raised : transparent;
+    animate background { duration: 130ms; easing: cubic-bezier(0.2, 0.0, 0.0, 1.0); }
 
     Text {
         text: root.label;
@@ -24,8 +22,9 @@ component DeleteTabPill inherits Rectangle {
         horizontal-alignment: center;
         vertical-alignment: center;
         overflow: elide;
+        animate color { duration: 200ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     }
-    TouchArea { clicked => { root.clicked(); } }
+    dtp-ta := TouchArea { clicked => { root.clicked(); } }
 }
 
 // Bulk & Selective Cue Deletion modal accessible from the Hamburger Menu.
@@ -34,6 +33,7 @@ component DeleteTabPill inherits Rectangle {
 // - Tab 1: Range deletion (From # .. To # with live verification of count, first & last line previews)
 // All deletions commit as one atomic Undoable transaction.
 export component DeleteCuesSheet inherits Rectangle {
+    in property <float> anim-progress: 1.0;
     in property <bool> is-persian: false;
     in property <string> ui-font-family: "";
     in property <int> active-tab: 0; // 0=Pick lines, 1=Delete range
@@ -81,14 +81,21 @@ export component DeleteCuesSheet inherits Rectangle {
     callback delete-selected();
     callback delete-range(string, string);
 
-    background: Tokens.scrim-bg;
-    TouchArea { clicked => { root.close(); } }
+    background: transparent;
+
+    Rectangle {
+        width: 100%; height: 100%;
+        background: Tokens.scrim-bg;
+        opacity: root.anim-progress;
+        TouchArea { enabled: root.anim-progress > 0.15; clicked => { root.close(); } }
+    }
 
     Rectangle {
         width: Math.min(parent.width - 20px, 560px);
         height: Math.min(parent.height - 28px, 720px);
         x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2;
+        y: (parent.height - self.height) / 2 + (1.0 - root.anim-progress) * 44px;
+        opacity: Math.clamp(root.anim-progress * 1.45, 0.0, 1.0);
         border-radius: Tokens.radius-xl;
         background: Tokens.bg-card;
         border-width: 1px;
@@ -177,9 +184,24 @@ export component DeleteCuesSheet inherits Rectangle {
                         border-width: 1px;
                         border-color: Tokens.border-hairline;
                         height: dt-row.preferred-height;
+                        clip: true;
+
+                        // Sliding iOS segmented thumb indicator (RTL-mirrored in Persian)
+                        Rectangle {
+                            x: 3px + ((parent.width - 6px) / 2) * (root.is-persian ? (1 - root.active-tab) : root.active-tab);
+                            y: 3px;
+                            width: (parent.width - 6px) / 2;
+                            height: parent.height - 6px;
+                            border-radius: 7px;
+                            background: Tokens.bg-card;
+                            border-width: 1px;
+                            border-color: Tokens.border-strong;
+                            animate x { duration: 280ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                        }
+
                         dt-row := HorizontalLayout {
                             padding: 3px;
-                            spacing: 3px;
+                            spacing: 0px;
                             if !root.is-persian: DeleteTabPill {
                                 active: root.active-tab == 0;
                                 label: "Pick lines (" + root.selected-count + ")";

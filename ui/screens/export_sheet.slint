@@ -5,6 +5,7 @@ import { CloseIcon, ExportIcon, FolderIcon, CopyIcon, CheckIcon, SaveIcon } from
 // 1. Direct 1-tap Save In-Place back onto the currently open subtitle file (when backed by disk)
 // 2. Full Export as New File (SRT/ASS/VTT/TXT, encoding, BiDi markers, style stripping, copyable TXT preview)
 export component ExportSheet inherits Rectangle {
+    in property <float> anim-progress: 1.0;
     in property <bool> is-persian: false;
     in property <string> ui-font-family: "";
     in property <bool> has-disk-sub-path: false;
@@ -38,14 +39,22 @@ export component ExportSheet inherits Rectangle {
     callback pick-folder();
     callback perform-export(string);
 
-    background: Tokens.scrim-bg;
-    TouchArea { clicked => { root.close(); } }
+    background: transparent;
+
+    Rectangle {
+        width: 100%; height: 100%;
+        background: Tokens.scrim-bg;
+        opacity: root.anim-progress;
+        TouchArea { enabled: root.anim-progress > 0.15; clicked => { root.close(); } }
+    }
 
     Rectangle {
         width: Math.min(parent.width - 24px, 520px);
         height: Math.min(parent.height - 28px, root.format-idx == 3 ? 710px : (root.has-disk-sub-path ? 650px : 580px));
         x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2;
+        y: (parent.height - self.height) / 2 + (1.0 - root.anim-progress) * 44px;
+        opacity: Math.clamp(root.anim-progress * 1.45, 0.0, 1.0);
+        animate height { duration: 280ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
         border-radius: Tokens.radius-xl;
         background: Tokens.bg-card;
         border-width: 1px;
@@ -260,16 +269,19 @@ export component ExportSheet inherits Rectangle {
                         HorizontalLayout {
                             padding-left: 12px; padding-right: 12px; spacing: 8px;
                             if root.is-persian: Rectangle {
-                                width: 40px; height: 22px; y: (parent.height - self.height) / 2;
-                                border-radius: 11px;
+                                width: 42px; height: 24px; y: (parent.height - self.height) / 2;
+                                border-radius: 12px;
                                 background: root.strip-styles ? Tokens.qc-warn : Tokens.bg-raised;
+                                animate background { duration: 220ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
                                 Rectangle {
-                                    x: root.strip-styles ? 20px : 2px;
+                                    x: root.strip-styles ? (strip-ta.pressed ? 16px : 20px) : 2px;
                                     y: 2px;
-                                    width: 18px; height: 18px;
-                                    border-radius: 9px;
+                                    width: strip-ta.pressed ? 24px : 20px;
+                                    height: 20px;
+                                    border-radius: 10px;
                                     background: root.strip-styles ? Tokens.text-on-primary : Tokens.text-secondary;
-                                    animate x { duration: 120ms; easing: ease-out; }
+                                    animate x, width { duration: 260ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                                    animate background { duration: 200ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
                                 }
                             }
                             VerticalLayout {
@@ -297,20 +309,23 @@ export component ExportSheet inherits Rectangle {
                                 }
                             }
                             if !root.is-persian: Rectangle {
-                                width: 40px; height: 22px; y: (parent.height - self.height) / 2;
-                                border-radius: 11px;
+                                width: 42px; height: 24px; y: (parent.height - self.height) / 2;
+                                border-radius: 12px;
                                 background: root.strip-styles ? Tokens.qc-warn : Tokens.bg-raised;
+                                animate background { duration: 220ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
                                 Rectangle {
-                                    x: root.strip-styles ? 20px : 2px;
+                                    x: root.strip-styles ? (strip-ta.pressed ? 16px : 20px) : 2px;
                                     y: 2px;
-                                    width: 18px; height: 18px;
-                                    border-radius: 9px;
+                                    width: strip-ta.pressed ? 24px : 20px;
+                                    height: 20px;
+                                    border-radius: 10px;
                                     background: root.strip-styles ? Tokens.text-on-primary : Tokens.text-secondary;
-                                    animate x { duration: 120ms; easing: ease-out; }
+                                    animate x, width { duration: 260ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                                    animate background { duration: 200ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
                                 }
                             }
                         }
-                        TouchArea { clicked => { root.toggle-strip-styles(); } }
+                        strip-ta := TouchArea { clicked => { root.toggle-strip-styles(); } }
                     }
 
                     // TXT options + GitHub-style Copyable Code Block Preview

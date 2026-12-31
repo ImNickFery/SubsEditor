@@ -9,9 +9,10 @@ component ColorSwatchDot inherits Rectangle {
     width: 28px;
     height: 28px;
     border-radius: Tokens.radius-sm;
-    background: root.active ? Tokens.bg-active : Tokens.bg-card;
+    background: root.active ? Tokens.bg-active : (sw-ta.pressed ? Tokens.bg-raised : Tokens.bg-card);
     border-width: root.active ? 1.5px : 1px;
     border-color: root.active ? Tokens.text-primary : Tokens.border-hairline;
+    animate background, border-color { duration: 150ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
 
     Rectangle {
         x: 5px;
@@ -24,7 +25,7 @@ component ColorSwatchDot inherits Rectangle {
         border-color: #00000044;
     }
 
-    TouchArea { clicked => { root.picked(root.hex-value); } }
+    sw-ta := TouchArea { clicked => { root.picked(root.hex-value); } }
 }
 
 component AlignCell inherits Rectangle {
@@ -38,9 +39,10 @@ component AlignCell inherits Rectangle {
     min-width: 0px;
     height: 28px;
     border-radius: Tokens.radius-xs;
-    background: root.current-an == root.an ? Tokens.chip-ok-bg : Tokens.bg-card;
+    background: root.current-an == root.an ? Tokens.chip-ok-bg : (al-ta.pressed ? Tokens.bg-raised : Tokens.bg-card);
     border-width: 1px;
     border-color: root.current-an == root.an ? Tokens.chip-ok-border : Tokens.border-hairline;
+    animate background, border-color { duration: 160ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     clip: true;
 
     Text {
@@ -54,9 +56,10 @@ component AlignCell inherits Rectangle {
         horizontal-alignment: center;
         vertical-alignment: center;
         overflow: elide;
+        animate color { duration: 160ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     }
 
-    TouchArea { clicked => { root.picked(root.an); } }
+    al-ta := TouchArea { clicked => { root.picked(root.an); } }
 }
 
 // Tag-shielded Style Chips Bar (Color Swatch + Hex, 3x3 \an1..9 Position Grid,
@@ -85,7 +88,7 @@ export component CueStyleBar inherits VerticalLayout {
     private property <int> open-tray: 0; // 0=closed, 1=color palette, 2=3x3 alignment grid
     private property <string> custom-hex: "#FFE066";
 
-    spacing: 6px;
+    spacing: 0px;
 
     // Compact 28px horizontally scrollable Style Chips Strip (never overflows 320–360dp phones)
     Flickable {
@@ -273,16 +276,29 @@ export component CueStyleBar inherits VerticalLayout {
         }
     }
 
-    // Inline Expandable Color Swatch + Custom Hex Tray
-    if root.open-tray == 1: Rectangle {
-        border-radius: Tokens.radius-sm;
-        background: Tokens.bg-base;
-        border-width: 1px;
-        border-color: Tokens.border-strong;
+    // Inline Expandable Color Swatch + Custom Hex Tray (smooth iOS spring accordion, 0px when collapsed)
+    Rectangle {
+        height: root.open-tray == 1 ? (6px + color-tray-inner.preferred-height) : 0px;
+        opacity: root.open-tray == 1 ? 1.0 : 0.0;
+        visible: self.height > 0.5px;
+        background: transparent;
+        clip: true;
+        animate height { duration: 280ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
+        animate opacity { duration: 220ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
 
-        VerticalLayout {
-            padding: 8px;
-            spacing: 7px;
+        Rectangle {
+            x: 0px;
+            y: 6px;
+            width: parent.width;
+            height: color-tray-inner.preferred-height;
+            border-radius: Tokens.radius-sm;
+            background: Tokens.bg-base;
+            border-width: 1px;
+            border-color: Tokens.border-strong;
+
+            color-tray-inner := VerticalLayout {
+                padding: 8px;
+                spacing: 7px;
 
             HorizontalLayout {
                 spacing: 6px;
@@ -382,36 +398,51 @@ export component CueStyleBar inherits VerticalLayout {
                 }
             }
         }
+        }
     }
 
-    // Inline Expandable 3x3 Screen Position Grid (\an1..\an9)
-    if root.open-tray == 2: Rectangle {
-        border-radius: Tokens.radius-sm;
-        background: Tokens.bg-base;
-        border-width: 1px;
-        border-color: Tokens.border-strong;
+    // Inline Expandable 3x3 Screen Position Grid (\an1..\an9) (smooth iOS spring accordion, 0px when collapsed)
+    Rectangle {
+        height: root.open-tray == 2 ? (6px + align-tray-inner.preferred-height) : 0px;
+        opacity: root.open-tray == 2 ? 1.0 : 0.0;
+        visible: self.height > 0.5px;
+        background: transparent;
+        clip: true;
+        animate height { duration: 280ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
+        animate opacity { duration: 220ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
 
-        VerticalLayout {
-            padding: 7px;
-            spacing: 4px;
+        Rectangle {
+            x: 0px;
+            y: 6px;
+            width: parent.width;
+            height: align-tray-inner.preferred-height;
+            border-radius: Tokens.radius-sm;
+            background: Tokens.bg-base;
+            border-width: 1px;
+            border-color: Tokens.border-strong;
 
-            HorizontalLayout {
+            align-tray-inner := VerticalLayout {
+                padding: 7px;
                 spacing: 4px;
-                AlignCell { an: 7; label: "↖ 7"; current-an: root.active-align; picked(a) => { root.set-align(a); root.open-tray = 0; } }
-                AlignCell { an: 8; label: "↑ 8"; current-an: root.active-align; picked(a) => { root.set-align(a); root.open-tray = 0; } }
-                AlignCell { an: 9; label: "↗ 9"; current-an: root.active-align; picked(a) => { root.set-align(a); root.open-tray = 0; } }
-            }
-            HorizontalLayout {
-                spacing: 4px;
-                AlignCell { an: 4; label: "← 4"; current-an: root.active-align; picked(a) => { root.set-align(a); root.open-tray = 0; } }
-                AlignCell { an: 5; label: "· 5"; current-an: root.active-align; picked(a) => { root.set-align(a); root.open-tray = 0; } }
-                AlignCell { an: 6; label: "→ 6"; current-an: root.active-align; picked(a) => { root.set-align(a); root.open-tray = 0; } }
-            }
-            HorizontalLayout {
-                spacing: 4px;
-                AlignCell { an: 1; label: "↙ 1"; current-an: root.active-align; picked(a) => { root.set-align(a); root.open-tray = 0; } }
-                AlignCell { an: 2; label: root.is-persian ? "↓ 2 · پیش‌فرض" : "↓ 2 · Default"; ui-font-family: root.ui-font-family; current-an: root.active-align; picked(a) => { root.set-align(a); root.open-tray = 0; } }
-                AlignCell { an: 3; label: "↘ 3"; current-an: root.active-align; picked(a) => { root.set-align(a); root.open-tray = 0; } }
+
+                HorizontalLayout {
+                    spacing: 4px;
+                    AlignCell { an: 7; label: "↖ 7"; current-an: root.active-align; picked(a) => { root.set-align(a); root.open-tray = 0; } }
+                    AlignCell { an: 8; label: "↑ 8"; current-an: root.active-align; picked(a) => { root.set-align(a); root.open-tray = 0; } }
+                    AlignCell { an: 9; label: "↗ 9"; current-an: root.active-align; picked(a) => { root.set-align(a); root.open-tray = 0; } }
+                }
+                HorizontalLayout {
+                    spacing: 4px;
+                    AlignCell { an: 4; label: "← 4"; current-an: root.active-align; picked(a) => { root.set-align(a); root.open-tray = 0; } }
+                    AlignCell { an: 5; label: "· 5"; current-an: root.active-align; picked(a) => { root.set-align(a); root.open-tray = 0; } }
+                    AlignCell { an: 6; label: "→ 6"; current-an: root.active-align; picked(a) => { root.set-align(a); root.open-tray = 0; } }
+                }
+                HorizontalLayout {
+                    spacing: 4px;
+                    AlignCell { an: 1; label: "↙ 1"; current-an: root.active-align; picked(a) => { root.set-align(a); root.open-tray = 0; } }
+                    AlignCell { an: 2; label: root.is-persian ? "↓ 2 · پیش‌فرض" : "↓ 2 · Default"; ui-font-family: root.ui-font-family; current-an: root.active-align; picked(a) => { root.set-align(a); root.open-tray = 0; } }
+                    AlignCell { an: 3; label: "↘ 3"; current-an: root.active-align; picked(a) => { root.set-align(a); root.open-tray = 0; } }
+                }
             }
         }
     }

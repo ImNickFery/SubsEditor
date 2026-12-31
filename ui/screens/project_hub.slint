@@ -22,6 +22,10 @@ export component ProjectHubScreen inherits Rectangle {
 
     in-out property <bool> help-open: false;
 
+    // Authentic iOS Projects <-> Guide cross-glide driver
+    private property <float> help-anim: root.help-open ? 1.0 : 0.0;
+    animate help-anim { duration: 320ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
+
     callback open-editor();
     callback open-recent-project(int);
     callback remove-recent-project(int);
@@ -34,6 +38,7 @@ export component ProjectHubScreen inherits Rectangle {
     callback download-install-update();
 
     background: Tokens.bg-base;
+    animate background { duration: 260ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
 
     VerticalLayout {
         // Unified Studio Top Bar (48px bg-deep + bottom hairline — identical to EditorScreen)
@@ -91,9 +96,19 @@ export component ProjectHubScreen inherits Rectangle {
 
         Rectangle { height: 1px; background: Tokens.border-hairline; }
 
-        // Scrollable Main Studio Hub Body (Projects tab)
-        if !root.help-open: Flickable {
+        // Smooth iOS cross-gliding Hub stage (Projects <-> Guide)
+        hub-stage := Rectangle {
             vertical-stretch: 1;
+            background: transparent;
+            clip: true;
+
+        // Scrollable Main Studio Hub Body (Projects tab)
+        if !root.help-open || root.help-anim < 0.995: Flickable {
+            x: (root.is-persian ? 1.0 : -1.0) * hub-stage.width * 0.12 * root.help-anim;
+            y: 0px;
+            width: hub-stage.width;
+            height: hub-stage.height;
+            opacity: 1.0 - root.help-anim;
             content-width: self.width;
 
             VerticalLayout {
@@ -193,7 +208,7 @@ export component ProjectHubScreen inherits Rectangle {
                         border-width: 1px;
                         border-color: left-ta.pressed ? Tokens.qc-ok : Tokens.border-hairline;
                         clip: true;
-                        animate background, border-color { duration: 120ms; easing: ease-out; }
+                        animate background, border-color { duration: 150ms; easing: cubic-bezier(0.2, 0.0, 0.0, 1.0); }
 
                         VerticalLayout {
                             padding: 13px;
@@ -273,7 +288,7 @@ export component ProjectHubScreen inherits Rectangle {
                         border-width: 1px;
                         border-color: right-ta.pressed ? Tokens.qc-ok : Tokens.border-hairline;
                         clip: true;
-                        animate background, border-color { duration: 120ms; easing: ease-out; }
+                        animate background, border-color { duration: 150ms; easing: cubic-bezier(0.2, 0.0, 0.0, 1.0); }
 
                         VerticalLayout {
                             padding: 13px;
@@ -350,7 +365,7 @@ export component ProjectHubScreen inherits Rectangle {
                     background: vt-ta.pressed ? Tokens.bg-active : Tokens.bg-card;
                     border-width: 1px;
                     border-color: vt-ta.pressed ? Tokens.qc-ok : Tokens.border-hairline;
-                    animate background, border-color { duration: 120ms; easing: ease-out; }
+                    animate background, border-color { duration: 150ms; easing: cubic-bezier(0.2, 0.0, 0.0, 1.0); }
 
                     HorizontalLayout {
                         padding-left: 12px;
@@ -442,7 +457,7 @@ export component ProjectHubScreen inherits Rectangle {
                     background: txt-ta.pressed ? Tokens.bg-active : Tokens.bg-card;
                     border-width: 1px;
                     border-color: txt-ta.pressed ? Tokens.qc-ok : Tokens.border-hairline;
-                    animate background, border-color { duration: 120ms; easing: ease-out; }
+                    animate background, border-color { duration: 150ms; easing: cubic-bezier(0.2, 0.0, 0.0, 1.0); }
 
                     HorizontalLayout {
                         padding-left: 12px;
@@ -857,13 +872,18 @@ export component ProjectHubScreen inherits Rectangle {
             }
         }
 
-        // Full-Screen Studio Guide Body (Guide tab)
-        if root.help-open: GuideContentView {
-            vertical-stretch: 1;
+        // Full-Screen Studio Guide Body (Guide tab — smooth iOS slide-in)
+        if root.help-open || root.help-anim > 0.005: GuideContentView {
+            x: (root.is-persian ? -1.0 : 1.0) * hub-stage.width * 0.18 * (1.0 - root.help-anim);
+            y: 0px;
+            width: hub-stage.width;
+            height: hub-stage.height;
+            opacity: Math.clamp(root.help-anim * 1.45, 0.0, 1.0);
             is-persian: root.is-persian;
             is-wide: root.is-wide;
             ui-font-family: root.ui-font-family;
             chapters: root.guide-chapters;
+        }
         }
 
         // Docked Studio Bottom Bar (scales cleanly with Tokens.fs — matching main.slint toast offset)
@@ -884,10 +904,22 @@ export component ProjectHubScreen inherits Rectangle {
                     background: Tokens.bg-card;
                     border-width: 1px;
                     border-color: Tokens.border-hairline;
+                    clip: true;
+
+                    // Sliding iOS segmented pill between Projects (slot 1) and Guide (slot 2)
+                    Rectangle {
+                        x: 2px + ((parent.width - 4px) / 3) * (root.help-open ? 2 : 1);
+                        y: 2px;
+                        width: (parent.width - 4px) / 3;
+                        height: parent.height - 4px;
+                        border-radius: Tokens.radius-sm;
+                        background: Tokens.bg-active;
+                        animate x { duration: 280ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                    }
 
                     HorizontalLayout {
                         padding: 2px;
-                        spacing: 2px;
+                        spacing: 0px;
 
                         // Settings tab
                         Rectangle {
@@ -895,8 +927,8 @@ export component ProjectHubScreen inherits Rectangle {
                             min-width: 0px;
                             clip: true;
                             border-radius: Tokens.radius-sm;
-                            background: set-ta.pressed ? Tokens.bg-active : transparent;
-                            animate background { duration: 120ms; }
+                            background: set-ta.pressed ? Tokens.bg-raised : transparent;
+                            animate background { duration: 130ms; easing: cubic-bezier(0.2, 0.0, 0.0, 1.0); }
                             HorizontalLayout {
                                 alignment: center;
                                 spacing: 5px;
@@ -917,14 +949,13 @@ export component ProjectHubScreen inherits Rectangle {
                             set-ta := TouchArea { clicked => { root.help-open = false; root.open-settings(); } }
                         }
 
-                        // Home tab (active highlight matching EditorScreen)
+                        // Home tab (active highlight driven by sliding pill)
                         Rectangle {
                             horizontal-stretch: 1;
                             min-width: 0px;
                             clip: true;
                             border-radius: Tokens.radius-sm;
-                            background: !root.help-open ? Tokens.bg-active : transparent;
-                            animate background { duration: 140ms; easing: ease-out; }
+                            background: transparent;
                             HorizontalLayout {
                                 alignment: center;
                                 spacing: 5px;
@@ -941,6 +972,7 @@ export component ProjectHubScreen inherits Rectangle {
                                     color: !root.help-open ? Tokens.text-primary : Tokens.text-secondary;
                                     vertical-alignment: center;
                                     overflow: elide;
+                                    animate color { duration: 200ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                                 }
                             }
                             TouchArea { clicked => { root.help-open = false; } }
@@ -952,8 +984,8 @@ export component ProjectHubScreen inherits Rectangle {
                             min-width: 0px;
                             clip: true;
                             border-radius: Tokens.radius-sm;
-                            background: root.help-open ? Tokens.bg-active : (hlp-ta.pressed ? Tokens.bg-active : transparent);
-                            animate background { duration: 140ms; easing: ease-out; }
+                            background: (!root.help-open && hlp-ta.pressed) ? Tokens.bg-raised : transparent;
+                            animate background { duration: 130ms; easing: cubic-bezier(0.2, 0.0, 0.0, 1.0); }
                             HorizontalLayout {
                                 alignment: center;
                                 spacing: 5px;
@@ -970,6 +1002,7 @@ export component ProjectHubScreen inherits Rectangle {
                                     color: root.help-open ? Tokens.text-primary : Tokens.text-secondary;
                                     vertical-alignment: center;
                                     overflow: elide;
+                                    animate color { duration: 200ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                                 }
                             }
                             hlp-ta := TouchArea { clicked => { root.help-open = true; } }

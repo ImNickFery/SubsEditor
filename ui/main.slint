@@ -113,7 +113,7 @@ export component AppWindow inherits Window {
     in property <int> sub-font-en-idx: 0;
 
     // Auto-update state
-    in property <string> current-version: "V0.1.6";
+    in property <string> current-version: "V0.1.7";
     in property <bool> follow-timeline: true;
     in property <bool> editor-auto-correct: false;
     in property <int> playback-quality: 1;
@@ -608,19 +608,70 @@ export component AppWindow inherits Window {
             width: 100%;
             height: 100%;
             background: Tokens.bg-deep;
+            animate background { duration: 260ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
 
-            Rectangle {
+            stage := Rectangle {
                 x: root.safe-area-insets.left;
                 y: root.safe-area-insets.top;
                 width: Math.max(1px, parent.width - root.safe-area-insets.left - root.safe-area-insets.right);
                 height: Math.max(1px, parent.height - root.safe-area-insets.top - root.safe-area-insets.bottom);
                 background: Tokens.bg-base;
+                animate background { duration: 260ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
                 clip: true;
 
-                if !root.in-editor: ProjectHubScreen {
-                    width: 100%;
-                    height: 100%;
-                    is-wide: parent.width >= 600px;
+                // Authentic iOS fluid presentation progress drivers (always-alive, zero-cost when idle)
+                property <float> editor-anim: root.in-editor ? 1.0 : 0.0;
+                animate editor-anim { duration: 360ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
+
+                property <float> import-anim: root.import-open ? 1.0 : 0.0;
+                animate import-anim { duration: 340ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
+
+                property <float> export-anim: root.export-open ? 1.0 : 0.0;
+                animate export-anim { duration: 340ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
+
+                property <float> delete-cues-anim: root.delete-cues-open ? 1.0 : 0.0;
+                animate delete-cues-anim { duration: 340ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
+
+                property <float> styles-anim: root.styles-open ? 1.0 : 0.0;
+                animate styles-anim { duration: 340ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
+
+                property <float> sync-anim: root.sync-open ? 1.0 : 0.0;
+                animate sync-anim { duration: 340ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
+
+                property <float> search-anim: root.search-open ? 1.0 : 0.0;
+                animate search-anim { duration: 340ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
+
+                property <float> video-tools-anim: root.video-tools-open ? 1.0 : 0.0;
+                animate video-tools-anim { duration: 340ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
+
+                property <float> settings-anim: root.settings-open ? 1.0 : 0.0;
+                animate settings-anim { duration: 340ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
+
+                property <float> guide-anim: root.guide-open ? 1.0 : 0.0;
+                animate guide-anim { duration: 340ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
+
+                property <float> about-anim: root.about-open ? 1.0 : 0.0;
+                animate about-anim { duration: 320ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
+
+                property <float> goto-anim: root.goto-open ? 1.0 : 0.0;
+                animate goto-anim { duration: 280ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+                property <float> speed-picker-anim: root.speed-picker-open ? 1.0 : 0.0;
+                animate speed-picker-anim { duration: 280ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+                property <float> txt-tool-anim: root.txt-tool-open ? 1.0 : 0.0;
+                animate txt-tool-anim { duration: 340ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
+
+                property <float> browser-anim: root.browser-open ? 1.0 : 0.0;
+                animate browser-anim { duration: 320ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
+
+                if !root.in-editor || stage.editor-anim < 0.995: ProjectHubScreen {
+                    x: (root.is-persian ? 1.0 : -1.0) * stage.width * 0.14 * stage.editor-anim;
+                    y: 0px;
+                    width: stage.width;
+                    height: stage.height;
+                    opacity: 1.0 - stage.editor-anim * 0.35;
+                    is-wide: stage.width >= 600px;
                     is-persian: root.is-persian;
                     ui-font-family: root.ui-font-family;
                     help-open <=> root.hub-help-open;
@@ -647,11 +698,14 @@ export component AppWindow inherits Window {
                 download-install-update => { root.download-install-update(); }
             }
 
-            if root.in-editor: EditorScreen {
-                width: 100%;
-                height: 100%;
-                is-desktop: parent.width >= 840px;
-                is-wide-push: parent.width >= 1200px;
+            if root.in-editor || stage.editor-anim > 0.005: EditorScreen {
+                x: (root.is-persian ? -1.0 : 1.0) * stage.width * 0.24 * (1.0 - stage.editor-anim);
+                y: 0px;
+                width: stage.width;
+                height: stage.height;
+                opacity: Math.clamp(stage.editor-anim * 1.45, 0.0, 1.0);
+                is-desktop: stage.width >= 840px;
+                is-wide-push: stage.width >= 1200px;
                 is-persian: root.is-persian;
                 ui-font-family: root.ui-font-family;
                 active-font-family: root.active-font-family;
@@ -816,8 +870,9 @@ export component AppWindow inherits Window {
                 toggle-online-waveform => { root.toggle-online-waveform(); }
             }
 
-            if root.import-open: ImportSheet {
+            if root.import-open || stage.import-anim > 0.005: ImportSheet {
                 width: 100%; height: 100%;
+                anim-progress: stage.import-anim;
                 is-persian: root.is-persian;
                 ui-font-family: root.ui-font-family;
                 ffmpeg-status: root.ffmpeg-status;
@@ -852,8 +907,9 @@ export component AppWindow inherits Window {
                 open-imported-project => { root.open-imported-project(); }
             }
 
-            if root.export-open: ExportSheet {
+            if root.export-open || stage.export-anim > 0.005: ExportSheet {
                 width: 100%; height: 100%;
+                anim-progress: stage.export-anim;
                 is-persian: root.is-persian;
                 ui-font-family: root.ui-font-family;
                 has-disk-sub-path: root.has-disk-sub-path;
@@ -887,8 +943,9 @@ export component AppWindow inherits Window {
                 perform-export(name) => { root.perform-export(name); }
             }
 
-            if root.delete-cues-open: DeleteCuesSheet {
+            if root.delete-cues-open || stage.delete-cues-anim > 0.005: DeleteCuesSheet {
                 width: 100%; height: 100%;
+                anim-progress: stage.delete-cues-anim;
                 is-persian: root.is-persian;
                 ui-font-family: root.ui-font-family;
                 active-tab: root.delete-cues-tab;
@@ -934,8 +991,9 @@ export component AppWindow inherits Window {
                 delete-range(f, t) => { root.delete-cues-execute-range(f, t); }
             }
 
-            if root.styles-open: StylesSheet {
+            if root.styles-open || stage.styles-anim > 0.005: StylesSheet {
                 width: 100%; height: 100%;
+                anim-progress: stage.styles-anim;
                 is-persian: root.is-persian;
                 ui-font-family: root.ui-font-family;
                 ass-styles: root.ass-styles;
@@ -955,8 +1013,9 @@ export component AppWindow inherits Window {
                 run-custom-bulk(p, c, a, im, bm) => { root.styles-run-custom-bulk(p, c, a, im, bm); }
             }
 
-            if root.sync-open: SyncSheet {
+            if root.sync-open || stage.sync-anim > 0.005: SyncSheet {
                 width: 100%; height: 100%;
+                anim-progress: stage.sync-anim;
                 is-persian: root.is-persian;
                 ui-font-family: root.ui-font-family;
                 lock-timing: root.lock-timing;
@@ -974,8 +1033,9 @@ export component AppWindow inherits Window {
                 delete-active => { root.sync-delete-active(); }
             }
 
-            if root.search-open: SearchSheet {
+            if root.search-open || stage.search-anim > 0.005: SearchSheet {
                 width: 100%; height: 100%;
+                anim-progress: stage.search-anim;
                 is-persian: root.is-persian;
                 ui-font-family: root.ui-font-family;
                 find-text <=> root.search-find-text;
@@ -1006,8 +1066,9 @@ export component AppWindow inherits Window {
                 jump-to-hit(id) => { root.search-jump-to-hit(id); }
             }
 
-            if root.video-tools-open: VideoToolsSheet {
+            if root.video-tools-open || stage.video-tools-anim > 0.005: VideoToolsSheet {
                 width: 100%; height: 100%;
+                anim-progress: stage.video-tools-anim;
                 is-persian: root.is-persian;
                 ui-font-family: root.ui-font-family;
                 ffmpeg-status: root.ffmpeg-status;
@@ -1046,8 +1107,9 @@ export component AppWindow inherits Window {
                 cancel-job => { root.vt-cancel-job(); }
             }
 
-            if root.settings-open: SettingsSheet {
+            if root.settings-open || stage.settings-anim > 0.005: SettingsSheet {
                 width: 100%; height: 100%;
+                anim-progress: stage.settings-anim;
                 active-tab <=> root.settings-active-tab;
                 is-persian: root.is-persian;
                 ui-font-family: root.ui-font-family;
@@ -1104,16 +1166,18 @@ export component AppWindow inherits Window {
                 save-update-config(u, t) => { root.save-update-config(u, t); }
             }
 
-            if root.guide-open: GuideSheet {
+            if root.guide-open || stage.guide-anim > 0.005: GuideSheet {
                 width: 100%; height: 100%;
+                anim-progress: stage.guide-anim;
                 is-persian: root.is-persian;
                 ui-font-family: root.ui-font-family;
                 chapters: root.guide-chapters;
                 close => { root.close-guide(); }
             }
 
-            if root.about-open: AboutSheet {
+            if root.about-open || stage.about-anim > 0.005: AboutSheet {
                 width: 100%; height: 100%;
+                anim-progress: stage.about-anim;
                 is-persian: root.is-persian;
                 ui-font-family: root.ui-font-family;
                 current-version: root.current-version;
@@ -1126,8 +1190,9 @@ export component AppWindow inherits Window {
                 }
             }
 
-            if root.goto-open: GoToSheet {
+            if root.goto-open || stage.goto-anim > 0.005: GoToSheet {
                 width: 100%; height: 100%;
+                anim-progress: stage.goto-anim;
                 is-persian: root.is-persian;
                 ui-font-family: root.ui-font-family;
                 total-cues: root.total-cue-count;
@@ -1143,8 +1208,9 @@ export component AppWindow inherits Window {
                 jump-first-untranslated => { root.goto-first-untranslated(); }
             }
 
-            if root.speed-picker-open: SpeedPickerSheet {
+            if root.speed-picker-open || stage.speed-picker-anim > 0.005: SpeedPickerSheet {
                 width: 100%; height: 100%;
+                anim-progress: stage.speed-picker-anim;
                 is-persian: root.is-persian;
                 ui-font-family: root.ui-font-family;
                 active-speed-idx: root.playback-speed-idx;
@@ -1153,8 +1219,9 @@ export component AppWindow inherits Window {
                 select-speed(idx) => { root.set-playback-speed(idx); }
             }
 
-            if root.txt-tool-open: TxtToolSheet {
+            if root.txt-tool-open || stage.txt-tool-anim > 0.005: TxtToolSheet {
                 width: 100%; height: 100%;
+                anim-progress: stage.txt-tool-anim;
                 is-persian: root.is-persian;
                 ui-font-family: root.ui-font-family;
                 source-name: root.txt-tool-source-name;
@@ -1186,8 +1253,9 @@ export component AppWindow inherits Window {
             }
 
             // Highest z-order modal: FileBrowserSheet floats above Import, Export, VideoTools & TxtTool
-            if root.browser-open: FileBrowserSheet {
+            if root.browser-open || stage.browser-anim > 0.005: FileBrowserSheet {
                 width: 100%; height: 100%;
+                anim-progress: stage.browser-anim;
                 is-persian: root.is-persian;
                 ui-font-family: root.ui-font-family;
                 title-text: root.browser-title;
@@ -1210,10 +1278,10 @@ export component AppWindow inherits Window {
                 grant-storage => { root.grant-storage(); }
             }
 
-            // Global Floating Toast Bar (crisp studio 8px radius, uniform offset above 44px docked bottom bar)
+            // Global Floating Toast Bar (iOS spring glide pill above docked bottom bar)
             Rectangle {
                 x: Math.max(14px, (parent.width - self.width) / 2);
-                y: parent.height - (root.nav-bar-top ? 14px : (44px * Tokens.fs + 10px)) - self.height + (root.toast-visible ? 0px : 8px);
+                y: parent.height - (root.nav-bar-top ? 14px : (44px * Tokens.fs + 10px)) - self.height + (root.toast-visible ? 0px : 18px);
                 width: Math.min(parent.width - 28px, 340px);
                 height: 34px;
                 border-radius: Tokens.radius-md;
@@ -1223,7 +1291,8 @@ export component AppWindow inherits Window {
                               root.toast-kind == 2 ? Tokens.qc-warn :
                               root.toast-kind == 3 ? Tokens.qc-err : Tokens.border-strong;
                 opacity: root.toast-visible ? 1.0 : 0.0;
-                animate opacity, y { duration: 180ms; easing: ease-out; }
+                animate opacity { duration: 240ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
+                animate y { duration: 300ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                 clip: true;
 
                 HorizontalLayout {
