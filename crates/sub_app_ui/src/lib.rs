@@ -3252,7 +3252,7 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
         ui.set_active_ref(SharedString::from(""));
         ui.set_active_ref_single_line(SharedString::from(""));
         ui.set_active_has_color(false);
-        ui.set_active_color(if state.settings.theme_mode == 1 {
+        ui.set_active_color(if state.settings.theme_mode == ThemeMode::SoftLight {
             slint::Color::from_rgb_u8(0x18, 0x1c, 0x24)
         } else {
             slint::Color::from_rgb_u8(0xed, 0xed, 0xed)
