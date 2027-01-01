@@ -741,10 +741,7 @@ fn read_subtitle_from_android_uri(
                     let _ = env.call_method(&stream, jni_str!("close"), jni_sig!("()V"), &[]);
                     return None;
                 }
-                if env
-                    .get_byte_array_region(&jbuf, 0, &mut raw_i8[..n_usize])
-                    .is_err()
-                {
+                if jbuf.get_region(env, 0, &mut raw_i8[..n_usize]).is_err() {
                     env.exception_clear();
                     let _ = env.call_method(&stream, jni_str!("close"), jni_sig!("()V"), &[]);
                     return None;
