@@ -76,22 +76,22 @@ export component ExportSheet inherits Rectangle {
 
             if root.is-bottom-sheet: Rectangle {
                 height: 18px;
-                background: Tokens.bg-deep;
+                background: Tokens.bg-card;
                 ModernDragHandle { width: parent.width; }
             }
             Rectangle {
-                height: 52px;
-                background: Tokens.bg-deep;
+                height: 50px;
+                background: Tokens.is-modern ? Tokens.bg-card : Tokens.bg-deep;
                 HorizontalLayout {
-                    padding-left: 12px;
-                    padding-right: 12px;
+                    padding-left: 14px;
+                    padding-right: 14px;
                     spacing: 8px;
                     if root.is-persian: Rectangle {
-                        width: 36px; height: 36px;
+                        width: 34px; height: 34px;
                         y: (parent.height - self.height) / 2;
-                        border-radius: Tokens.radius-md;
-                        background: e-cl-fa.pressed ? Tokens.bg-active : transparent;
-                        CloseIcon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.text-secondary; }
+                        border-radius: Tokens.is-modern ? 17px : Tokens.radius-md;
+                        background: e-cl-fa.pressed ? Tokens.bg-active : (Tokens.is-modern ? ModernTokens.quiet-fill : transparent);
+                        CloseIcon { width: 15px; height: 15px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.text-secondary; }
                         e-cl-fa := TouchArea { clicked => { root.close(); } }
                     }
                     Text {
@@ -105,11 +105,11 @@ export component ExportSheet inherits Rectangle {
                         horizontal-alignment: root.is-persian ? right : left;
                     }
                     if !root.is-persian: Rectangle {
-                        width: 36px; height: 36px;
+                        width: 34px; height: 34px;
                         y: (parent.height - self.height) / 2;
-                        border-radius: Tokens.radius-md;
-                        background: e-cl-en.pressed ? Tokens.bg-active : transparent;
-                        CloseIcon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.text-secondary; }
+                        border-radius: Tokens.is-modern ? 17px : Tokens.radius-md;
+                        background: e-cl-en.pressed ? Tokens.bg-active : (Tokens.is-modern ? ModernTokens.quiet-fill : transparent);
+                        CloseIcon { width: 15px; height: 15px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.text-secondary; }
                         e-cl-en := TouchArea { clicked => { root.close(); } }
                     }
                 }
@@ -645,7 +645,7 @@ export component ExportSheet inherits Rectangle {
 
             Rectangle {
                 height: 64px;
-                background: Tokens.bg-deep;
+                background: Tokens.is-modern ? Tokens.bg-card : Tokens.bg-deep;
                 HorizontalLayout {
                     padding: 12px;
                     Rectangle {

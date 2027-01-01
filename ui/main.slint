@@ -1512,17 +1512,20 @@ export component AppWindow inherits Window {
                 grant-storage => { root.grant-storage(); }
             }
 
-            // Global Floating Toast Bar (iOS spring glide pill; never overlaps Hub or mobile bottom bar / floating dock)
+            // Global Floating Toast Bar (iOS spring glide pill; never overlaps bottom bar, floating dock, OR open Modern bottom sheets!)
             Rectangle {
                 property <bool> has-bottom-bar: !root.in-editor || (stage.width < 840px && !root.nav-bar-top);
+                property <bool> float-at-top: root.is-modern-ui && root-focus.has-modal-open;
                 property <length> dock-clearance: root.is-modern-ui
                     ? (self.has-bottom-bar ? (64px * Math.min(1.16, Tokens.fs) + 18px) : 16px)
                     : (self.has-bottom-bar ? (44px * Tokens.fs + 10px) : 14px);
                 x: Math.max(14px, (parent.width - self.width) / 2);
-                y: parent.height - self.dock-clearance - self.height + (root.toast-visible ? 0px : 18px);
+                y: self.float-at-top
+                    ? (12px + (root.toast-visible ? 0px : -24px))
+                    : (parent.height - self.dock-clearance - self.height + (root.toast-visible ? 0px : 18px));
                 width: Math.min(parent.width - 28px, 340px);
-                height: 34px;
-                border-radius: root.is-modern-ui ? 17px : Tokens.radius-md;
+                height: 36px;
+                border-radius: root.is-modern-ui ? 18px : Tokens.radius-md;
                 background: Tokens.scroll-pill-bg;
                 border-width: 1px;
                 border-color: root.toast-kind == 1 ? Tokens.qc-ok :

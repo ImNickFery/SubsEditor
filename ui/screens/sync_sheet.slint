@@ -57,13 +57,13 @@ export component SyncSheet inherits Rectangle {
 
             if root.is-bottom-sheet: Rectangle {
                 height: 18px;
-                background: Tokens.bg-deep;
+                background: Tokens.bg-card;
                 ModernDragHandle { width: parent.width; }
             }
             // Header (RTL-mirrored)
             Rectangle {
                 height: 52px;
-                background: Tokens.bg-deep;
+                background: Tokens.is-modern ? Tokens.bg-card : Tokens.bg-deep;
                 HorizontalLayout {
                     padding-left: root.is-persian ? 8px : 16px;
                     padding-right: root.is-persian ? 16px : 8px;

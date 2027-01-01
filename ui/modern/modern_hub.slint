@@ -82,11 +82,11 @@ export component ModernProjectHubScreen inherits Rectangle {
 
                 // 1. Airy Editorial Header (brand mark + round tools — no heavy bar)
                 HorizontalLayout {
-                    height: 44px;
+                    height: Math.max(46px, 46px * Math.min(1.14, Tokens.fs));
                     spacing: 10px;
 
                     if root.is-persian: ModernRoundTool {
-                        y: 3px;
+                        y: (parent.height - self.height) / 2;
                         clicked => { root.toggle-language(); }
                         Text {
                             text: "EN";
@@ -100,7 +100,7 @@ export component ModernProjectHubScreen inherits Rectangle {
 
                     if !root.is-persian: Rectangle {
                         width: 34px; height: 34px;
-                        y: 5px;
+                        y: (parent.height - self.height) / 2;
                         border-radius: 11px;
                         background: Tokens.accent-soft;
                         border-width: 1px;
@@ -139,7 +139,7 @@ export component ModernProjectHubScreen inherits Rectangle {
 
                     if root.is-persian: Rectangle {
                         width: 34px; height: 34px;
-                        y: 5px;
+                        y: (parent.height - self.height) / 2;
                         border-radius: 11px;
                         background: Tokens.accent-soft;
                         border-width: 1px;
@@ -150,7 +150,7 @@ export component ModernProjectHubScreen inherits Rectangle {
                     }
 
                     if !root.is-persian: ModernRoundTool {
-                        y: 3px;
+                        y: (parent.height - self.height) / 2;
                         clicked => { root.toggle-language(); }
                         Text {
                             text: "FA";
@@ -378,7 +378,7 @@ export component ModernProjectHubScreen inherits Rectangle {
                             Rectangle {
                                 horizontal-stretch: 1;
                                 height: 5px;
-                                y: 4px;
+                                y: (parent.height - self.height) / 2;
                                 border-radius: 3px;
                                 background: ModernTokens.quiet-fill;
                                 clip: true;
@@ -856,7 +856,7 @@ export component ModernProjectHubScreen inherits Rectangle {
                                 Rectangle {
                                     horizontal-stretch: 1;
                                     height: 4px;
-                                    y: 4px;
+                                    y: (parent.height - self.height) / 2;
                                     border-radius: 2px;
                                     background: ModernTokens.quiet-fill;
                                     clip: true;
@@ -894,14 +894,14 @@ export component ModernProjectHubScreen inherits Rectangle {
             background: ModernTokens.canvas;
 
             VerticalLayout {
-                padding-top: 10px;
-                padding-bottom: root.dock-h + 24px;
+                padding-top: 6px;
                 padding-left: root.is-wide ? Math.max(0px, (root.width - 700px) / 2) : 0px;
                 padding-right: root.is-wide ? Math.max(0px, (root.width - 700px) / 2) : 0px;
 
                 GuideContentView {
                     vertical-stretch: 1;
                     is-persian: root.is-persian;
+                    is-wide: root.is-wide;
                     ui-font-family: root.ui-font-family;
                     chapters: root.guide-chapters;
                 }

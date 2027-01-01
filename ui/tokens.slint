@@ -57,13 +57,13 @@ export global Tokens {
         ? (root.is-light ? #fafafa : #111112)
         : (root.is-light ? #ffffff : #0d0e14);
 
-    // Modern Studio Accent Ramp (Emerald default; Indigo / Cyan / Amber in Modern UI)
+    // Modern Studio Accent Ramp (Emerald default; Indigo / Cyan / Amber in Modern UI — calibrated WCAG AA/AAA)
     out property <color> accent: !root.is-modern
         ? (root.is-light ? #059669 : #4cc38a)
         : (root.accent-preset == 1
             ? (root.is-light ? #5b45f0 : #8c7dff)
             : (root.accent-preset == 2
-                ? (root.is-light ? #0284c7 : #38bdf8)
+                ? (root.is-light ? #0369a1 : #38bdf8)
                 : (root.accent-preset == 3
                     ? (root.is-light ? #b45309 : #fbbf24)
                     : (root.is-light ? #0b8455 : #3fe0a0))));
@@ -72,13 +72,16 @@ export global Tokens {
         : (root.accent-preset == 1
             ? (root.is-light ? #5b45f0 : #6a54f5)
             : (root.accent-preset == 2
-                ? (root.is-light ? #0284c7 : #0ea5e9)
+                ? (root.is-light ? #0369a1 : #2cb4ee)
                 : (root.accent-preset == 3
-                    ? (root.is-light ? #b45309 : #d97706)
+                    ? (root.is-light ? #b45309 : #f59e0b)
                     : (root.is-light ? #0b8455 : #18b87a))));
     out property <color> on-accent: !root.is-modern
         ? (root.is-light ? #fafafa : #111112)
-        : (root.is-light ? #ffffff : (root.accent-preset == 0 ? #032417 : (root.accent-preset == 3 ? #1f1202 : #ffffff)));
+        : (root.is-light ? #ffffff
+            : (root.accent-preset == 0 ? #032417
+                : (root.accent-preset == 2 ? #031d2b
+                    : (root.accent-preset == 3 ? #1f1202 : #ffffff))));
     out property <color> accent-soft: !root.is-modern
         ? (root.is-light ? #d1fae5 : #22352c)
         : (root.accent-preset == 1

@@ -78,33 +78,39 @@ export component ImportSheet inherits Rectangle {
 
             if root.is-bottom-sheet: Rectangle {
                 height: 18px;
-                background: Tokens.bg-deep;
+                background: Tokens.bg-card;
                 ModernDragHandle { width: parent.width; }
             }
             Rectangle {
-                height: 52px;
-                background: Tokens.bg-deep;
+                height: 50px;
+                background: Tokens.is-modern ? Tokens.bg-card : Tokens.bg-deep;
                 HorizontalLayout {
-                    padding-left: root.is-persian ? 4px : 16px;
-                    padding-right: root.is-persian ? 16px : 4px;
+                    padding-left: root.is-persian ? 14px : 16px;
+                    padding-right: root.is-persian ? 16px : 14px;
                     if root.is-persian: Rectangle {
-                        width: 48px; height: 48px;
-                        CloseIcon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.text-secondary; }
+                        width: 34px; height: 34px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: Tokens.is-modern ? 17px : Tokens.radius-md;
+                        background: Tokens.is-modern ? ModernTokens.quiet-fill : transparent;
+                        CloseIcon { width: 15px; height: 15px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.text-secondary; }
                         TouchArea { clicked => { root.close(); } }
                     }
                     Text {
                         text: root.is-persian ? "وارد کردن فیلم و زیرنویس" : "Import Video & Subtitles";
                         font-family: root.ui-font-family;
                         font-size: 15px;
-                        font-weight: 500;
+                        font-weight: 600;
                         color: Tokens.text-primary;
                         vertical-alignment: center;
                         horizontal-stretch: 1;
                         horizontal-alignment: root.is-persian ? right : left;
                     }
                     if !root.is-persian: Rectangle {
-                        width: 48px; height: 48px;
-                        CloseIcon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.text-secondary; }
+                        width: 34px; height: 34px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: Tokens.is-modern ? 17px : Tokens.radius-md;
+                        background: Tokens.is-modern ? ModernTokens.quiet-fill : transparent;
+                        CloseIcon { width: 15px; height: 15px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.text-secondary; }
                         TouchArea { clicked => { root.close(); } }
                     }
                 }
@@ -989,7 +995,7 @@ export component ImportSheet inherits Rectangle {
 
             Rectangle {
                 height: 64px;
-                background: Tokens.bg-deep;
+                background: Tokens.is-modern ? Tokens.bg-card : Tokens.bg-deep;
                 HorizontalLayout {
                     padding: 12px;
                     spacing: 8px;

@@ -121,13 +121,13 @@ export component VideoToolsSheet inherits Rectangle {
 
             if root.is-bottom-sheet: Rectangle {
                 height: 18px;
-                background: Tokens.bg-deep;
+                background: Tokens.bg-card;
                 ModernDragHandle { width: parent.width; }
             }
             // Top Header (RTL-mirrored)
             Rectangle {
                 height: 50px;
-                background: Tokens.bg-deep;
+                background: Tokens.is-modern ? Tokens.bg-card : Tokens.bg-deep;
                 HorizontalLayout {
                     padding-left: root.is-persian ? 4px : 14px;
                     padding-right: root.is-persian ? 14px : 4px;
@@ -194,16 +194,16 @@ export component VideoToolsSheet inherits Rectangle {
             // 3-Mode Segmented Control: Remux | Softsub | Combined (RTL-mirrored iOS sliding pill)
             Rectangle {
                 height: 50px;
-                background: Tokens.bg-base;
+                background: Tokens.is-modern ? Tokens.bg-card : Tokens.bg-base;
 
                 Rectangle {
                     x: 10px;
                     y: 7px;
                     width: parent.width - 20px;
                     height: 36px;
-                    border-radius: Tokens.radius-md;
-                    background: Tokens.bg-card;
-                    border-width: 1px;
+                    border-radius: Tokens.is-modern ? 18px : Tokens.radius-md;
+                    background: Tokens.is-modern ? ModernTokens.quiet-fill : Tokens.bg-card;
+                    border-width: Tokens.is-modern ? 0px : 1px;
                     border-color: Tokens.border-hairline;
                     opacity: root.is-running ? 0.55 : 1.0;
                     clip: true;
@@ -215,10 +215,10 @@ export component VideoToolsSheet inherits Rectangle {
                         y: 2px;
                         width: (parent.width - 4px) / 3;
                         height: parent.height - 4px;
-                        border-radius: Tokens.radius-sm;
-                        background: Tokens.bg-active;
+                        border-radius: Tokens.is-modern ? 16px : Tokens.radius-sm;
+                        background: Tokens.is-modern ? Tokens.accent-soft : Tokens.bg-active;
                         border-width: 1px;
-                        border-color: Tokens.qc-ok;
+                        border-color: Tokens.is-modern ? Tokens.accent-border : Tokens.qc-ok;
                         animate x { duration: 280ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                     }
 
@@ -1152,7 +1152,7 @@ export component VideoToolsSheet inherits Rectangle {
             // Sticky Action Footer (Start or Cancel)
             Rectangle {
                 height: 64px;
-                background: Tokens.bg-deep;
+                background: Tokens.is-modern ? Tokens.bg-card : Tokens.bg-deep;
                 HorizontalLayout {
                     padding: 12px;
 

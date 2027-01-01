@@ -68,13 +68,13 @@ export component SearchSheet inherits Rectangle {
 
             if root.is-bottom-sheet: Rectangle {
                 height: 18px;
-                background: Tokens.bg-deep;
+                background: Tokens.bg-card;
                 ModernDragHandle { width: parent.width; }
             }
             // Header (RTL-mirrored)
             Rectangle {
                 height: 50px;
-                background: Tokens.bg-deep;
+                background: Tokens.is-modern ? Tokens.bg-card : Tokens.bg-deep;
                 HorizontalLayout {
                     padding-left: root.is-persian ? 6px : 14px;
                     padding-right: root.is-persian ? 14px : 6px;

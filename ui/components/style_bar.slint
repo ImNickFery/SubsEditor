@@ -92,29 +92,29 @@ export component CueStyleBar inherits VerticalLayout {
 
     // Compact 28px horizontally scrollable Style Chips Strip (never overflows 320–360dp phones)
     Flickable {
-        height: 28px;
+        height: Tokens.is-modern ? 30px : 28px;
         content-width: Math.max(self.width, chips-row.preferred-width);
 
         chips-row := HorizontalLayout {
-            height: 28px;
+            height: Tokens.is-modern ? 30px : 28px;
             spacing: 5px;
 
         // 1. Color Chip
         Rectangle {
             horizontal-stretch: 0;
-            height: 28px;
-            border-radius: Tokens.radius-xs;
-            background: root.open-tray == 1 ? Tokens.bg-active : Tokens.bg-base;
-            border-width: 1px;
+            height: Tokens.is-modern ? 30px : 28px;
+            border-radius: Tokens.is-modern ? 15px : Tokens.radius-xs;
+            background: root.open-tray == 1 ? Tokens.bg-active : (Tokens.is-modern ? Tokens.bg-raised : Tokens.bg-base);
+            border-width: (Tokens.is-modern && !root.has-color && root.open-tray != 1) ? 0px : 1px;
             border-color: root.has-color ? root.active-color : (root.open-tray == 1 ? Tokens.border-strong : Tokens.border-hairline);
             HorizontalLayout {
-                padding-left: 7px;
-                padding-right: 8px;
+                padding-left: Tokens.is-modern ? 9px : 7px;
+                padding-right: Tokens.is-modern ? 10px : 8px;
                 spacing: 5px;
                 Rectangle {
                     width: 11px;
                     height: 11px;
-                    y: 8px;
+                    y: (parent.height - self.height) / 2;
                     border-radius: 6px;
                     background: root.has-color ? root.active-color : transparent;
                     border-width: 1.5px;
@@ -124,7 +124,7 @@ export component CueStyleBar inherits VerticalLayout {
                     text: root.has-color ? root.active-color-hex : (root.is-persian ? "رنگ" : "Color");
                     font-family: root.has-color ? "" : root.ui-font-family;
                     font-size: 10px;
-                    font-weight: root.has-color ? 600 : 400;
+                    font-weight: root.has-color ? 600 : 500;
                     color: root.has-color ? root.active-color : Tokens.text-secondary;
                     vertical-alignment: center;
                 }
@@ -135,18 +135,18 @@ export component CueStyleBar inherits VerticalLayout {
         // 2. Position (\an1..9) Chip
         Rectangle {
             horizontal-stretch: 0;
-            height: 28px;
-            border-radius: Tokens.radius-xs;
-            background: root.active-align != 2 ? Tokens.chip-ok-bg : (root.open-tray == 2 ? Tokens.bg-active : Tokens.bg-base);
-            border-width: 1px;
+            height: Tokens.is-modern ? 30px : 28px;
+            border-radius: Tokens.is-modern ? 15px : Tokens.radius-xs;
+            background: root.active-align != 2 ? Tokens.chip-ok-bg : (root.open-tray == 2 ? Tokens.bg-active : (Tokens.is-modern ? Tokens.bg-raised : Tokens.bg-base));
+            border-width: (Tokens.is-modern && root.active-align == 2 && root.open-tray != 2) ? 0px : 1px;
             border-color: root.active-align != 2 ? Tokens.chip-ok-border : (root.open-tray == 2 ? Tokens.border-strong : Tokens.border-hairline);
             HorizontalLayout {
-                padding-left: 7px;
-                padding-right: 7px;
+                padding-left: Tokens.is-modern ? 9px : 7px;
+                padding-right: Tokens.is-modern ? 9px : 7px;
                 Text {
                     text: root.active-align-label;
                     font-size: 10px;
-                    font-weight: root.active-align != 2 ? 600 : 400;
+                    font-weight: root.active-align != 2 ? 600 : 500;
                     color: root.active-align != 2 ? Tokens.chip-ok-text : Tokens.text-secondary;
                     vertical-alignment: center;
                 }
@@ -157,14 +157,14 @@ export component CueStyleBar inherits VerticalLayout {
         // 2b. Quick ASS Styles & Bulk Styling Studio trigger
         Rectangle {
             horizontal-stretch: 0;
-            height: 28px;
-            border-radius: Tokens.radius-xs;
-            background: Tokens.bg-base;
-            border-width: 1px;
+            height: Tokens.is-modern ? 30px : 28px;
+            border-radius: Tokens.is-modern ? 15px : Tokens.radius-xs;
+            background: Tokens.is-modern ? Tokens.bg-raised : Tokens.bg-base;
+            border-width: Tokens.is-modern ? 0px : 1px;
             border-color: Tokens.border-hairline;
             HorizontalLayout {
-                padding-left: 7px;
-                padding-right: 7px;
+                padding-left: Tokens.is-modern ? 10px : 7px;
+                padding-right: Tokens.is-modern ? 10px : 7px;
                 Text {
                     text: root.is-persian ? "استایل‌ها" : "Styles";
                     font-family: root.ui-font-family;
@@ -180,14 +180,14 @@ export component CueStyleBar inherits VerticalLayout {
         // 3. Optional ASS Style Name badge
         if root.ass-style-name != "": Rectangle {
             horizontal-stretch: 0;
-            height: 28px;
-            border-radius: Tokens.radius-xs;
+            height: Tokens.is-modern ? 30px : 28px;
+            border-radius: Tokens.is-modern ? 15px : Tokens.radius-xs;
             background: Tokens.ref-bg;
             border-width: 1px;
             border-color: Tokens.ref-border;
             HorizontalLayout {
-                padding-left: 6px;
-                padding-right: 6px;
+                padding-left: 8px;
+                padding-right: 8px;
                 Text {
                     text: root.ass-style-name;
                     font-size: 9.5px;
@@ -201,14 +201,14 @@ export component CueStyleBar inherits VerticalLayout {
         // 4. Optional Locked ASS FX badge (\fad, \blur, \pos, \move, \clip preserved safely)
         if root.has-ass-fx: Rectangle {
             horizontal-stretch: 0;
-            height: 28px;
-            border-radius: Tokens.radius-xs;
+            height: Tokens.is-modern ? 30px : 28px;
+            border-radius: Tokens.is-modern ? 15px : Tokens.radius-xs;
             background: Tokens.warn-tint-bg;
             border-width: 1px;
             border-color: Tokens.qc-warn;
             HorizontalLayout {
-                padding-left: 6px;
-                padding-right: 6px;
+                padding-left: 8px;
+                padding-right: 8px;
                 Text {
                     text: "ASS FX";
                     font-size: 9.5px;
@@ -222,14 +222,14 @@ export component CueStyleBar inherits VerticalLayout {
         // 5. Optional One-Tap Broken Tag Repair chip (e.g. unclosed `<i>`)
         if root.has-broken-tags: Rectangle {
             horizontal-stretch: 0;
-            height: 28px;
-            border-radius: Tokens.radius-xs;
+            height: Tokens.is-modern ? 30px : 28px;
+            border-radius: Tokens.is-modern ? 15px : Tokens.radius-xs;
             background: Tokens.qc-err-bg;
             border-width: 1px;
             border-color: Tokens.qc-err;
             HorizontalLayout {
-                padding-left: 7px;
-                padding-right: 7px;
+                padding-left: 8px;
+                padding-right: 8px;
                 Text {
                     text: root.is-persian ? "اصلاح تگ" : "Fix Tags";
                     font-family: root.ui-font-family;
@@ -247,14 +247,14 @@ export component CueStyleBar inherits VerticalLayout {
         // 6. </> Raw Markup Toggle (auto-highlighted for Multi-Span cues or manual Raw Mode)
         Rectangle {
             horizontal-stretch: 0;
-            height: 28px;
-            border-radius: Tokens.radius-xs;
-            background: root.raw-mode ? Tokens.chip-ok-bg : (root.is-multi-span ? Tokens.qc-err-bg : Tokens.bg-base);
-            border-width: 1px;
+            height: Tokens.is-modern ? 30px : 28px;
+            border-radius: Tokens.is-modern ? 15px : Tokens.radius-xs;
+            background: root.raw-mode ? Tokens.chip-ok-bg : (root.is-multi-span ? Tokens.qc-err-bg : (Tokens.is-modern ? Tokens.bg-raised : Tokens.bg-base));
+            border-width: (Tokens.is-modern && !root.raw-mode && !root.is-multi-span) ? 0px : 1px;
             border-color: root.raw-mode ? Tokens.chip-ok-border : (root.is-multi-span ? Tokens.qc-warn : Tokens.border-hairline);
             HorizontalLayout {
-                padding-left: 7px;
-                padding-right: 7px;
+                padding-left: Tokens.is-modern ? 9px : 7px;
+                padding-right: Tokens.is-modern ? 9px : 7px;
                 spacing: 4px;
                 if root.is-multi-span: Text {
                     text: "Multi";

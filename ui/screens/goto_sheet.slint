@@ -70,7 +70,7 @@ export component GoToSheet inherits Rectangle {
             // Header (RTL-mirrored padding & controls)
             Rectangle {
                 height: 48px;
-                background: Tokens.bg-deep;
+                background: Tokens.is-modern ? Tokens.bg-card : Tokens.bg-deep;
                 HorizontalLayout {
                     padding-left: root.is-persian ? 8px : 14px;
                     padding-right: root.is-persian ? 14px : 8px;

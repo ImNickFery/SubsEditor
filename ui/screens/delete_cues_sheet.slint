@@ -117,13 +117,13 @@ export component DeleteCuesSheet inherits Rectangle {
 
             if root.is-bottom-sheet: Rectangle {
                 height: 18px;
-                background: Tokens.bg-deep;
+                background: Tokens.bg-card;
                 ModernDragHandle { width: parent.width; }
             }
             // RTL-aware Header
             Rectangle {
                 height: Math.max(52px, 52px * Math.min(1.1, Tokens.fs));
-                background: Tokens.bg-deep;
+                background: Tokens.is-modern ? Tokens.bg-card : Tokens.bg-deep;
                 HorizontalLayout {
                     padding-left: 12px;
                     padding-right: 12px;
@@ -186,7 +186,7 @@ export component DeleteCuesSheet inherits Rectangle {
 
             // Segmented 2-Tab Bar (mirrored right-to-left in Persian)
             Rectangle {
-                background: Tokens.bg-deep;
+                background: Tokens.is-modern ? Tokens.bg-card : Tokens.bg-deep;
                 height: dt-wrap.preferred-height;
                 dt-wrap := VerticalLayout {
                     padding-left: 14px;
@@ -1068,7 +1068,7 @@ export component DeleteCuesSheet inherits Rectangle {
 
             // Bottom Action Footer with Undo reassurance
             Rectangle {
-                background: Tokens.bg-deep;
+                background: Tokens.is-modern ? Tokens.bg-card : Tokens.bg-deep;
                 height: dc-foot.preferred-height;
                 dc-foot := VerticalLayout {
                     padding: 12px;

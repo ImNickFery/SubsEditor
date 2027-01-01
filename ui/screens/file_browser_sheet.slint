@@ -61,12 +61,12 @@ export component FileBrowserSheet inherits Rectangle {
 
             if root.is-bottom-sheet: Rectangle {
                 height: 18px;
-                background: Tokens.bg-deep;
+                background: Tokens.bg-card;
                 ModernDragHandle { width: parent.width; }
             }
             Rectangle {
                 height: 52px;
-                background: Tokens.bg-deep;
+                background: Tokens.is-modern ? Tokens.bg-card : Tokens.bg-deep;
                 HorizontalLayout {
                     padding-left: root.is-persian ? 4px : 16px;
                     padding-right: root.is-persian ? 16px : 4px;
@@ -460,7 +460,7 @@ export component FileBrowserSheet inherits Rectangle {
 
             if root.folder-mode: Rectangle {
                 height: 60px;
-                background: Tokens.bg-deep;
+                background: Tokens.is-modern ? Tokens.bg-card : Tokens.bg-deep;
                 HorizontalLayout {
                     padding: 10px;
                     Rectangle {
