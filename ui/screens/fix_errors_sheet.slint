@@ -1,0 +1,537 @@
+import { Tokens, FixRuleItemData, FixPreviewItemData } from "../tokens.slint";
+import { ModernTokens } from "../modern/modern_tokens.slint";
+import { ModernDragHandle } from "../modern/modern_kit.slint";
+import { CloseIcon, CheckIcon, WrenchIcon } from "../components/icons.slint";
+
+// Subtitle Edit Flagship: Fix Common Errors (20 rules + Dry-Run Preview) & Persian ZWNJ Studio
+export component FixErrorsSheet inherits Rectangle {
+    in property <float> anim-progress: 1.0;
+    in property <bool> is-persian: false;
+    in property <string> ui-font-family: "";
+    in property <string> sub-font-family: "";
+    in-out property <int> active-tab: 0; // 0=Fix Common Errors, 1=Persian ZWNJ Studio
+    in property <[FixRuleItemData]> rules: [];
+    in property <[FixPreviewItemData]> preview-rows: [];
+    in property <int> preview-total: 0;
+    in property <string> status-msg: "";
+    in property <bool> status-ok: false;
+
+    // Persian ZWNJ Studio options
+    in property <bool> fa-letters: true;
+    in property <bool> fa-prefixes: true;
+    in property <bool> fa-joined-mi: true;
+    in property <bool> fa-suffixes: true;
+    in property <bool> fa-compounds: true;
+    in property <bool> fa-punct: true;
+    in property <bool> fa-spacing: true;
+    in property <bool> fa-guillemets: false;
+    in property <bool> fa-kashida: true;
+    in property <int> fa-ezafe-mode: 0; // 0=HeHamza, 1=HeZwnjYe, 2=Keep
+    in property <int> fa-digit-mode: 0; // 0=Keep, 1=Persian, 2=Latin
+
+    callback close();
+    callback set-tab(int);
+    callback toggle-rule(int);
+    callback apply-rule-preset(int); // 0=Recommended, 1=Persian, 2=Netflix QC, 3=All, 4=None
+    callback preview-common();
+    callback apply-common();
+
+    callback apply-persian-preset(int); // 0=Standard, 1=Strict Academy, 2=Minimal
+    callback toggle-fa-opt(int); // 0..8
+    callback set-fa-ezafe(int);
+    callback set-fa-digits(int);
+    callback preview-persian();
+    callback apply-persian();
+    callback jump-to-cue-number(int);
+
+    private property <bool> is-bottom-sheet: Tokens.is-modern && root.width < 840px;
+
+    background: transparent;
+
+    Rectangle {
+        width: 100%; height: 100%;
+        background: Tokens.scrim-bg;
+        opacity: root.anim-progress;
+        TouchArea { enabled: root.anim-progress > 0.15; clicked => { root.close(); } }
+    }
+
+    Rectangle {
+        private property <length> sheet-vis-h: Math.min(parent.height - 28px, 740px);
+        width: root.is-bottom-sheet ? parent.width : Math.min(parent.width - 32px, 760px);
+        height: root.is-bottom-sheet ? (self.sheet-vis-h + 26px) : Math.min(parent.height - 32px, 740px);
+        x: root.is-bottom-sheet ? 0px : ((parent.width - self.width) / 2);
+        y: root.is-bottom-sheet
+            ? (parent.height - self.sheet-vis-h + (1.0 - root.anim-progress) * 140px)
+            : ((parent.height - self.height) / 2 + (1.0 - root.anim-progress) * 36px);
+        opacity: Math.clamp(root.anim-progress * 1.45, 0.0, 1.0);
+        border-radius: root.is-bottom-sheet ? ModernTokens.r-sheet : Tokens.radius-xl;
+        background: Tokens.bg-card;
+        border-width: 1px;
+        border-color: root.is-bottom-sheet ? ModernTokens.dock-rim : ModernTokens.strong-rim;
+        clip: true;
+
+        TouchArea {}
+
+        VerticalLayout {
+            padding-bottom: root.is-bottom-sheet ? 26px : 0px;
+
+            if root.is-bottom-sheet: Rectangle {
+                height: 18px;
+                background: Tokens.bg-card;
+                ModernDragHandle { width: parent.width; }
+            }
+
+            // Header
+            Rectangle {
+                height: 52px;
+                background: Tokens.is-modern ? Tokens.bg-card : Tokens.bg-deep;
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    spacing: 10px;
+                    if root.is-persian: Rectangle {
+                        width: 34px; height: 34px; y: (parent.height - self.height) / 2;
+                        border-radius: Tokens.is-modern ? 17px : Tokens.radius-md;
+                        background: cl-fa.pressed ? Tokens.bg-active : transparent;
+                        CloseIcon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.text-secondary; }
+                        cl-fa := TouchArea { clicked => { root.close(); } }
+                    }
+                    if !root.is-persian: WrenchIcon { y: (parent.height - self.height) / 2; icon-color: Tokens.accent; }
+                    Text {
+                        text: root.is-persian ? "رفع خطاهای رایج و ویراستار فارسی" : "Fix Common Errors & Persian Studio";
+                        font-family: root.ui-font-family;
+                        font-size: 15px;
+                        font-weight: 600;
+                        color: Tokens.text-primary;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        horizontal-alignment: root.is-persian ? right : left;
+                    }
+                    if root.is-persian: WrenchIcon { y: (parent.height - self.height) / 2; icon-color: Tokens.accent; }
+                    if !root.is-persian: Rectangle {
+                        width: 34px; height: 34px; y: (parent.height - self.height) / 2;
+                        border-radius: Tokens.is-modern ? 17px : Tokens.radius-md;
+                        background: cl-en.pressed ? Tokens.bg-active : transparent;
+                        CloseIcon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.text-secondary; }
+                        cl-en := TouchArea { clicked => { root.close(); } }
+                    }
+                }
+            }
+
+            Rectangle { height: 1px; background: Tokens.border-hairline; }
+
+            // Tabs: Fix Common Errors | Persian ZWNJ Studio
+            Rectangle {
+                height: 44px;
+                background: Tokens.bg-base;
+                HorizontalLayout {
+                    padding: 6px;
+                    spacing: 6px;
+                    for slot in [0, 1]: Rectangle {
+                        property <int> tid: root.is-persian ? (1 - slot) : slot;
+                        horizontal-stretch: 1; min-width: 0px;
+                        border-radius: Tokens.radius-md;
+                        background: root.active-tab == self.tid ? Tokens.bg-active : transparent;
+                        border-width: 1px;
+                        border-color: root.active-tab == self.tid ? Tokens.accent-border : transparent;
+                        Text {
+                            text: parent.tid == 0
+                                ? (root.is-persian ? "رفع خطاهای رایج (۲۰ قانون)" : "Fix Common Errors (20 Rules)")
+                                : (root.is-persian ? "استودیو نیم‌فاصله و ویراستار فارسی" : "Persian ZWNJ & Orthography Studio");
+                            font-family: root.ui-font-family;
+                            font-size: 12px;
+                            font-weight: root.active-tab == parent.tid ? 600 : 400;
+                            color: root.active-tab == parent.tid ? Tokens.text-primary : Tokens.text-secondary;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        TouchArea { clicked => { root.set-tab(parent.tid); } }
+                    }
+                }
+            }
+
+            Rectangle { height: 1px; background: Tokens.border-hairline; }
+
+            // Body
+            Flickable {
+                vertical-stretch: 1;
+                content-width: self.width;
+
+                VerticalLayout {
+                    alignment: start;
+                    padding: 14px;
+                    spacing: 12px;
+
+                    if root.status-msg != "": Rectangle {
+                        height: fx-st.preferred-height;
+                        border-radius: Tokens.radius-sm;
+                        background: root.status-ok ? Tokens.chip-ok-bg : Tokens.bg-raised;
+                        border-width: 1px;
+                        border-color: root.status-ok ? Tokens.chip-ok-border : Tokens.border-strong;
+                        fx-st := HorizontalLayout {
+                            padding: 9px;
+                            Text {
+                                text: root.status-msg;
+                                font-family: root.ui-font-family;
+                                font-size: 12px;
+                                color: root.status-ok ? Tokens.chip-ok-text : Tokens.text-primary;
+                                horizontal-alignment: root.is-persian ? right : left;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+
+                    // TAB 0: Fix Common Errors
+                    if root.active-tab == 0: VerticalLayout {
+                        spacing: 10px;
+
+                        // Presets bar
+                        HorizontalLayout {
+                            spacing: 6px;
+                            for p in [
+                                { lbl-en: "Recommended", lbl-fa: "پیشنهادی", id: 0 },
+                                { lbl-en: "Persian Clean", lbl-fa: "پاک‌سازی فارسی", id: 1 },
+                                { lbl-en: "Netflix QC", lbl-fa: "استاندارد نتفلیکس", id: 2 },
+                                { lbl-en: "All", lbl-fa: "همه", id: 3 },
+                                { lbl-en: "None", lbl-fa: "هیچ‌کدام", id: 4 }
+                            ]: Rectangle {
+                                height: 30px; horizontal-stretch: 1; min-width: 0px;
+                                border-radius: Tokens.radius-sm;
+                                background: p-ta.pressed ? Tokens.bg-active : Tokens.bg-raised;
+                                border-width: 1px; border-color: Tokens.border-hairline; clip: true;
+                                Text {
+                                    x: 4px; width: parent.width - 8px; height: parent.height;
+                                    text: root.is-persian ? p.lbl-fa : p.lbl-en;
+                                    font-family: root.ui-font-family; font-size: 10.5px; color: Tokens.text-secondary;
+                                    horizontal-alignment: center; vertical-alignment: center; overflow: elide;
+                                }
+                                p-ta := TouchArea { clicked => { root.apply-rule-preset(p.id); } }
+                            }
+                        }
+
+                        // Rules checklist box
+                        Rectangle {
+                            border-radius: Tokens.radius-md;
+                            background: Tokens.bg-base;
+                            border-width: 1px;
+                            border-color: Tokens.border-hairline;
+                            height: 230px;
+                            clip: true;
+
+                            Flickable {
+                                width: 100%; height: 100%;
+                                content-width: self.width;
+                                VerticalLayout {
+                                    alignment: start;
+                                    padding: 6px;
+                                    spacing: 2px;
+                                    for rule in root.rules: Rectangle {
+                                        height: 32px;
+                                        border-radius: Tokens.radius-xs;
+                                        background: r-ta.has-hover ? Tokens.bg-raised : transparent;
+                                        HorizontalLayout {
+                                            padding-left: 8px; padding-right: 8px; spacing: 10px;
+                                            if !root.is-persian: Rectangle {
+                                                width: 18px; height: 18px; y: (parent.height - self.height) / 2;
+                                                border-radius: 4px;
+                                                background: rule.enabled ? Tokens.accent-action : Tokens.bg-card;
+                                                border-width: 1px;
+                                                border-color: rule.enabled ? Tokens.accent : Tokens.border-strong;
+                                                if rule.enabled: CheckIcon { width: 12px; height: 12px; x: 3px; y: 3px; icon-color: Tokens.on-accent; }
+                                            }
+                                            Text {
+                                                text: rule.label;
+                                                font-family: root.ui-font-family;
+                                                font-size: 12px;
+                                                color: rule.enabled ? Tokens.text-primary : Tokens.text-muted;
+                                                horizontal-stretch: 1; min-width: 0px;
+                                                vertical-alignment: center;
+                                                horizontal-alignment: root.is-persian ? right : left;
+                                                overflow: elide;
+                                            }
+                                            if root.is-persian: Rectangle {
+                                                width: 18px; height: 18px; y: (parent.height - self.height) / 2;
+                                                border-radius: 4px;
+                                                background: rule.enabled ? Tokens.accent-action : Tokens.bg-card;
+                                                border-width: 1px;
+                                                border-color: rule.enabled ? Tokens.accent : Tokens.border-strong;
+                                                if rule.enabled: CheckIcon { width: 12px; height: 12px; x: 3px; y: 3px; icon-color: Tokens.on-accent; }
+                                            }
+                                        }
+                                        r-ta := TouchArea { clicked => { root.toggle-rule(rule.index); } }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Action Buttons: Preview | Apply
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Rectangle {
+                                horizontal-stretch: 1; height: 40px; border-radius: Tokens.radius-md;
+                                background: pr-c.pressed ? Tokens.bg-active : Tokens.bg-raised;
+                                border-width: 1px; border-color: Tokens.border-strong;
+                                Text {
+                                    text: root.is-persian ? "پیش‌نمایش تغییرات (Dry-Run)" : "Preview Fixes (Dry-Run)";
+                                    font-family: root.ui-font-family; font-size: 12.5px; font-weight: 500;
+                                    color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center;
+                                }
+                                pr-c := TouchArea { clicked => { root.preview-common(); } }
+                            }
+                            Rectangle {
+                                horizontal-stretch: 1; height: 40px; border-radius: Tokens.radius-md;
+                                background: ap-c.pressed ? Tokens.bg-active : Tokens.accent-action;
+                                Text {
+                                    text: root.is-persian ? "اعمال اصلاحات (با Undo)" : "Apply Selected Fixes";
+                                    font-family: root.ui-font-family; font-size: 12.5px; font-weight: 600;
+                                    color: Tokens.on-accent; horizontal-alignment: center; vertical-alignment: center;
+                                }
+                                ap-c := TouchArea { clicked => { root.apply-common(); } }
+                            }
+                        }
+                    }
+
+                    // TAB 1: Persian ZWNJ & Orthography Studio
+                    if root.active-tab == 1: VerticalLayout {
+                        spacing: 10px;
+
+                        // Presets
+                        HorizontalLayout {
+                            spacing: 6px;
+                            for p in [
+                                { lbl-en: "Standard (Recommended)", lbl-fa: "استاندارد (پیشنهادی)", id: 0 },
+                                { lbl-en: "Strict Academy", lbl-fa: "فرهنگستان (رسمی)", id: 1 },
+                                { lbl-en: "Minimal Safe", lbl-fa: "حداقل (محافظه‌کارانه)", id: 2 }
+                            ]: Rectangle {
+                                height: 32px; horizontal-stretch: 1; min-width: 0px;
+                                border-radius: Tokens.radius-sm;
+                                background: fp-ta.pressed ? Tokens.bg-active : Tokens.bg-raised;
+                                border-width: 1px; border-color: Tokens.border-hairline; clip: true;
+                                Text {
+                                    x: 4px; width: parent.width - 8px; height: parent.height;
+                                    text: root.is-persian ? p.lbl-fa : p.lbl-en;
+                                    font-family: root.ui-font-family; font-size: 11px; color: Tokens.text-primary;
+                                    horizontal-alignment: center; vertical-alignment: center; overflow: elide;
+                                }
+                                fp-ta := TouchArea { clicked => { root.apply-persian-preset(p.id); } }
+                            }
+                        }
+
+                        // Toggles Grid (3 rows of 3 pills)
+                        HorizontalLayout {
+                            spacing: 6px;
+                            for opt in [
+                                { id: 0, on: root.fa-letters, en: "Arabic ی/ک", fa: "اصلاح ی و ک" },
+                                { id: 1, on: root.fa-prefixes, en: "می‌ / نمی‌", fa: "نیم‌فاصله می‌/نمی‌" },
+                                { id: 2, on: root.fa-joined-mi, en: "میخواهم→می‌خواهم", fa: "تفکیک میخواهم" }
+                            ]: Rectangle {
+                                height: 34px; horizontal-stretch: 1; min-width: 0px;
+                                border-radius: Tokens.radius-sm;
+                                background: opt.on ? Tokens.accent-soft : Tokens.bg-base;
+                                border-width: 1px; border-color: opt.on ? Tokens.accent-border : Tokens.border-hairline; clip: true;
+                                Text {
+                                    x: 4px; width: parent.width - 8px; height: parent.height;
+                                    text: root.is-persian ? opt.fa : opt.en;
+                                    font-family: root.ui-font-family; font-size: 11px;
+                                    color: opt.on ? Tokens.accent-text : Tokens.text-muted;
+                                    horizontal-alignment: center; vertical-alignment: center; overflow: elide;
+                                }
+                                TouchArea { clicked => { root.toggle-fa-opt(opt.id); } }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            for opt in [
+                                { id: 3, on: root.fa-suffixes, en: "ها / تر / ترین", fa: "پسوندها (ها/ترین)" },
+                                { id: 4, on: root.fa-compounds, en: "Compounds", fa: "ترکیب‌ها (هیچ‌کس)" },
+                                { id: 5, on: root.fa-punct, en: "Punct (، ؟ ؛)", fa: "علائم فارسی (، ؟)" }
+                            ]: Rectangle {
+                                height: 34px; horizontal-stretch: 1; min-width: 0px;
+                                border-radius: Tokens.radius-sm;
+                                background: opt.on ? Tokens.accent-soft : Tokens.bg-base;
+                                border-width: 1px; border-color: opt.on ? Tokens.accent-border : Tokens.border-hairline; clip: true;
+                                Text {
+                                    x: 4px; width: parent.width - 8px; height: parent.height;
+                                    text: root.is-persian ? opt.fa : opt.en;
+                                    font-family: root.ui-font-family; font-size: 11px;
+                                    color: opt.on ? Tokens.accent-text : Tokens.text-muted;
+                                    horizontal-alignment: center; vertical-alignment: center; overflow: elide;
+                                }
+                                TouchArea { clicked => { root.toggle-fa-opt(opt.id); } }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            for opt in [
+                                { id: 6, on: root.fa-spacing, en: "Punct Spacing", fa: "فاصله‌گذاری علائم" },
+                                { id: 7, on: root.fa-guillemets, en: "Quotes → «»", fa: "گیومه «...»" },
+                                { id: 8, on: root.fa-kashida, en: "Strip Kashida", fa: "حذف کشیدگی (ـ)" }
+                            ]: Rectangle {
+                                height: 34px; horizontal-stretch: 1; min-width: 0px;
+                                border-radius: Tokens.radius-sm;
+                                background: opt.on ? Tokens.accent-soft : Tokens.bg-base;
+                                border-width: 1px; border-color: opt.on ? Tokens.accent-border : Tokens.border-hairline; clip: true;
+                                Text {
+                                    x: 4px; width: parent.width - 8px; height: parent.height;
+                                    text: root.is-persian ? opt.fa : opt.en;
+                                    font-family: root.ui-font-family; font-size: 11px;
+                                    color: opt.on ? Tokens.accent-text : Tokens.text-muted;
+                                    horizontal-alignment: center; vertical-alignment: center; overflow: elide;
+                                }
+                                TouchArea { clicked => { root.toggle-fa-opt(opt.id); } }
+                            }
+                        }
+
+                        // Ezafe & Digits selectors
+                        HorizontalLayout {
+                            spacing: 10px;
+                            VerticalLayout {
+                                horizontal-stretch: 1; spacing: 4px;
+                                Text { text: root.is-persian ? "سبک کسره اضافه" : "Ezafe Style"; font-family: root.ui-font-family; font-size: 10.5px; color: Tokens.text-muted; horizontal-alignment: root.is-persian ? right : left; }
+                                HorizontalLayout {
+                                    spacing: 4px;
+                                    for item in [
+                                        { id: 0, lbl: "خانهٔ" },
+                                        { id: 1, lbl: "خانه‌ی" },
+                                        { id: 2, lbl: root.is-persian ? "حفظ" : "Keep" }
+                                    ]: Rectangle {
+                                        height: 30px; horizontal-stretch: 1; border-radius: Tokens.radius-xs;
+                                        background: root.fa-ezafe-mode == item.id ? Tokens.bg-active : Tokens.bg-base;
+                                        border-width: 1px; border-color: root.fa-ezafe-mode == item.id ? Tokens.accent-border : Tokens.border-hairline;
+                                        Text { text: item.lbl; font-family: root.ui-font-family; font-size: 11px; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; }
+                                        TouchArea { clicked => { root.set-fa-ezafe(item.id); } }
+                                    }
+                                }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1; spacing: 4px;
+                                Text { text: root.is-persian ? "اعداد" : "Digits"; font-family: root.ui-font-family; font-size: 10.5px; color: Tokens.text-muted; horizontal-alignment: root.is-persian ? right : left; }
+                                HorizontalLayout {
+                                    spacing: 4px;
+                                    for item in [
+                                        { id: 0, lbl: root.is-persian ? "حفظ" : "Keep" },
+                                        { id: 1, lbl: "۰-۹" },
+                                        { id: 2, lbl: "0-9" }
+                                    ]: Rectangle {
+                                        height: 30px; horizontal-stretch: 1; border-radius: Tokens.radius-xs;
+                                        background: root.fa-digit-mode == item.id ? Tokens.bg-active : Tokens.bg-base;
+                                        border-width: 1px; border-color: root.fa-digit-mode == item.id ? Tokens.accent-border : Tokens.border-hairline;
+                                        Text { text: item.lbl; font-family: root.ui-font-family; font-size: 11px; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; }
+                                        TouchArea { clicked => { root.set-fa-digits(item.id); } }
+                                    }
+                                }
+                            }
+                        }
+
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Rectangle {
+                                horizontal-stretch: 1; height: 40px; border-radius: Tokens.radius-md;
+                                background: pr-f.pressed ? Tokens.bg-active : Tokens.bg-raised;
+                                border-width: 1px; border-color: Tokens.border-strong;
+                                Text {
+                                    text: root.is-persian ? "پیش‌نمایش ویراستاری" : "Preview Persian Polish";
+                                    font-family: root.ui-font-family; font-size: 12.5px; font-weight: 500;
+                                    color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center;
+                                }
+                                pr-f := TouchArea { clicked => { root.preview-persian(); } }
+                            }
+                            Rectangle {
+                                horizontal-stretch: 1; height: 40px; border-radius: Tokens.radius-md;
+                                background: ap-f.pressed ? Tokens.bg-active : Tokens.accent-action;
+                                Text {
+                                    text: root.is-persian ? "اعمال ویراستاری فارسی" : "Apply Persian Polish";
+                                    font-family: root.ui-font-family; font-size: 12.5px; font-weight: 600;
+                                    color: Tokens.on-accent; horizontal-alignment: center; vertical-alignment: center;
+                                }
+                                ap-f := TouchArea { clicked => { root.apply-persian(); } }
+                            }
+                        }
+                    }
+
+                    // Shared Dry-Run Preview Results Table
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text {
+                            text: root.is-persian
+                                ? ("پیش‌نمایش تغییرات (" + root.preview-total + " مورد)")
+                                : ("Proposed Changes Preview (" + root.preview-total + " found)");
+                            font-family: root.ui-font-family;
+                            font-size: 12px;
+                            font-weight: 600;
+                            color: Tokens.text-secondary;
+                            horizontal-stretch: 1;
+                            horizontal-alignment: root.is-persian ? right : left;
+                        }
+                    }
+
+                    if root.preview-rows.length == 0: Rectangle {
+                        height: 64px;
+                        border-radius: Tokens.radius-md;
+                        background: Tokens.bg-base;
+                        border-width: 1px;
+                        border-color: Tokens.border-hairline;
+                        Text {
+                            text: root.is-persian
+                                ? "برای مشاهده تغییرات قبل از اعمال، روی «پیش‌نمایش» بزنید."
+                                : "Click Preview to inspect every proposed change before modifying your subtitle.";
+                            font-family: root.ui-font-family;
+                            font-size: 11.5px;
+                            color: Tokens.text-muted;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            wrap: word-wrap;
+                        }
+                    }
+
+                    for row in root.preview-rows: Rectangle {
+                        height: pv-col.preferred-height;
+                        border-radius: Tokens.radius-sm;
+                        background: pv-ta.has-hover ? Tokens.bg-raised : Tokens.bg-base;
+                        border-width: 1px;
+                        border-color: Tokens.border-hairline;
+                        clip: true;
+
+                        pv-col := VerticalLayout {
+                            padding: 8px;
+                            spacing: 4px;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Text {
+                                    text: "#" + row.cue-number;
+                                    font-size: 11px; font-weight: 600; color: Tokens.accent-text;
+                                    horizontal-stretch: 0;
+                                }
+                                Text {
+                                    text: row.rule-label;
+                                    font-family: root.ui-font-family;
+                                    font-size: 10.5px; color: Tokens.text-muted;
+                                    horizontal-stretch: 1; min-width: 0px; overflow: elide;
+                                    horizontal-alignment: root.is-persian ? right : left;
+                                }
+                            }
+                            Text {
+                                text: "− " + row.before;
+                                font-family: root.sub-font-family;
+                                font-size: 11.5px;
+                                color: Tokens.qc-err-text;
+                                wrap: word-wrap;
+                                horizontal-alignment: root.is-persian ? right : left;
+                            }
+                            Text {
+                                text: "+ " + row.after;
+                                font-family: root.sub-font-family;
+                                font-size: 11.5px;
+                                color: Tokens.chip-ok-text;
+                                wrap: word-wrap;
+                                horizontal-alignment: root.is-persian ? right : left;
+                            }
+                        }
+                        pv-ta := TouchArea { clicked => { root.jump-to-cue-number(row.cue-number); } }
+                    }
+                }
+            }
+        }
+    }
+}

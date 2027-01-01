@@ -1,5 +1,5 @@
 import { Tokens, ProjectItemData, GuideChapterData } from "../tokens.slint";
-import { SettingsIcon, DownloadIcon, FolderIcon, PlusCircleIcon, ArrowIcon, HomeIcon, HelpIcon, CloseIcon, FilmIcon, GlobeIcon, CopyIcon } from "../components/icons.slint";
+import { SettingsIcon, DownloadIcon, FolderIcon, PlusCircleIcon, ArrowIcon, HomeIcon, HelpIcon, CloseIcon, FilmIcon, GlobeIcon, CopyIcon, LayersIcon } from "../components/icons.slint";
 import { GuideContentView } from "guide_view.slint";
 
 // Studio-unified Project Hub sharing exact Monochrome Graphite tokens, crisp 8px/6px/4px radii,
@@ -34,6 +34,7 @@ export component ProjectHubScreen inherits Rectangle {
     callback open-import();
     callback open-video-tools();
     callback open-txt-tool();
+    callback open-batch-convert();
     callback toggle-language();
     callback open-settings();
     callback download-install-update();
@@ -625,6 +626,100 @@ export component ProjectHubScreen inherits Rectangle {
 
                     txt-ta := TouchArea {
                         clicked => { root.open-txt-tool(); }
+                    }
+                }
+
+                // Multi-File Batch Convert Strip Card (Subtitle Edit Flagship)
+                Rectangle {
+                    height: Math.max(62px, 62px * Math.min(1.14, Tokens.fs));
+                    border-radius: Tokens.radius-md;
+                    background: bc-hub-ta.pressed ? Tokens.bg-active : Tokens.bg-card;
+                    border-width: 1px;
+                    border-color: bc-hub-ta.pressed ? Tokens.qc-ok : Tokens.border-hairline;
+                    animate background, border-color { duration: 150ms; easing: cubic-bezier(0.2, 0.0, 0.0, 1.0); }
+
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 12px;
+
+                        if !root.is-persian: Rectangle {
+                            width: 36px;
+                            height: 36px;
+                            y: (parent.height - self.height) / 2;
+                            border-radius: Tokens.radius-sm;
+                            background: Tokens.bg-raised;
+                            border-width: 1px;
+                            border-color: Tokens.border-hairline;
+                            LayersIcon {
+                                width: 17px; height: 17px;
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                icon-color: Tokens.accent;
+                            }
+                        }
+
+                        if root.is-persian: ArrowIcon {
+                            width: 15px; height: 15px;
+                            left: true;
+                            y: (parent.height - self.height) / 2;
+                            icon-color: Tokens.text-muted;
+                        }
+
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            min-width: 0px;
+                            alignment: center;
+                            spacing: 2px;
+
+                            Text {
+                                text: root.is-persian ? "تبدیل دسته‌ای (Batch Convert)" : "Batch Convert";
+                                font-family: root.ui-font-family;
+                                font-size: 13.5px * Math.min(1.12, Tokens.fs);
+                                font-weight: 600;
+                                color: Tokens.text-primary;
+                                horizontal-alignment: root.is-persian ? right : left;
+                                overflow: elide;
+                            }
+
+                            Text {
+                                text: root.is-persian
+                                    ? "تبدیل فرمت · رفع خطا · ویراستار فارسی روی کل پوشه"
+                                    : "Multi-file format convert · Fix Errors · Persian ZWNJ";
+                                font-family: root.ui-font-family;
+                                font-size: 10.5px * Math.min(1.1, Tokens.fs);
+                                color: Tokens.text-secondary;
+                                overflow: elide;
+                                horizontal-alignment: root.is-persian ? right : left;
+                            }
+                        }
+
+                        if !root.is-persian: ArrowIcon {
+                            width: 15px; height: 15px;
+                            left: false;
+                            y: (parent.height - self.height) / 2;
+                            icon-color: Tokens.text-muted;
+                        }
+
+                        if root.is-persian: Rectangle {
+                            width: 36px;
+                            height: 36px;
+                            y: (parent.height - self.height) / 2;
+                            border-radius: Tokens.radius-sm;
+                            background: Tokens.bg-raised;
+                            border-width: 1px;
+                            border-color: Tokens.border-hairline;
+                            LayersIcon {
+                                width: 17px; height: 17px;
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                icon-color: Tokens.accent;
+                            }
+                        }
+                    }
+
+                    bc-hub-ta := TouchArea {
+                        clicked => { root.open-batch-convert(); }
                     }
                 }
 

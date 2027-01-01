@@ -20,8 +20,9 @@ use file_io::{
     BrowsePurpose, DirEntryItem, FileSearchResult, align_reference_texts, default_start_dir,
     export_subtitle_file, format_id_from_path_or_hint, format_subtitle_as_txt,
     format_subtitle_range_as_txt, import_subtitle_bytes, import_subtitle_bytes_with_hint,
-    import_subtitle_file, list_directory, quick_folders, save_subtitle_in_place,
-    search_files_in_dir, search_files_on_device,
+    import_subtitle_file, list_directory, pick_native_file, pick_native_folder,
+    pick_native_subtitle_files, quick_folders, save_subtitle_in_place, search_files_in_dir,
+    search_files_on_device,
 };
 use media_engine::{
     FrameFetcher, VideoProbe, extract_audio_waveform_window, extract_embedded_subtitle,
@@ -40,17 +41,22 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use sub_app_core::{
-    AccentColor, AppController, AppSettings, BulkStylePattern, BulkStyleSpec, CornerStyle,
-    CueStyleEnvelope, CueVisualStyle, LATIN_FONTS, ListDensity, MAX_RECENT_PROJECTS,
-    OverlayBgStyle, OverlaySizePreset, PERSIAN_FONTS, PlaybackQuality, RecentProject, ReleaseInfo,
-    SearchQuery, StageSizePreset, StyleFlag, TextDirection, ThemeMode, UiScalePreset, UiStyle,
-    WaveformTheme, apply_bulk_style, clear_all_cue_styles, clear_cue_inline_styles,
-    compute_cue_telemetry, compute_rich_video_overlay_at, count_broken_tag_cues,
-    count_bulk_matches, count_cues_using_style, cue_prefers_ass, delete_ass_style,
-    ensure_default_ass_style, extract_inheritable_ref_style, find_first_untranslated_cue,
-    format_subtitle_display_bidi, normalize_numerals, preset_ass_style,
+    AccentColor, AppController, AppSettings, BatchConvertRequest, BulkStylePattern, BulkStyleSpec,
+    CornerStyle, CueStyleEnvelope, CueVisualStyle, FixPreviewSummary, LATIN_FONTS, ListDensity,
+    MAX_RECENT_PROJECTS, OverlayBgStyle, OverlaySizePreset, PERSIAN_FONTS, PersianStudioConfig,
+    PlaybackQuality, RecentProject, ReleaseInfo, SE_FIX_RULES, SearchQuery, StageSizePreset,
+    StyleFlag, TextDirection, ThemeMode, UiScalePreset, UiStyle, WaveformTheme, apply_bridge_gaps,
+    apply_bulk_style, apply_change_casing, apply_duration_limits, apply_fix_common_errors,
+    apply_merge_rollup, apply_merge_short_lines, apply_persian_studio, apply_remove_formatting,
+    apply_remove_hi, apply_remove_interjections, apply_resample_ass, apply_sort_cues,
+    apply_split_long_lines, apply_two_point_sync, apply_unbreak_lines, clear_all_cue_styles,
+    clear_cue_inline_styles, compute_cue_telemetry, compute_rich_video_overlay_at,
+    compute_subtitle_stats, count_broken_tag_cues, count_bulk_matches, count_cues_using_style,
+    cue_prefers_ass, delete_ass_style, ensure_default_ass_style, extract_inheritable_ref_style,
+    find_first_untranslated_cue, fix_rule_preset_flags, format_subtitle_display_bidi,
+    normalize_numerals, preset_ass_style, preview_fix_common_errors, preview_persian_studio,
     readable_ui_color_for_theme, repair_all_broken_tags, repair_cue_tags, resolve_base_style,
-    resolve_goto_target, set_cue_alignment_with_base, set_cue_inline_color,
+    resolve_goto_target, run_batch_convert, set_cue_alignment_with_base, set_cue_inline_color,
     split_bidi_neutral_boundaries, stable_autosave_filename_with_ext, summarize_cue_row_style,
     sync_styles_from_reference, toggle_cue_style_flag, upsert_ass_style, upsert_recent_project,
 };
@@ -261,6 +267,14 @@ struct UiState {
     vt_keep_existing_subs: bool,
     vt_output_filename: String,
     vt_output_folder: PathBuf,
+    // Subtitle Edit Powerhouse state (Fix Common Errors, Persian Studio, Batch Convert, Desktop Audio & Double-click)
+    fix_rule_flags: Vec<bool>,
+    persian_cfg: PersianStudioConfig,
+    batch_inputs: Vec<PathBuf>,
+    batch_output_dir: Option<PathBuf>,
+    audio_volume_pct: i32,
+    audio_muted: bool,
+    last_clicked_cue: Option<(u64, std::time::Instant)>,
 }
 
 impl UiState {
@@ -396,6 +410,13 @@ impl UiState {
             vt_keep_existing_subs: true,
             vt_output_filename: String::new(),
             vt_output_folder: start_dir,
+            fix_rule_flags: fix_rule_preset_flags(0),
+            persian_cfg: PersianStudioConfig::default(),
+            batch_inputs: Vec::new(),
+            batch_output_dir: None,
+            audio_volume_pct: 100,
+            audio_muted: false,
+            last_clicked_cue: None,
         }
     }
 
@@ -2555,36 +2576,148 @@ fn parse_range_input(raw: &str, fallback: usize) -> usize {
     digits.parse::<usize>().ok().filter(|&v| v > 0).unwrap_or(fallback)
 }
 
-fn refresh_browser_ui(ui: &AppWindow, state: &UiState) {
-    let title = match state.browse_purpose {
+fn browse_purpose_title(purpose: BrowsePurpose, is_fa: bool) -> &'static str {
+    match purpose {
         BrowsePurpose::Video => {
-            if state.settings.ui_persian { "انتخاب فایل فیلم" } else { "Select video file" }
+            if is_fa { "انتخاب فایل فیلم" } else { "Select video file" }
         }
         BrowsePurpose::ReferenceSub => {
-            if state.settings.ui_persian { "انتخاب زیرنویس اصلی / مرجع" } else { "Select original / reference subtitle" }
+            if is_fa { "انتخاب زیرنویس اصلی / مرجع" } else { "Select original / reference subtitle" }
         }
         BrowsePurpose::TranslatedSub => {
-            if state.settings.ui_persian { "انتخاب زیرنویس ترجمه‌شده" } else { "Select translated subtitle" }
+            if is_fa { "انتخاب زیرنویس ترجمه‌شده" } else { "Select translated subtitle" }
         }
         BrowsePurpose::ExportFolder => {
-            if state.settings.ui_persian { "انتخاب پوشه خروجی" } else { "Select destination folder" }
+            if is_fa { "انتخاب پوشه خروجی" } else { "Select destination folder" }
         }
         BrowsePurpose::VideoToolInputVideo => {
-            if state.settings.ui_persian { "انتخاب ویدیو برای ابزار ویدیو" } else { "Select video for Video Tools" }
+            if is_fa { "انتخاب ویدیو برای ابزار ویدیو" } else { "Select video for Video Tools" }
         }
         BrowsePurpose::VideoToolInputSub => {
-            if state.settings.ui_persian { "انتخاب زیرنویس برای سافت‌ساب" } else { "Select subtitle for Softsub" }
+            if is_fa { "انتخاب زیرنویس برای سافت‌ساب" } else { "Select subtitle for Softsub" }
         }
         BrowsePurpose::VideoToolOutputFolder => {
-            if state.settings.ui_persian { "انتخاب پوشه ذخیره خروجی ویدیو" } else { "Select video output folder" }
+            if is_fa { "انتخاب پوشه ذخیره خروجی ویدیو" } else { "Select video output folder" }
         }
         BrowsePurpose::TxtToolInputSub => {
-            if state.settings.ui_persian { "انتخاب زیرنویس برای تبدیل به TXT" } else { "Select subtitle to convert to TXT" }
+            if is_fa { "انتخاب زیرنویس برای تبدیل به TXT" } else { "Select subtitle to convert to TXT" }
         }
         BrowsePurpose::TxtToolOutputFolder => {
-            if state.settings.ui_persian { "انتخاب پوشه ذخیره فایل TXT" } else { "Select TXT destination folder" }
+            if is_fa { "انتخاب پوشه ذخیره فایل TXT" } else { "Select TXT destination folder" }
         }
+        BrowsePurpose::BatchInputSub => {
+            if is_fa { "انتخاب فایل‌های زیرنویس برای تبدیل دسته‌ای" } else { "Select subtitle files for Batch Convert" }
+        }
+        BrowsePurpose::BatchInputFolder => {
+            if is_fa { "انتخاب پوشه زیرنویس‌ها برای تبدیل دسته‌ای" } else { "Select subtitle folder for Batch Convert" }
+        }
+        BrowsePurpose::BatchOutputFolder => {
+            if is_fa { "انتخاب پوشه خروجی تبدیل دسته‌ای" } else { "Select Batch Convert output folder" }
+        }
+    }
+}
+
+fn parse_i64_or(raw: &str, fallback: i64) -> i64 {
+    let norm = normalize_numerals(raw);
+    norm.trim().parse::<i64>().unwrap_or(fallback)
+}
+
+fn sync_fix_errors_ui(ui: &AppWindow, state: &UiState) {
+    let is_fa = state.settings.ui_persian;
+    let items: Vec<FixRuleItemData> = SE_FIX_RULES
+        .iter()
+        .enumerate()
+        .map(|(i, def)| FixRuleItemData {
+            index: i as i32,
+            label: SharedString::from(if is_fa { def.fa_label } else { def.en_label }),
+            enabled: state.fix_rule_flags.get(i).copied().unwrap_or(false),
+        })
+        .collect();
+    ui.set_fix_rules(ModelRc::new(VecModel::from(items)));
+    ui.set_fa_opt_letters(state.persian_cfg.normalize_letters);
+    ui.set_fa_opt_prefixes(state.persian_cfg.fix_zwnj_prefixes);
+    ui.set_fa_opt_joined_mi(state.persian_cfg.fix_joined_mi);
+    ui.set_fa_opt_suffixes(state.persian_cfg.fix_zwnj_suffixes);
+    ui.set_fa_opt_compounds(state.persian_cfg.fix_zwnj_compounds);
+    ui.set_fa_opt_punct(state.persian_cfg.fix_punctuation);
+    ui.set_fa_opt_spacing(state.persian_cfg.fix_spacing);
+    ui.set_fa_opt_guillemets(state.persian_cfg.convert_quotes_to_guillemets);
+    ui.set_fa_opt_kashida(state.persian_cfg.strip_kashida);
+    ui.set_fa_opt_ezafe_mode(state.persian_cfg.ezafe_mode);
+    ui.set_fa_opt_digit_mode(state.persian_cfg.digit_mode);
+}
+
+fn sync_fix_preview_ui(ui: &AppWindow, summary: &FixPreviewSummary) {
+    ui.set_fix_preview_total(summary.total_changes as i32);
+    let rows: Vec<FixPreviewItemData> = summary
+        .rows
+        .iter()
+        .map(|r| FixPreviewItemData {
+            cue_number: r.cue_number as i32,
+            rule_label: SharedString::from(r.rule_label.as_str()),
+            before: SharedString::from(r.before.as_str()),
+            after: SharedString::from(r.after.as_str()),
+        })
+        .collect();
+    ui.set_fix_preview_rows(ModelRc::new(VecModel::from(rows)));
+}
+
+fn sync_se_tools_stats_ui(ui: &AppWindow, state: &UiState) {
+    let fmt_lbl = if state.project_format.is_empty() {
+        "SRT"
+    } else {
+        state.project_format.as_str()
     };
+    let enc_lbl = state.disk_sub_encoding.name();
+    let st = compute_subtitle_stats(&state.ctrl.subtitle, &state.ctrl.qc_profile, fmt_lbl, enc_lbl);
+    let fmt_sec = |ms: i64| format!("{:.2}s", (ms.max(0) as f64) / 1000.0);
+    let fmt_span = |ms: i64| {
+        let secs = (ms.max(0) / 1000) as u64;
+        let h = secs / 3600;
+        let m = (secs % 3600) / 60;
+        let s = secs % 60;
+        format!("{h:02}:{m:02}:{s:02}")
+    };
+    ui.set_sub_stats(SubtitleStatsData {
+        total_cues: st.total_cues as i32,
+        total_lines: st.total_lines as i32,
+        total_words: st.total_words as i32,
+        total_chars: st.total_chars as i32,
+        empty_cues: st.empty_cues as i32,
+        overlap_count: st.overlap_count as i32,
+        avg_cps: SharedString::from(format!("{:.1}", st.avg_cps)),
+        max_cps: SharedString::from(format!("{:.1}", st.max_cps)),
+        avg_dur: SharedString::from(fmt_sec(st.avg_duration_ms)),
+        min_dur: SharedString::from(fmt_sec(st.min_duration_ms)),
+        max_dur: SharedString::from(fmt_sec(st.max_duration_ms)),
+        total_span: SharedString::from(fmt_span(st.total_span_ms)),
+        max_cpl: st.max_cpl as i32,
+        qc_errors: st.qc_errors as i32,
+        qc_warnings: st.qc_warnings as i32,
+        ass_res: SharedString::from(st.ass_res_label),
+        format_label: SharedString::from(st.format_label),
+        encoding_label: SharedString::from(st.encoding_label),
+    });
+}
+
+fn sync_batch_inputs_ui(ui: &AppWindow, state: &UiState) {
+    let items: Vec<SharedString> = state
+        .batch_inputs
+        .iter()
+        .map(|p| SharedString::from(p.to_string_lossy().as_ref()))
+        .collect();
+    ui.set_batch_inputs(ModelRc::new(VecModel::from(items)));
+    ui.set_batch_output_dir(SharedString::from(
+        state
+            .batch_output_dir
+            .as_ref()
+            .map(|p| p.to_string_lossy().to_string())
+            .unwrap_or_default(),
+    ));
+}
+
+fn refresh_browser_ui(ui: &AppWindow, state: &UiState) {
+    let title = browse_purpose_title(state.browse_purpose, state.settings.ui_persian);
     ui.set_browser_title(SharedString::from(title));
     ui.set_browser_folder_mode(state.browse_purpose.is_folder_mode());
     ui.set_browser_dir(SharedString::from(state.browser_dir.to_string_lossy().as_ref()));
@@ -3004,6 +3137,10 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
                 number: num as i32,
                 start_tc: SharedString::from(fmt_tc(cue.start.as_millis_rounded())),
                 end_tc: SharedString::from(fmt_tc(cue.end.as_millis_rounded())),
+                dur_text: SharedString::from(format!(
+                    "{:.1}s",
+                    (cue.duration().as_millis_rounded().max(0) as f64) / 1000.0
+                )),
                 cps_text: SharedString::from(format!("{:.1}", tel.cps)),
                 text: SharedString::from(display_text),
                 line_count: row_style.line_count as i32,
@@ -3261,6 +3398,8 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
     ui.set_vt_output_folder(SharedString::from(
         state.vt_output_folder.to_string_lossy().as_ref(),
     ));
+    ui.set_audio_volume_pct(state.audio_volume_pct);
+    ui.set_audio_muted(state.audio_muted);
 
     if let Some((idx, cue)) = state
         .ctrl
@@ -6416,6 +6555,8 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
     }
 
     // File Browser openers for Video / Reference Sub / Translated Sub / Export Folder
+    // Uses native Windows/macOS OS Explorer dialogs (`rfd`) when available, falling back
+    // seamlessly to the built-in `FileBrowserSheet` on Android & Linux.
     macro_rules! open_browser_for {
         ($cb:ident, $purpose:expr) => {{
             let st = Rc::clone(&state);
@@ -6424,9 +6565,42 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             ui.$cb(move || {
                 let _ = ensure_android_storage_access();
                 bsg.fetch_add(1, Ordering::SeqCst);
-                let mut s = st.borrow_mut();
-                s.browse_purpose = $purpose;
-                s.browser_search_query.clear();
+                let (title, start_dir) = {
+                    let mut s = st.borrow_mut();
+                    s.browse_purpose = $purpose;
+                    s.browser_search_query.clear();
+                    (
+                        browse_purpose_title($purpose, s.settings.ui_persian),
+                        s.browser_dir.clone(),
+                    )
+                };
+                if $purpose.is_folder_mode() {
+                    if let Some(picked) = pick_native_folder(title, &start_dir) {
+                        if let Some(folder) = picked {
+                            st.borrow_mut().browser_dir = folder.clone();
+                            if let Some(u) = uw.upgrade() {
+                                u.invoke_browser_confirm_folder(SharedString::from(
+                                    folder.to_string_lossy().as_ref(),
+                                ));
+                            }
+                        }
+                        return;
+                    }
+                } else if let Some(picked) = pick_native_file(title, $purpose, &start_dir) {
+                    if let Some(file) = picked {
+                        if let Some(parent) = file.parent() {
+                            st.borrow_mut().browser_dir = parent.to_path_buf();
+                        }
+                        if let Some(u) = uw.upgrade() {
+                            u.invoke_browser_select_entry(
+                                SharedString::from(file.to_string_lossy().as_ref()),
+                                false,
+                            );
+                        }
+                    }
+                    return;
+                }
+                let s = st.borrow();
                 if let Some(u) = uw.upgrade() {
                     u.set_browser_search_busy(false);
                     u.set_browser_search_status(SharedString::from(""));
@@ -7126,6 +7300,15 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 BrowsePurpose::TxtToolOutputFolder => {
                     s.txt_tool_output_folder = PathBuf::from(folder.as_str());
                 }
+                BrowsePurpose::BatchInputFolder => {
+                    let p = PathBuf::from(folder.as_str());
+                    if !s.batch_inputs.contains(&p) {
+                        s.batch_inputs.push(p);
+                    }
+                }
+                BrowsePurpose::BatchOutputFolder => {
+                    s.batch_output_dir = Some(PathBuf::from(folder.as_str()));
+                }
                 _ => {
                     s.export_folder = PathBuf::from(folder.as_str());
                 }
@@ -7134,6 +7317,12 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 u.set_browser_open(false);
                 if s.browse_purpose == BrowsePurpose::TxtToolOutputFolder {
                     refresh_txt_tool_ui(&u, &s, false);
+                }
+                if matches!(
+                    s.browse_purpose,
+                    BrowsePurpose::BatchInputFolder | BrowsePurpose::BatchOutputFolder
+                ) {
+                    sync_batch_inputs_ui(&u, &s);
                 }
                 sync_to_window(&u, &s);
             }
@@ -7475,9 +7664,21 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                         }
                     }
                 }
+                BrowsePurpose::BatchInputSub => {
+                    let mut s = st.borrow_mut();
+                    if !s.batch_inputs.contains(&path) {
+                        s.batch_inputs.push(path);
+                    }
+                    if let Some(u) = uw.upgrade() {
+                        u.set_browser_open(false);
+                        sync_batch_inputs_ui(&u, &s);
+                    }
+                }
                 BrowsePurpose::ExportFolder
                 | BrowsePurpose::VideoToolOutputFolder
-                | BrowsePurpose::TxtToolOutputFolder => {}
+                | BrowsePurpose::TxtToolOutputFolder
+                | BrowsePurpose::BatchInputFolder
+                | BrowsePurpose::BatchOutputFolder => {}
             }
         });
     }
@@ -7794,6 +7995,10 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                     let exported_fmt = match s.export_format_idx {
                         1 => "ass",
                         2 => "vtt",
+                        4 => "ttml",
+                        5 => "ebu-stl",
+                        6 => "sbv",
+                        7 => "json",
                         _ => "srt",
                     };
                     let exported_enc = match s.export_encoding_idx {
@@ -8206,6 +8411,24 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             }
 
             // Layer 2: Open modal sheets in strict top-to-bottom ui/main.slint z-order
+            if u.get_batch_convert_open() {
+                s.last_home_back = None;
+                u.set_batch_convert_open(false);
+                u.invoke_focus_root();
+                return true;
+            }
+            if u.get_se_tools_open() {
+                s.last_home_back = None;
+                u.set_se_tools_open(false);
+                u.invoke_focus_root();
+                return true;
+            }
+            if u.get_fix_errors_open() {
+                s.last_home_back = None;
+                u.set_fix_errors_open(false);
+                u.invoke_focus_root();
+                return true;
+            }
             if u.get_txt_tool_open() {
                 s.last_home_back = None;
                 u.set_txt_tool_open(false);
@@ -8579,12 +8802,24 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         let uw = ui_weak.clone();
         ui.on_select_cue(move |id| {
             let mut s = st.borrow_mut();
+            let now = std::time::Instant::now();
+            let is_double_click = matches!(
+                s.last_clicked_cue,
+                Some((prev_id, prev_t))
+                    if prev_id == id as u64 && now.duration_since(prev_t) < std::time::Duration::from_millis(380)
+            );
+            s.last_clicked_cue = if is_double_click { None } else { Some((id as u64, now)) };
             s.active_cue_id = id as u64;
             s.text_edit_checkpoint_cue = None;
+            let mut cue_bounds = None;
             if let Some(c) = s.ctrl.subtitle.cues.iter().find(|c| c.id == s.active_cue_id) {
                 s.playhead_ms = c.start.as_millis_rounded();
+                cue_bounds = Some((c.start.as_millis_rounded(), c.end.as_millis_rounded()));
             }
-            if s.is_playing {
+            if is_double_click && let Some(vp) = s.video_path.clone() {
+                let (st_ms, en_ms) = cue_bounds.unwrap_or((s.playhead_ms, s.playhead_ms + 2000));
+                start_playback_session(&mut s, &pb, vp, st_ms, Some(en_ms.max(st_ms + 200)));
+            } else if s.is_playing {
                 if let Some(vp) = s.video_path.clone() {
                     let ph = s.playhead_ms;
                     start_playback_session(&mut s, &pb, vp, ph, None);
@@ -10755,6 +10990,1168 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                     if committed { TOAST_OK } else { TOAST_INFO },
                 );
             }
+        });
+    }
+
+    // ── Desktop Audio Volume / Mute & Inline Cue Operations ──────────────────
+    {
+        let st = Rc::clone(&state);
+        let pb = Rc::clone(&playback);
+        let uw = ui_weak.clone();
+        ui.on_toggle_mute(move || {
+            let mut s = st.borrow_mut();
+            s.audio_muted = pb.toggle_mute();
+            if let Some(u) = uw.upgrade() {
+                u.set_audio_muted(s.audio_muted);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let pb = Rc::clone(&playback);
+        let uw = ui_weak.clone();
+        ui.on_step_volume(move |delta| {
+            let mut s = st.borrow_mut();
+            let next = (s.audio_volume_pct + delta).clamp(0, 100);
+            s.audio_volume_pct = next;
+            pb.set_volume_pct(next as u32);
+            if next > 0 && s.audio_muted {
+                s.audio_muted = pb.toggle_mute();
+            }
+            if let Some(u) = uw.upgrade() {
+                u.set_audio_volume_pct(s.audio_volume_pct);
+                u.set_audio_muted(s.audio_muted);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_move_word_up(move || {
+            let mut s = st.borrow_mut();
+            let Some(idx) = s.ctrl.subtitle.cues.iter().position(|c| c.id == s.active_cue_id) else {
+                return;
+            };
+            if s.ctrl.move_word_up_cue(idx) {
+                s.mark_dirty();
+                if let Some(u) = uw.upgrade() {
+                    sync_to_window(&u, &s);
+                }
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_move_word_down(move || {
+            let mut s = st.borrow_mut();
+            let Some(idx) = s.ctrl.subtitle.cues.iter().position(|c| c.id == s.active_cue_id) else {
+                return;
+            };
+            if s.ctrl.move_word_down_cue(idx) {
+                s.mark_dirty();
+                if let Some(u) = uw.upgrade() {
+                    sync_to_window(&u, &s);
+                }
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_merge_next_cue(move || {
+            let mut s = st.borrow_mut();
+            let is_fa = s.settings.ui_persian;
+            if s.lock_timing {
+                if let Some(u) = uw.upgrade() {
+                    show_locked_toast(&u, is_fa);
+                }
+                return;
+            }
+            let Some(idx) = s.ctrl.subtitle.cues.iter().position(|c| c.id == s.active_cue_id) else {
+                return;
+            };
+            if s.ctrl.merge_next(idx, false).is_ok() {
+                s.mark_dirty();
+                if let Some(u) = uw.upgrade() {
+                    sync_to_window(&u, &s);
+                    show_toast(
+                        &u,
+                        if is_fa { "با خط بعدی ادغام شد" } else { "Merged with next cue" },
+                        TOAST_OK,
+                    );
+                }
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_insert_cue_before(move || {
+            let mut s = st.borrow_mut();
+            let is_fa = s.settings.ui_persian;
+            if s.lock_timing {
+                if let Some(u) = uw.upgrade() {
+                    show_locked_toast(&u, is_fa);
+                }
+                return;
+            }
+            let idx = s
+                .ctrl
+                .subtitle
+                .cues
+                .iter()
+                .position(|c| c.id == s.active_cue_id)
+                .unwrap_or(0);
+            let new_id = s.ctrl.insert_cue_before(idx);
+            s.active_cue_id = new_id;
+            if let Some(c) = s.ctrl.subtitle.cues.iter().find(|c| c.id == new_id) {
+                s.playhead_ms = c.start.as_millis_rounded();
+            }
+            s.mark_dirty();
+            if let Some(u) = uw.upgrade() {
+                sync_to_window(&u, &s);
+                request_browse_scroll_to_active(&u, &mut s);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_duplicate_active_cue(move || {
+            let mut s = st.borrow_mut();
+            let is_fa = s.settings.ui_persian;
+            if s.lock_timing {
+                if let Some(u) = uw.upgrade() {
+                    show_locked_toast(&u, is_fa);
+                }
+                return;
+            }
+            let Some(idx) = s.ctrl.subtitle.cues.iter().position(|c| c.id == s.active_cue_id) else {
+                return;
+            };
+            if let Some(new_id) = s.ctrl.duplicate_cue(idx) {
+                s.active_cue_id = new_id;
+                s.mark_dirty();
+                if let Some(u) = uw.upgrade() {
+                    sync_to_window(&u, &s);
+                    request_browse_scroll_to_active(&u, &mut s);
+                }
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_delete_active_cue(move || {
+            let mut s = st.borrow_mut();
+            let is_fa = s.settings.ui_persian;
+            if s.lock_timing {
+                if let Some(u) = uw.upgrade() {
+                    show_locked_toast(&u, is_fa);
+                }
+                return;
+            }
+            let active = s.active_cue_id;
+            if let Some(next_id) = s.ctrl.delete_cue(active) {
+                s.active_cue_id = next_id;
+                s.mark_dirty();
+            } else if !s.ctrl.subtitle.cues.is_empty() || active != 0 {
+                s.active_cue_id = 0;
+                s.mark_dirty();
+            }
+            if let Some(u) = uw.upgrade() {
+                sync_to_window(&u, &s);
+            }
+        });
+    }
+
+    // ── Two-Point / Visual Sync (Subtitle Edit Point Sync) ───────────────────
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_sync_capture_point(move |slot| {
+            let s = st.borrow();
+            let cue_tc = s
+                .ctrl
+                .subtitle
+                .cues
+                .iter()
+                .find(|c| c.id == s.active_cue_id)
+                .map(|c| fmt_tc(c.start.as_millis_rounded()))
+                .unwrap_or_else(|| "00:00:00,000".to_string());
+            let ph_tc = fmt_tc(s.playhead_ms);
+            if let Some(u) = uw.upgrade() {
+                match slot {
+                    0 => u.set_sync_pt1_orig(SharedString::from(cue_tc)),
+                    1 => u.set_sync_pt1_target(SharedString::from(ph_tc)),
+                    2 => u.set_sync_pt2_orig(SharedString::from(cue_tc)),
+                    _ => u.set_sync_pt2_target(SharedString::from(ph_tc)),
+                }
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let pb = Rc::clone(&playback);
+        let uw = ui_weak.clone();
+        ui.on_sync_apply_two_point(move |o1, t1, o2, t2| {
+            let mut s = st.borrow_mut();
+            let is_fa = s.settings.ui_persian;
+            if s.lock_timing {
+                if let Some(u) = uw.upgrade() {
+                    show_locked_toast(&u, is_fa);
+                }
+                return;
+            }
+            match apply_two_point_sync(&mut s.ctrl, o1.as_str(), t1.as_str(), o2.as_str(), t2.as_str()) {
+                Ok((scale, offset_ms)) => {
+                    s.mark_dirty();
+                    if let Some(c) = s.ctrl.subtitle.cues.iter().find(|c| c.id == s.active_cue_id) {
+                        s.playhead_ms = c.start.as_millis_rounded();
+                    }
+                    if s.is_playing {
+                        if let Some(vp) = s.video_path.clone() {
+                            let ph = s.playhead_ms;
+                            start_playback_session(&mut s, &pb, vp, ph, None);
+                        }
+                    } else if let Some(ref vp) = s.video_path {
+                        spawn_video_frame_fetch(uw.clone(), vp.clone(), s.playhead_ms, s.video_w, s.video_h);
+                    }
+                    let msg = if is_fa {
+                        format!("سینک دو نقطه‌ای اعمال شد (ضریب {scale:.5} · آفست {offset_ms:+}ms)")
+                    } else {
+                        format!("Point Sync applied (scale {scale:.5} · offset {offset_ms:+} ms)")
+                    };
+                    if let Some(u) = uw.upgrade() {
+                        u.set_sync_is_error(false);
+                        u.set_sync_status(SharedString::from(msg.as_str()));
+                        sync_to_window(&u, &s);
+                        show_toast(&u, msg, TOAST_OK);
+                    }
+                }
+                Err(e) => {
+                    if let Some(u) = uw.upgrade() {
+                        u.set_sync_is_error(true);
+                        u.set_sync_status(SharedString::from(e.as_str()));
+                        show_toast(&u, e, TOAST_ERR);
+                    }
+                }
+            }
+        });
+    }
+
+    // ── Fix Common Errors & Persian ZWNJ Studio Callbacks ────────────────────
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_open_fix_errors(move |tab| {
+            let s = st.borrow();
+            if let Some(u) = uw.upgrade() {
+                u.set_fix_errors_tab(tab.clamp(0, 1));
+                u.set_fix_status_msg(SharedString::from(""));
+                u.set_fix_status_ok(false);
+                sync_fix_errors_ui(&u, &s);
+                let prev = if tab == 1 {
+                    preview_persian_studio(&s.ctrl.subtitle, &s.persian_cfg, s.settings.ui_persian)
+                } else {
+                    preview_fix_common_errors(
+                        &s.ctrl.subtitle,
+                        &s.fix_rule_flags,
+                        &s.ctrl.qc_profile,
+                        s.settings.ui_persian,
+                    )
+                };
+                sync_fix_preview_ui(&u, &prev);
+                u.set_fix_errors_open(true);
+            }
+        });
+    }
+    {
+        let uw = ui_weak.clone();
+        ui.on_close_fix_errors(move || {
+            if let Some(u) = uw.upgrade() {
+                u.set_fix_errors_open(false);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_fix_set_tab(move |tab| {
+            let s = st.borrow();
+            if let Some(u) = uw.upgrade() {
+                u.set_fix_errors_tab(tab.clamp(0, 1));
+                u.set_fix_status_msg(SharedString::from(""));
+                let prev = if tab == 1 {
+                    preview_persian_studio(&s.ctrl.subtitle, &s.persian_cfg, s.settings.ui_persian)
+                } else {
+                    preview_fix_common_errors(
+                        &s.ctrl.subtitle,
+                        &s.fix_rule_flags,
+                        &s.ctrl.qc_profile,
+                        s.settings.ui_persian,
+                    )
+                };
+                sync_fix_preview_ui(&u, &prev);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_fix_toggle_rule(move |idx| {
+            let mut s = st.borrow_mut();
+            if let Some(flag) = s.fix_rule_flags.get_mut(idx as usize) {
+                *flag = !*flag;
+            }
+            if let Some(u) = uw.upgrade() {
+                sync_fix_errors_ui(&u, &s);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_fix_apply_rule_preset(move |preset| {
+            let mut s = st.borrow_mut();
+            s.fix_rule_flags = fix_rule_preset_flags(preset);
+            if let Some(u) = uw.upgrade() {
+                sync_fix_errors_ui(&u, &s);
+                let prev = preview_fix_common_errors(
+                    &s.ctrl.subtitle,
+                    &s.fix_rule_flags,
+                    &s.ctrl.qc_profile,
+                    s.settings.ui_persian,
+                );
+                sync_fix_preview_ui(&u, &prev);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_fix_preview_common(move || {
+            let s = st.borrow();
+            let prev = preview_fix_common_errors(
+                &s.ctrl.subtitle,
+                &s.fix_rule_flags,
+                &s.ctrl.qc_profile,
+                s.settings.ui_persian,
+            );
+            if let Some(u) = uw.upgrade() {
+                sync_fix_preview_ui(&u, &prev);
+                let msg = if s.settings.ui_persian {
+                    format!("{} مورد اصلاح پیشنهادی پیدا شد.", prev.total_changes)
+                } else {
+                    format!("Found {} proposed fix(es).", prev.total_changes)
+                };
+                u.set_fix_status_ok(prev.total_changes > 0);
+                u.set_fix_status_msg(SharedString::from(msg));
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_fix_apply_common(move || {
+            let mut s = st.borrow_mut();
+            let is_fa = s.settings.ui_persian;
+            let flags = s.fix_rule_flags.clone();
+            let n = apply_fix_common_errors(&mut s.ctrl, &flags);
+            if n > 0 {
+                s.mark_dirty();
+            }
+            if let Some(u) = uw.upgrade() {
+                let prev = preview_fix_common_errors(
+                    &s.ctrl.subtitle,
+                    &s.fix_rule_flags,
+                    &s.ctrl.qc_profile,
+                    is_fa,
+                );
+                sync_fix_preview_ui(&u, &prev);
+                let msg = if n > 0 {
+                    if is_fa {
+                        format!("{n} خطا با موفقیت اصلاح شد (قابل بازگشت با Undo)")
+                    } else {
+                        format!("Applied {n} fix(es) (undoable with Ctrl+Z)")
+                    }
+                } else if is_fa {
+                    "هیچ خطایی برای قوانین انتخاب‌شده یافت نشد".to_string()
+                } else {
+                    "No issues found for selected rules".to_string()
+                };
+                u.set_fix_status_ok(n > 0);
+                u.set_fix_status_msg(SharedString::from(msg.as_str()));
+                sync_to_window(&u, &s);
+                if n > 0 {
+                    show_toast(&u, msg, TOAST_OK);
+                }
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_fix_apply_persian_preset(move |preset| {
+            let mut s = st.borrow_mut();
+            s.persian_cfg = PersianStudioConfig::from_preset(preset);
+            if let Some(u) = uw.upgrade() {
+                sync_fix_errors_ui(&u, &s);
+                let prev = preview_persian_studio(&s.ctrl.subtitle, &s.persian_cfg, s.settings.ui_persian);
+                sync_fix_preview_ui(&u, &prev);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_fix_toggle_fa_opt(move |opt| {
+            let mut s = st.borrow_mut();
+            match opt {
+                0 => s.persian_cfg.normalize_letters = !s.persian_cfg.normalize_letters,
+                1 => s.persian_cfg.fix_zwnj_prefixes = !s.persian_cfg.fix_zwnj_prefixes,
+                2 => s.persian_cfg.fix_joined_mi = !s.persian_cfg.fix_joined_mi,
+                3 => s.persian_cfg.fix_zwnj_suffixes = !s.persian_cfg.fix_zwnj_suffixes,
+                4 => s.persian_cfg.fix_zwnj_compounds = !s.persian_cfg.fix_zwnj_compounds,
+                5 => s.persian_cfg.fix_punctuation = !s.persian_cfg.fix_punctuation,
+                6 => s.persian_cfg.fix_spacing = !s.persian_cfg.fix_spacing,
+                7 => s.persian_cfg.convert_quotes_to_guillemets = !s.persian_cfg.convert_quotes_to_guillemets,
+                8 => s.persian_cfg.strip_kashida = !s.persian_cfg.strip_kashida,
+                _ => {}
+            }
+            if let Some(u) = uw.upgrade() {
+                sync_fix_errors_ui(&u, &s);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_fix_set_fa_ezafe(move |m| {
+            let mut s = st.borrow_mut();
+            s.persian_cfg.ezafe_mode = m.clamp(0, 2);
+            if let Some(u) = uw.upgrade() {
+                sync_fix_errors_ui(&u, &s);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_fix_set_fa_digits(move |m| {
+            let mut s = st.borrow_mut();
+            s.persian_cfg.digit_mode = m.clamp(0, 2);
+            if let Some(u) = uw.upgrade() {
+                sync_fix_errors_ui(&u, &s);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_fix_preview_persian(move || {
+            let s = st.borrow();
+            let prev = preview_persian_studio(&s.ctrl.subtitle, &s.persian_cfg, s.settings.ui_persian);
+            if let Some(u) = uw.upgrade() {
+                sync_fix_preview_ui(&u, &prev);
+                let msg = if s.settings.ui_persian {
+                    format!("{} خط قابل ویراستاری فارسی است.", prev.total_changes)
+                } else {
+                    format!("Found {} cue(s) to polish.", prev.total_changes)
+                };
+                u.set_fix_status_ok(prev.total_changes > 0);
+                u.set_fix_status_msg(SharedString::from(msg));
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_fix_apply_persian(move || {
+            let mut s = st.borrow_mut();
+            let is_fa = s.settings.ui_persian;
+            let cfg = s.persian_cfg.clone();
+            let n = apply_persian_studio(&mut s.ctrl, &cfg);
+            if n > 0 {
+                s.mark_dirty();
+            }
+            if let Some(u) = uw.upgrade() {
+                let prev = preview_persian_studio(&s.ctrl.subtitle, &s.persian_cfg, is_fa);
+                sync_fix_preview_ui(&u, &prev);
+                let msg = if n > 0 {
+                    if is_fa {
+                        format!("ویراستاری فارسی روی {n} خط اعمال شد")
+                    } else {
+                        format!("Polished Persian orthography on {n} cue(s)")
+                    }
+                } else if is_fa {
+                    "متن فارسی از قبل استاندارد و تمیز است".to_string()
+                } else {
+                    "Subtitle is already clean".to_string()
+                };
+                u.set_fix_status_ok(n > 0);
+                u.set_fix_status_msg(SharedString::from(msg.as_str()));
+                sync_to_window(&u, &s);
+                if n > 0 {
+                    show_toast(&u, msg, TOAST_OK);
+                }
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_fix_jump_to_cue_number(move |num| {
+            let mut s = st.borrow_mut();
+            let idx = (num.max(1) as usize).saturating_sub(1);
+            if let Some(c) = s.ctrl.subtitle.cues.get(idx) {
+                s.active_cue_id = c.id;
+                s.playhead_ms = c.start.as_millis_rounded();
+            }
+            if let Some(u) = uw.upgrade() {
+                u.set_fix_errors_open(false);
+                sync_to_window(&u, &s);
+                request_browse_scroll_to_active(&u, &mut s);
+            }
+        });
+    }
+
+    // ── Subtitle Edit Pro Tools & Statistics Callbacks ───────────────────────
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_open_se_tools(move |tab| {
+            let s = st.borrow();
+            if let Some(u) = uw.upgrade() {
+                u.set_se_tools_tab(tab.clamp(0, 3));
+                u.set_se_tools_status(SharedString::from(""));
+                u.set_se_tools_ok(false);
+                sync_se_tools_stats_ui(&u, &s);
+                u.set_se_tools_open(true);
+            }
+        });
+    }
+    {
+        let uw = ui_weak.clone();
+        ui.on_close_se_tools(move || {
+            if let Some(u) = uw.upgrade() {
+                u.set_se_tools_open(false);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_se_tools_set_tab(move |tab| {
+            let s = st.borrow();
+            if let Some(u) = uw.upgrade() {
+                u.set_se_tools_tab(tab.clamp(0, 3));
+                if tab == 3 {
+                    sync_se_tools_stats_ui(&u, &s);
+                }
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_se_tools_duration_limits(move |mn, mx, g| {
+            let mut s = st.borrow_mut();
+            let is_fa = s.settings.ui_persian;
+            if s.lock_timing {
+                if let Some(u) = uw.upgrade() {
+                    show_locked_toast(&u, is_fa);
+                }
+                return;
+            }
+            let n = apply_duration_limits(
+                &mut s.ctrl,
+                parse_i64_or(mn.as_str(), 1000),
+                parse_i64_or(mx.as_str(), 7000),
+                parse_i64_or(g.as_str(), 40),
+            );
+            if n > 0 {
+                s.mark_dirty();
+            }
+            let msg = if is_fa {
+                format!("مدت نمایش {n} خط تنظیم شد")
+            } else {
+                format!("Adjusted duration on {n} cue(s)")
+            };
+            if let Some(u) = uw.upgrade() {
+                u.set_se_tools_ok(n > 0);
+                u.set_se_tools_status(SharedString::from(msg.as_str()));
+                sync_se_tools_stats_ui(&u, &s);
+                sync_to_window(&u, &s);
+                if n > 0 {
+                    show_toast(&u, msg, TOAST_OK);
+                }
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_se_tools_bridge_gaps(move |mx, tg| {
+            let mut s = st.borrow_mut();
+            let is_fa = s.settings.ui_persian;
+            if s.lock_timing {
+                if let Some(u) = uw.upgrade() {
+                    show_locked_toast(&u, is_fa);
+                }
+                return;
+            }
+            let n = apply_bridge_gaps(
+                &mut s.ctrl,
+                parse_i64_or(mx.as_str(), 250),
+                parse_i64_or(tg.as_str(), 40),
+            );
+            if n > 0 {
+                s.mark_dirty();
+            }
+            let msg = if is_fa {
+                format!("فاصله کوتاه {n} خط بسته شد")
+            } else {
+                format!("Bridged {n} short gap(s)")
+            };
+            if let Some(u) = uw.upgrade() {
+                u.set_se_tools_ok(n > 0);
+                u.set_se_tools_status(SharedString::from(msg.as_str()));
+                sync_se_tools_stats_ui(&u, &s);
+                sync_to_window(&u, &s);
+                if n > 0 {
+                    show_toast(&u, msg, TOAST_OK);
+                }
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_se_tools_remove_hi(move |brackets, parens, music, speaker, upper_only, interj| {
+            let mut s = st.borrow_mut();
+            let is_fa = s.settings.ui_persian;
+            let opts = subcore::tools::RemoveHiOptions {
+                remove_square_brackets: brackets,
+                remove_parentheses: parens,
+                remove_music_lines: music,
+                remove_speaker_before_colon: speaker,
+                only_uppercase_speakers: upper_only,
+                remove_interjections: interj,
+                remove_empty_cues: true,
+            };
+            let n = apply_remove_hi(&mut s.ctrl, &opts);
+            if n > 0 {
+                s.mark_dirty();
+            }
+            let msg = if is_fa {
+                format!("پاک‌سازی SDH/HI روی {n} خط انجام شد")
+            } else {
+                format!("Cleaned HI / SDH annotations across {n} cue(s)")
+            };
+            if let Some(u) = uw.upgrade() {
+                u.set_se_tools_ok(n > 0);
+                u.set_se_tools_status(SharedString::from(msg.as_str()));
+                sync_se_tools_stats_ui(&u, &s);
+                sync_to_window(&u, &s);
+                if n > 0 {
+                    show_toast(&u, msg, TOAST_OK);
+                }
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_se_tools_merge_short(move |gap_s, cpl_s, cont| {
+            let mut s = st.borrow_mut();
+            let is_fa = s.settings.ui_persian;
+            if s.lock_timing {
+                if let Some(u) = uw.upgrade() {
+                    show_locked_toast(&u, is_fa);
+                }
+                return;
+            }
+            let n = apply_merge_short_lines(
+                &mut s.ctrl,
+                parse_i64_or(gap_s.as_str(), 400),
+                parse_i64_or(cpl_s.as_str(), 42).max(15) as usize,
+                cont,
+            );
+            if n > 0 {
+                s.mark_dirty();
+            }
+            let msg = if is_fa {
+                format!("{n} خط کوتاه ادغام شد")
+            } else {
+                format!("Merged {n} short line(s)")
+            };
+            if let Some(u) = uw.upgrade() {
+                u.set_se_tools_ok(n > 0);
+                u.set_se_tools_status(SharedString::from(msg.as_str()));
+                sync_se_tools_stats_ui(&u, &s);
+                sync_to_window(&u, &s);
+                if n > 0 {
+                    show_toast(&u, msg, TOAST_OK);
+                }
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_se_tools_merge_rollup(move || {
+            let mut s = st.borrow_mut();
+            let is_fa = s.settings.ui_persian;
+            if s.lock_timing {
+                if let Some(u) = uw.upgrade() {
+                    show_locked_toast(&u, is_fa);
+                }
+                return;
+            }
+            let n = apply_merge_rollup(&mut s.ctrl, 300);
+            if n > 0 {
+                s.mark_dirty();
+            }
+            let msg = if is_fa {
+                format!("{n} خط Roll-Up / تکراری ادغام شد")
+            } else {
+                format!("Merged {n} roll-up / duplicate cue(s)")
+            };
+            if let Some(u) = uw.upgrade() {
+                u.set_se_tools_ok(n > 0);
+                u.set_se_tools_status(SharedString::from(msg.as_str()));
+                sync_se_tools_stats_ui(&u, &s);
+                sync_to_window(&u, &s);
+                if n > 0 {
+                    show_toast(&u, msg, TOAST_OK);
+                }
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_se_tools_split_long(move |cpl_s| {
+            let mut s = st.borrow_mut();
+            let is_fa = s.settings.ui_persian;
+            if s.lock_timing {
+                if let Some(u) = uw.upgrade() {
+                    show_locked_toast(&u, is_fa);
+                }
+                return;
+            }
+            let cpl = parse_i64_or(cpl_s.as_str(), 42).max(15) as usize;
+            let min_gap = s.ctrl.qc_profile.min_gap_ms;
+            let n = apply_split_long_lines(&mut s.ctrl, cpl, 2, min_gap);
+            if n > 0 {
+                s.mark_dirty();
+            }
+            let msg = if is_fa {
+                format!("{n} خط جدید از تقسیم خطوط طولانی ایجاد شد")
+            } else {
+                format!("Split long cues (+{n} cue(s) created)")
+            };
+            if let Some(u) = uw.upgrade() {
+                u.set_se_tools_ok(n > 0);
+                u.set_se_tools_status(SharedString::from(msg.as_str()));
+                sync_se_tools_stats_ui(&u, &s);
+                sync_to_window(&u, &s);
+                if n > 0 {
+                    show_toast(&u, msg, TOAST_OK);
+                }
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_se_tools_unbreak(move |len_s| {
+            let mut s = st.borrow_mut();
+            let is_fa = s.settings.ui_persian;
+            let max_len = parse_i64_or(len_s.as_str(), 42).max(15) as usize;
+            let n = apply_unbreak_lines(&mut s.ctrl, max_len);
+            if n > 0 {
+                s.mark_dirty();
+            }
+            let msg = if is_fa {
+                format!("{n} خط کوتاه یک‌خطی شد")
+            } else {
+                format!("Unbroke {n} short multi-line cue(s)")
+            };
+            if let Some(u) = uw.upgrade() {
+                u.set_se_tools_ok(n > 0);
+                u.set_se_tools_status(SharedString::from(msg.as_str()));
+                sync_se_tools_stats_ui(&u, &s);
+                sync_to_window(&u, &s);
+                if n > 0 {
+                    show_toast(&u, msg, TOAST_OK);
+                }
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_se_tools_remove_interjections(move || {
+            let mut s = st.borrow_mut();
+            let is_fa = s.settings.ui_persian;
+            let n = apply_remove_interjections(&mut s.ctrl);
+            if n > 0 {
+                s.mark_dirty();
+            }
+            let msg = if is_fa {
+                format!("آواهای اضافه از {n} خط حذف شد")
+            } else {
+                format!("Removed interjections from {n} cue(s)")
+            };
+            if let Some(u) = uw.upgrade() {
+                u.set_se_tools_ok(n > 0);
+                u.set_se_tools_status(SharedString::from(msg.as_str()));
+                sync_se_tools_stats_ui(&u, &s);
+                sync_to_window(&u, &s);
+                if n > 0 {
+                    show_toast(&u, msg, TOAST_OK);
+                }
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_se_tools_change_casing(move |mode| {
+            let mut s = st.borrow_mut();
+            let is_fa = s.settings.ui_persian;
+            let n = apply_change_casing(&mut s.ctrl, mode);
+            if n > 0 {
+                s.mark_dirty();
+            }
+            let msg = if is_fa {
+                format!("حروف {n} خط تغییر کرد")
+            } else {
+                format!("Updated casing on {n} cue(s)")
+            };
+            if let Some(u) = uw.upgrade() {
+                u.set_se_tools_ok(n > 0);
+                u.set_se_tools_status(SharedString::from(msg.as_str()));
+                sync_to_window(&u, &s);
+                if n > 0 {
+                    show_toast(&u, msg, TOAST_OK);
+                }
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_se_tools_remove_formatting(move |mode| {
+            let mut s = st.borrow_mut();
+            let is_fa = s.settings.ui_persian;
+            let n = apply_remove_formatting(&mut s.ctrl, mode);
+            if n > 0 {
+                s.mark_dirty();
+            }
+            let msg = if is_fa {
+                format!("تگ‌های فرمت‌بندی از {n} خط حذف شد")
+            } else {
+                format!("Stripped formatting from {n} cue(s)")
+            };
+            if let Some(u) = uw.upgrade() {
+                u.set_se_tools_ok(n > 0);
+                u.set_se_tools_status(SharedString::from(msg.as_str()));
+                sync_to_window(&u, &s);
+                if n > 0 {
+                    show_toast(&u, msg, TOAST_OK);
+                }
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_se_tools_sort_cues(move |key, desc| {
+            let mut s = st.borrow_mut();
+            let is_fa = s.settings.ui_persian;
+            let n = apply_sort_cues(&mut s.ctrl, key, desc);
+            if n > 0 {
+                s.mark_dirty();
+            }
+            let msg = if n > 0 {
+                if is_fa {
+                    format!("{n} خط مرتب‌سازی شد")
+                } else {
+                    format!("Sorted {n} cue(s)")
+                }
+            } else if is_fa {
+                "خطوط از قبل مرتب هستند".to_string()
+            } else {
+                "Cues are already in order".to_string()
+            };
+            if let Some(u) = uw.upgrade() {
+                u.set_se_tools_ok(n > 0);
+                u.set_se_tools_status(SharedString::from(msg.as_str()));
+                sync_to_window(&u, &s);
+                if n > 0 {
+                    show_toast(&u, msg, TOAST_OK);
+                }
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_se_tools_resample_ass(move |w_s, h_s| {
+            let mut s = st.borrow_mut();
+            let is_fa = s.settings.ui_persian;
+            let tw = parse_i64_or(w_s.as_str(), 1920).max(1) as u32;
+            let th = parse_i64_or(h_s.as_str(), 1080).max(1) as u32;
+            match apply_resample_ass(&mut s.ctrl, tw, th) {
+                Ok(n) => {
+                    s.mark_dirty();
+                    let msg = if is_fa {
+                        format!("رزولوشن ASS به {tw}×{th} مقیاس‌بندی شد ({n} خط به‌روزرسانی شد)")
+                    } else {
+                        format!("Resampled ASS PlayRes to {tw}×{th} ({n} cue(s) scaled)")
+                    };
+                    if let Some(u) = uw.upgrade() {
+                        u.set_se_tools_ok(true);
+                        u.set_se_tools_status(SharedString::from(msg.as_str()));
+                        sync_se_tools_stats_ui(&u, &s);
+                        sync_to_window(&u, &s);
+                        show_toast(&u, msg, TOAST_OK);
+                    }
+                }
+                Err(e) => {
+                    if let Some(u) = uw.upgrade() {
+                        u.set_se_tools_ok(false);
+                        u.set_se_tools_status(SharedString::from(e.as_str()));
+                        show_toast(&u, e, TOAST_ERR);
+                    }
+                }
+            }
+        });
+    }
+
+    // ── Multi-File Batch Convert Callbacks ───────────────────────────────────
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_open_batch_convert(move || {
+            let s = st.borrow();
+            if let Some(u) = uw.upgrade() {
+                sync_batch_inputs_ui(&u, &s);
+                u.set_batch_convert_open(true);
+            }
+        });
+    }
+    {
+        let uw = ui_weak.clone();
+        ui.on_close_batch_convert(move || {
+            if let Some(u) = uw.upgrade() {
+                u.set_batch_convert_open(false);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        let bsg = Arc::clone(&browser_search_gen);
+        ui.on_batch_add_files(move || {
+            let _ = ensure_android_storage_access();
+            bsg.fetch_add(1, Ordering::SeqCst);
+            let (title, start_dir) = {
+                let s = st.borrow();
+                (
+                    browse_purpose_title(BrowsePurpose::BatchInputSub, s.settings.ui_persian),
+                    s.browser_dir.clone(),
+                )
+            };
+            if let Some(picked) = pick_native_subtitle_files(title, &start_dir) {
+                if let Some(files) = picked {
+                    let mut s = st.borrow_mut();
+                    for f in files {
+                        if let Some(parent) = f.parent() {
+                            s.browser_dir = parent.to_path_buf();
+                        }
+                        if !s.batch_inputs.contains(&f) {
+                            s.batch_inputs.push(f);
+                        }
+                    }
+                    if let Some(u) = uw.upgrade() {
+                        sync_batch_inputs_ui(&u, &s);
+                    }
+                }
+                return;
+            }
+            let mut s = st.borrow_mut();
+            s.browse_purpose = BrowsePurpose::BatchInputSub;
+            s.browser_search_query.clear();
+            if let Some(u) = uw.upgrade() {
+                u.set_browser_search_busy(false);
+                u.set_browser_search_status(SharedString::from(""));
+                refresh_browser_ui(&u, &s);
+                u.set_browser_open(true);
+            }
+        });
+    }
+    open_browser_for!(on_batch_add_folder, BrowsePurpose::BatchInputFolder);
+    open_browser_for!(on_batch_pick_output_dir, BrowsePurpose::BatchOutputFolder);
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_batch_clear_inputs(move || {
+            let mut s = st.borrow_mut();
+            s.batch_inputs.clear();
+            if let Some(u) = uw.upgrade() {
+                sync_batch_inputs_ui(&u, &s);
+                u.set_batch_summary_text(SharedString::from(""));
+                u.set_batch_results(ModelRc::new(VecModel::from(Vec::<BatchFileItemData>::new())));
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_batch_clear_output_dir(move || {
+            let mut s = st.borrow_mut();
+            s.batch_output_dir = None;
+            if let Some(u) = uw.upgrade() {
+                sync_batch_inputs_ui(&u, &s);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_batch_run(move |dry_run| {
+            let Some(u) = uw.upgrade() else {
+                return;
+            };
+            let s = st.borrow();
+            let is_fa = s.settings.ui_persian;
+            let target_format = match u.get_batch_target_format_idx() {
+                1 => "ass",
+                2 => "vtt",
+                3 => "ttml",
+                4 => "ebu-stl",
+                5 => "sbv",
+                6 => "json",
+                7 => "txt",
+                _ => "srt",
+            }
+            .to_string();
+            let req = BatchConvertRequest {
+                inputs: s.batch_inputs.clone(),
+                output_dir: s.batch_output_dir.clone(),
+                target_format,
+                encoding_idx: u.get_batch_encoding_idx(),
+                suffix: u.get_batch_suffix().to_string(),
+                recursive: u.get_batch_recursive(),
+                overwrite: u.get_batch_overwrite(),
+                dry_run,
+                run_fix_common: u.get_batch_pipe_fix_common(),
+                run_persian: u.get_batch_pipe_persian(),
+                run_remove_hi: u.get_batch_pipe_remove_hi(),
+                run_remove_formatting: u.get_batch_pipe_remove_fmt(),
+                run_merge_rollup: u.get_batch_pipe_merge_rollup(),
+                run_fix_durations: u.get_batch_pipe_fix_durations(),
+                shift_ms: parse_i64_or(u.get_batch_shift_ms().as_str(), 0),
+            };
+            drop(s);
+
+            u.set_batch_is_running(true);
+            u.set_batch_summary_text(SharedString::from(if is_fa {
+                "در حال پردازش فایل‌ها..."
+            } else {
+                "Processing batch..."
+            }));
+            u.set_batch_summary_ok(true);
+
+            let uw_bg = uw.clone();
+            std::thread::spawn(move || {
+                let res = run_batch_convert(&req);
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(u) = uw_bg.upgrade() else {
+                        return;
+                    };
+                    u.set_batch_is_running(false);
+                    match res {
+                        Ok(report) => {
+                            let ok = report.failed == 0 && report.total > 0;
+                            let summary = if is_fa {
+                                format!(
+                                    "{} · کل: {} · موفق: {} · ردشده: {} · خطا: {}",
+                                    if report.dry_run { "آزمایشی (Dry-Run)" } else { "انجام شد" },
+                                    report.total,
+                                    report.succeeded,
+                                    report.skipped,
+                                    report.failed
+                                )
+                            } else {
+                                format!(
+                                    "{} · Total: {} · OK: {} · Skipped: {} · Failed: {}",
+                                    if report.dry_run { "Dry-Run" } else { "Done" },
+                                    report.total,
+                                    report.succeeded,
+                                    report.skipped,
+                                    report.failed
+                                )
+                            };
+                            let rows: Vec<BatchFileItemData> = report
+                                .files
+                                .into_iter()
+                                .take(250)
+                                .map(|f| {
+                                    let fname = f
+                                        .input_path
+                                        .file_name()
+                                        .and_then(|n| n.to_str())
+                                        .unwrap_or("subtitle")
+                                        .to_string();
+                                    let (status, status_label, detail) = match f.status {
+                                        subcore::batch::BatchFileStatus::Succeeded => (
+                                            0,
+                                            if report.dry_run { "DRY OK".to_string() } else { "OK".to_string() },
+                                            format!(
+                                                "{} → {} ({} → {} cues)",
+                                                f.source_format.as_deref().unwrap_or("?").to_ascii_uppercase(),
+                                                f.output_path
+                                                    .file_name()
+                                                    .and_then(|n| n.to_str())
+                                                    .unwrap_or("out"),
+                                                f.cue_count_before,
+                                                f.cue_count_after
+                                            ),
+                                        ),
+                                        subcore::batch::BatchFileStatus::Skipped(reason) => {
+                                            (1, "SKIP".to_string(), reason)
+                                        }
+                                        subcore::batch::BatchFileStatus::Failed(err) => {
+                                            (2, "ERR".to_string(), err)
+                                        }
+                                    };
+                                    BatchFileItemData {
+                                        file_name: SharedString::from(fname),
+                                        detail: SharedString::from(detail),
+                                        status,
+                                        status_label: SharedString::from(status_label),
+                                    }
+                                })
+                                .collect();
+                            u.set_batch_summary_ok(ok);
+                            u.set_batch_summary_text(SharedString::from(summary.as_str()));
+                            u.set_batch_results(ModelRc::new(VecModel::from(rows)));
+                            show_toast(&u, summary, if ok { TOAST_OK } else { TOAST_WARN });
+                        }
+                        Err(e) => {
+                            u.set_batch_summary_ok(false);
+                            u.set_batch_summary_text(SharedString::from(e.as_str()));
+                            show_toast(&u, e, TOAST_ERR);
+                        }
+                    }
+                });
+            });
         });
     }
 

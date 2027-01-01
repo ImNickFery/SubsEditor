@@ -108,6 +108,19 @@ impl VideoProbe {
     }
 }
 
+/// Creates a [`Command`] configured to hide transient console windows on Windows
+/// (`CREATE_NO_WINDOW = 0x0800_0000`) when spawning FFmpeg sidecars from the GUI.
+pub(crate) fn ffmpeg_command<S: AsRef<std::ffi::OsStr>>(program: S) -> Command {
+    let mut cmd = Command::new(program);
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    cmd
+}
+
 /// Resolves the path to the bundled ultra-lightweight `ffmpeg` executable.
 pub fn find_ffmpeg_path() -> Option<PathBuf> {
     #[cfg(target_os = "android")]
@@ -130,7 +143,7 @@ pub fn find_ffmpeg_path() -> Option<PathBuf> {
     }
 
     // Fallback to PATH if available
-    let check = Command::new("ffmpeg")
+    let check = ffmpeg_command("ffmpeg")
         .arg("-version")
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -178,7 +191,7 @@ pub fn probe_video(video_path: &Path) -> Result<VideoProbe, String> {
     let ff = find_ffmpeg_path().ok_or_else(|| "FFmpeg not available".to_string())?;
     let path_str = video_path.to_string_lossy();
     let is_url = crate::online_stream::is_remote_url(&path_str);
-    let mut cmd = Command::new(ff);
+    let mut cmd = ffmpeg_command(ff);
     cmd.arg("-hide_banner");
     if is_url {
         cmd.args([
@@ -332,7 +345,7 @@ pub fn extract_frame_rgba_raw(
     let path_str = video_path.to_string_lossy();
     let is_url = crate::online_stream::is_remote_url(&path_str);
 
-    let mut cmd = Command::new(ff);
+    let mut cmd = ffmpeg_command(ff);
     cmd.args([
         "-nostdin",
         "-hide_banner",
@@ -555,7 +568,7 @@ pub fn extract_or_load_audio_waveform(
     // `-ss 0` normalizes container start_time to 0 (matching playback seeking) while
     // `aresample=async=1000:first_pts=0` pads leading audio track offsets & fills packet gaps
     // so every 8 kHz waveform sample locks to its exact container timestamp.
-    let mut child = Command::new(ff)
+    let mut child = ffmpeg_command(ff)
         .args(["-nostdin", "-hide_banner", "-loglevel", "error", "-ss", "0", "-i"])
         .arg(video_path)
         .args([
@@ -647,7 +660,7 @@ pub fn extract_audio_waveform_window(
     let ff = find_ffmpeg_path().ok_or_else(|| "FFmpeg not available".to_string())?;
     let ss_secs = (start_ms.max(0) as f64) / 1000.0;
     let dur_secs = (duration_ms.clamp(1_000, 120_000) as f64) / 1000.0;
-    let mut child = Command::new(ff)
+    let mut child = ffmpeg_command(ff)
         .args([
             "-nostdin",
             "-hide_banner",
@@ -736,7 +749,7 @@ pub fn extract_audio_waveform_window(
 pub fn extract_embedded_subtitle(video_path: &Path, sub_idx: usize) -> Result<Vec<u8>, String> {
     let ff = find_ffmpeg_path().ok_or_else(|| "FFmpeg not available".to_string())?;
     let map = format!("0:s:{sub_idx}");
-    let out = Command::new(ff)
+    let out = ffmpeg_command(ff)
         .args(["-hide_banner", "-loglevel", "error", "-i"])
         .arg(video_path)
         .args(["-map", &map, "-f", "srt", "pipe:1"])

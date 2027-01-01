@@ -789,7 +789,7 @@ fn execute_ffmpeg_job(
     }
 
     let started = Instant::now();
-    let mut child = match Command::new(&ff)
+    let mut child = match crate::media_engine::ffmpeg_command(&ff)
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

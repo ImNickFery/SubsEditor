@@ -3,7 +3,7 @@ import { ModernTokens } from "modern_tokens.slint";
 import { ModernIconBadge, ModernRoundTool } from "modern_kit.slint";
 import {
     SettingsIcon, DownloadIcon, FolderIcon, PlusCircleIcon, ArrowIcon,
-    HomeIcon, HelpIcon, CloseIcon, FilmIcon, GlobeIcon, CopyIcon, PlayIcon
+    HomeIcon, HelpIcon, CloseIcon, FilmIcon, GlobeIcon, CopyIcon, PlayIcon, LayersIcon
 } from "../components/icons.slint";
 import { GuideContentView } from "../screens/guide_view.slint";
 
@@ -42,6 +42,7 @@ export component ModernProjectHubScreen inherits Rectangle {
     callback open-import();
     callback open-video-tools();
     callback open-txt-tool();
+    callback open-batch-convert();
     callback toggle-language();
     callback open-settings();
     callback download-install-update();
@@ -659,6 +660,68 @@ export component ModernProjectHubScreen inherits Rectangle {
                         }
                         u2-ta := TouchArea { clicked => { root.open-txt-tool(); } }
                     }
+                }
+
+                // Batch Convert Flagship Utility Card
+                Rectangle {
+                    height: util3-row.preferred-height;
+                    border-radius: ModernTokens.r-card;
+                    background: u3-ta.pressed ? ModernTokens.surface-pressed : ModernTokens.surface;
+                    border-width: 1px;
+                    border-color: ModernTokens.card-rim;
+                    animate background { duration: 140ms; }
+                    clip: true;
+
+                    util3-row := HorizontalLayout {
+                        padding: 12px;
+                        spacing: 10px;
+                        if !root.is-persian: ModernIconBadge {
+                            badge-size: 36px;
+                            accented: true;
+                            y: (parent.height - self.height) / 2;
+                            LayersIcon { width: 17px; height: 17px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.accent; }
+                        }
+                        if root.is-persian: ArrowIcon {
+                            width: 15px; height: 15px; left: true;
+                            y: (parent.height - self.height) / 2;
+                            icon-color: Tokens.text-muted;
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            min-width: 0px;
+                            alignment: center;
+                            spacing: 2px;
+                            Text {
+                                text: root.is-persian ? "تبدیل دسته‌ای (Batch Convert)" : "Batch Convert";
+                                font-family: root.ui-font-family;
+                                font-size: 12.5px * Math.min(1.1, Tokens.fs);
+                                font-weight: 600;
+                                color: Tokens.text-primary;
+                                horizontal-alignment: root.is-persian ? right : left;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: root.is-persian ? "تبدیل فرمت · رفع خطا · ویراستار فارسی روی چند فایل" : "Multi-file convert · Fix Errors · Persian ZWNJ";
+                                font-family: root.ui-font-family;
+                                font-size: 10px;
+                                color: Tokens.text-muted;
+                                horizontal-alignment: root.is-persian ? right : left;
+                                overflow: elide;
+                            }
+                        }
+                        if !root.is-persian: ArrowIcon {
+                            width: 15px; height: 15px; left: false;
+                            y: (parent.height - self.height) / 2;
+                            icon-color: Tokens.text-muted;
+                        }
+                        if root.is-persian: ModernIconBadge {
+                            badge-size: 36px;
+                            accented: true;
+                            y: (parent.height - self.height) / 2;
+                            LayersIcon { width: 17px; height: 17px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.accent; }
+                        }
+                    }
+                    u3-ta := TouchArea { clicked => { root.open-batch-convert(); } }
                 }
 
                 // 6. Recent Projects Section

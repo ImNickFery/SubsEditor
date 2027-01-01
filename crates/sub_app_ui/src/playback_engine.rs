@@ -10,11 +10,12 @@
 //! - **2-Thread Pre-Roll Sync Barrier:** Video Frame 0 and Audio Chunk 0 decode into RAM before
 //!   audio playback starts, eliminating the 300–900 ms startup A/V skew on H.264/HEVC keyframe seeks.
 
-use crate::media_engine::{RawRgbaFrame, find_ffmpeg_path};
+use crate::media_engine::{RawRgbaFrame, ffmpeg_command, find_ffmpeg_path};
 use std::io::Read;
 use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
+use std::process::Child;
+use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 use sub_app_core::PlaybackQuality;
@@ -72,7 +73,6 @@ impl FrameBufferPool {
 /// Pre-roll synchronization gate ensuring Video Frame 0 and Audio Chunk 0 are both decoded
 /// before playback starts (prevents audio from jumping 300–900 ms ahead during keyframe seek).
 pub(crate) struct SyncGate {
-    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
     video_ready: bool,
     audio_ready: bool,
     aborted: bool,
@@ -118,7 +118,6 @@ impl Default for ClockState {
 ///
 /// Always keeps every `atempo` stage inside `[0.5, 2.0]` (compatible across FFmpeg versions)
 /// so voice pitch stays completely natural even at `3x`, `4x`, and `5x`.
-#[cfg(any(target_os = "android", test))]
 pub(crate) fn build_atempo_filter_chain(speed: f32) -> String {
     let mut rem = speed.clamp(0.5, 5.0) as f64;
     let mut stages = vec!["aresample=async=1000:first_pts=0".to_string()];
@@ -170,7 +169,6 @@ impl MediaClock {
 
     /// Seamlessly transitions an active Audio-Master clock to wall-clock progression when the
     /// audio track finishes early (EOF) or errors out before video reaches EOF.
-    #[cfg(any(target_os = "android", test))]
     pub(crate) fn transition_to_video_only(&self) {
         if let Ok(mut g) = self.inner.lock() {
             g.anchor_media_ms = g.last_reported_ms.max(g.anchor_media_ms);
@@ -181,7 +179,6 @@ impl MediaClock {
     }
 
     /// Publishes an authoritative hardware audio presentation timestamp (in media ms).
-    #[cfg(any(target_os = "android", test))]
     fn update_audio_anchor(&self, media_ms: f64) {
         if let Ok(mut g) = self.inner.lock() {
             let clamped = media_ms.max(0.0);
@@ -239,6 +236,8 @@ pub struct PlaybackEngine {
     latest_frame: Arc<Mutex<Option<RawRgbaFrame>>>,
     frame_pool: Arc<FrameBufferPool>,
     active_backend: Arc<AtomicU8>,
+    volume_pct: Arc<AtomicU32>,
+    muted: Arc<AtomicBool>,
     #[cfg(target_os = "android")]
     active_audio_track: TrackSlot,
 }
@@ -254,9 +253,33 @@ impl PlaybackEngine {
             latest_frame: Arc::new(Mutex::new(None)),
             frame_pool: Arc::new(FrameBufferPool::new()),
             active_backend: Arc::new(AtomicU8::new(BACKEND_IDLE)),
+            volume_pct: Arc::new(AtomicU32::new(100)),
+            muted: Arc::new(AtomicBool::new(false)),
             #[cfg(target_os = "android")]
             active_audio_track: Arc::new(Mutex::new(None)),
         }
+    }
+
+    /// Sets playback volume (`0..=100` percent) immediately for desktop audio streams.
+    pub fn set_volume_pct(&self, pct: u32) {
+        self.volume_pct.store(pct.min(100), Ordering::Relaxed);
+    }
+
+    /// Toggles desktop audio mute state and returns the new muted status.
+    pub fn toggle_mute(&self) -> bool {
+        let next = !self.muted.load(Ordering::Relaxed);
+        self.muted.store(next, Ordering::Relaxed);
+        next
+    }
+
+    /// Returns whether audio output is currently muted.
+    pub fn is_muted(&self) -> bool {
+        self.muted.load(Ordering::Relaxed)
+    }
+
+    /// Returns current playback volume percent (`0..=100`).
+    pub fn volume_pct(&self) -> u32 {
+        self.volume_pct.load(Ordering::Relaxed)
     }
 
     /// Stops any active playback streams immediately (including waking sync barrier & flushing `AudioTrack`).
@@ -314,7 +337,13 @@ impl PlaybackEngine {
                 }
             }
             BACKEND_SW_FFMPEG => {
-                if is_persian {
+                if cfg!(target_os = "windows") {
+                    if is_persian {
+                        "FFmpeg + WASAPI (ویندوز)"
+                    } else {
+                        "FFmpeg + WASAPI"
+                    }
+                } else if is_persian {
                     "FFmpeg (نرم‌افزاری)"
                 } else {
                     "FFmpeg (Software)"
@@ -327,10 +356,16 @@ impl PlaybackEngine {
                     } else {
                         "Ready · MediaCodec + FFmpeg"
                     }
+                } else if cfg!(target_os = "windows") {
+                    if is_persian {
+                        "آماده · FFmpeg + WASAPI"
+                    } else {
+                        "Ready · FFmpeg + WASAPI"
+                    }
                 } else if is_persian {
-                    "آماده · FFmpeg"
+                    "آماده · FFmpeg + Audio"
                 } else {
-                    "Ready · FFmpeg"
+                    "Ready · FFmpeg + Audio"
                 }
             }
         }
@@ -362,7 +397,7 @@ impl PlaybackEngine {
             *clk_slot = Arc::clone(&run_clock);
         }
 
-        let has_audio_thread = cfg!(target_os = "android") && ffmpeg.is_some();
+        let has_audio_thread = ffmpeg.is_some();
         let gate = Arc::new((Mutex::new(SyncGate::new(has_audio_thread)), Condvar::new()));
         if let Ok(mut slot) = self.active_gate.lock() {
             *slot = Some(Arc::clone(&gate));
@@ -403,7 +438,7 @@ impl PlaybackEngine {
             });
         }
 
-        // 2. Spawn Audio Stream Thread (Modern Android AudioTrack.Builder + Hardware AudioTimestamp)
+        // 2. Spawn Audio Stream Thread (Android AudioTrack OR Desktop WASAPI/CoreAudio/ALSA via cpal)
         #[cfg(target_os = "android")]
         if let Some(ffmpeg_audio) = ffmpeg {
             let gen_counter = Arc::clone(&self.generation);
@@ -423,6 +458,31 @@ impl PlaybackEngine {
                     gate_a,
                     a_slot,
                     track_slot,
+                );
+            });
+        }
+
+        #[cfg(not(target_os = "android"))]
+        if let Some(ffmpeg_audio) = ffmpeg {
+            let gen_counter = Arc::clone(&self.generation);
+            let clock = Arc::clone(&run_clock);
+            let gate_a = Arc::clone(&gate);
+            let a_slot = Arc::clone(&self.audio_child);
+            let vol = Arc::clone(&self.volume_pct);
+            let mut_flag = Arc::clone(&self.muted);
+            std::thread::spawn(move || {
+                run_desktop_audio_stream(
+                    ffmpeg_audio,
+                    video_path,
+                    ss,
+                    speed,
+                    my_gen,
+                    gen_counter,
+                    clock,
+                    gate_a,
+                    a_slot,
+                    vol,
+                    mut_flag,
                 );
             });
         }
@@ -459,7 +519,6 @@ pub(crate) fn signal_video_ready_and_wait(
     !g.aborted
 }
 
-#[cfg(target_os = "android")]
 fn signal_audio_ready_and_wait(
     gate: &SharedSyncGate,
     timeout: Duration,
@@ -604,7 +663,7 @@ fn run_video_stream(
         .to_string();
     let is_url = crate::online_stream::is_remote_url(&video_path.to_string_lossy());
 
-    let mut cmd = Command::new(&ffmpeg);
+    let mut cmd = ffmpeg_command(&ffmpeg);
     cmd.args([
         "-nostdin",
         "-hide_banner",
@@ -697,10 +756,6 @@ fn run_video_stream(
         kill_child_if_gen(&v_slot, my_gen);
         return;
     }
-
-    // On Desktop (no audio thread), activate wall-clock master right after barrier
-    #[cfg(not(target_os = "android"))]
-    clock.activate_video_only();
 
     // If audio thread timed out (e.g., silent video without audio), ensure clock activates
     let mut frame_idx: u64 = 1;
@@ -954,7 +1009,7 @@ fn run_android_audio_stream(
         // `-af aresample=async=1000:first_pts=0` guarantees sample 0 is locked strictly to `-ss <ss>`
         // (eliminating MKV/MP4 AAC priming & container seek offset skew vs video and waveform).
         let is_url = crate::online_stream::is_remote_url(&video_path.to_string_lossy());
-        let mut cmd = Command::new(&ffmpeg);
+        let mut cmd = ffmpeg_command(&ffmpeg);
         cmd.args(["-nostdin", "-hide_banner", "-loglevel", "error"]);
         if is_url {
             cmd.args([
@@ -1215,6 +1270,371 @@ fn run_android_audio_stream(
         kill_child_if_gen(&a_slot, my_gen);
         Ok(())
     });
+}
+
+/// Synchronized Desktop Audio-Master thread (Windows WASAPI / macOS CoreAudio / Linux ALSA via `cpal`).
+///
+/// Decodes pitch-preserving `atempo` PCM at the output device's native sample rate & channel count,
+/// meets Video Frame 0 at the pre-roll sync barrier, and continuously updates [`MediaClock`] from
+/// hardware-consumed audio frames so video, waveform, and audio stay tightly locked.
+#[cfg(not(target_os = "android"))]
+#[allow(clippy::too_many_arguments)]
+fn run_desktop_audio_stream(
+    ffmpeg: PathBuf,
+    video_path: PathBuf,
+    ss: String,
+    speed: f32,
+    my_gen: u64,
+    gen_counter: Arc<AtomicU64>,
+    clock: Arc<MediaClock>,
+    gate: SharedSyncGate,
+    a_slot: ChildSlot,
+    volume_pct: Arc<AtomicU32>,
+    muted: Arc<AtomicBool>,
+) {
+    use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+    use std::collections::VecDeque;
+
+    let abort_to_video_only = || {
+        let _ = signal_audio_ready_and_wait(&gate, Duration::from_millis(1));
+        clock.transition_to_video_only();
+        kill_child_if_gen(&a_slot, my_gen);
+    };
+
+    if gen_counter.load(Ordering::SeqCst) != my_gen {
+        return;
+    }
+
+    let host = cpal::default_host();
+    let Some(device) = host.default_output_device() else {
+        abort_to_video_only();
+        return;
+    };
+    let Ok(default_cfg) = device.default_output_config() else {
+        abort_to_video_only();
+        return;
+    };
+    let sample_format = default_cfg.sample_format();
+    let config: cpal::StreamConfig = default_cfg.into();
+    let sample_rate = config.sample_rate.0.max(8_000);
+    let channels = (config.channels as usize).clamp(1, 2);
+    let sr_str = sample_rate.to_string();
+    let ch_str = channels.to_string();
+    let atempo = build_atempo_filter_chain(speed);
+    let is_url = crate::online_stream::is_remote_url(&video_path.to_string_lossy());
+
+    let mut cmd = ffmpeg_command(&ffmpeg);
+    cmd.args(["-nostdin", "-hide_banner", "-loglevel", "error"]);
+    if is_url {
+        cmd.args([
+            "-reconnect",
+            "1",
+            "-reconnect_streamed",
+            "1",
+            "-reconnect_delay_max",
+            "2",
+            "-rw_timeout",
+            "20000000",
+        ]);
+    }
+    let Ok(mut child) = cmd
+        .args(["-ss", &ss, "-i"])
+        .arg(&video_path)
+        .args([
+            "-vn",
+            "-sn",
+            "-dn",
+            "-af",
+            &atempo,
+            "-ac",
+            &ch_str,
+            "-ar",
+            &sr_str,
+            "-f",
+            "s16le",
+            "pipe:1",
+        ])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        abort_to_video_only();
+        return;
+    };
+
+    let Some(mut stdout) = child.stdout.take() else {
+        let _ = child.kill();
+        abort_to_video_only();
+        return;
+    };
+
+    if let Ok(mut slot) = a_slot.lock() {
+        if gen_counter.load(Ordering::SeqCst) != my_gen {
+            let _ = child.kill();
+            let _ = child.wait();
+            return;
+        }
+        *slot = Some((my_gen, child));
+    }
+
+    // Pre-roll first ~50ms of PCM so audio starts immediately at barrier with zero startup underrun
+    let preroll_frames = ((sample_rate as usize) / 20).max(512);
+    let preroll_bytes = preroll_frames * channels * 2;
+    let max_ring_samples = ((sample_rate as usize) * channels) / 2; // ~500ms bounded ring
+    let ring: Arc<Mutex<VecDeque<i16>>> = Arc::new(Mutex::new(VecDeque::with_capacity(max_ring_samples)));
+    let mut raw = vec![0u8; 4096];
+    let mut total_preroll = 0usize;
+    let mut saw_eof = false;
+
+    while total_preroll < preroll_bytes && gen_counter.load(Ordering::SeqCst) == my_gen {
+        match stdout.read(&mut raw) {
+            Ok(0) => {
+                saw_eof = true;
+                break;
+            }
+            Ok(n) => {
+                let even = n & !1;
+                if let Ok(mut q) = ring.lock() {
+                    for chunk in raw[..even].chunks_exact(2) {
+                        q.push_back(i16::from_le_bytes([chunk[0], chunk[1]]));
+                    }
+                }
+                total_preroll += even;
+            }
+            Err(_) => {
+                saw_eof = true;
+                break;
+            }
+        }
+    }
+
+    if total_preroll == 0 || gen_counter.load(Ordering::SeqCst) != my_gen {
+        abort_to_video_only();
+        return;
+    }
+
+    // Synchronize with Video Frame 0 before opening live hardware output stream
+    if !signal_audio_ready_and_wait(&gate, Duration::from_millis(2000))
+        || gen_counter.load(Ordering::SeqCst) != my_gen
+    {
+        kill_child_if_gen(&a_slot, my_gen);
+        return;
+    }
+
+    let frames_played = Arc::new(AtomicU64::new(0));
+    let out_channels = config.channels.max(1) as usize;
+    let stream_res = match sample_format {
+        cpal::SampleFormat::F32 => {
+            let r = Arc::clone(&ring);
+            let fp = Arc::clone(&frames_played);
+            let vp = Arc::clone(&volume_pct);
+            let mf = Arc::clone(&muted);
+            device.build_output_stream(
+                &config,
+                move |data: &mut [f32], _| {
+                    let gain = if mf.load(Ordering::Relaxed) {
+                        0.0f32
+                    } else {
+                        (vp.load(Ordering::Relaxed).min(100) as f32) / 100.0
+                    };
+                    let mut consumed_frames = 0u64;
+                    if let Ok(mut q) = r.lock() {
+                        for frame in data.chunks_mut(out_channels) {
+                            let mut any = false;
+                            for ch_i in 0..channels {
+                                if let Some(s) = q.pop_front() {
+                                    any = true;
+                                    if ch_i < frame.len() {
+                                        frame[ch_i] = (s as f32 / 32768.0) * gain;
+                                    }
+                                } else if ch_i < frame.len() {
+                                    frame[ch_i] = 0.0;
+                                }
+                            }
+                            for extra in frame.iter_mut().skip(channels) {
+                                *extra = 0.0;
+                            }
+                            if any {
+                                consumed_frames += 1;
+                            }
+                        }
+                    } else {
+                        data.fill(0.0);
+                    }
+                    if consumed_frames > 0 {
+                        fp.fetch_add(consumed_frames, Ordering::Relaxed);
+                    }
+                },
+                |_| {},
+                None,
+            )
+        }
+        cpal::SampleFormat::I16 => {
+            let r = Arc::clone(&ring);
+            let fp = Arc::clone(&frames_played);
+            let vp = Arc::clone(&volume_pct);
+            let mf = Arc::clone(&muted);
+            device.build_output_stream(
+                &config,
+                move |data: &mut [i16], _| {
+                    let gain = if mf.load(Ordering::Relaxed) {
+                        0.0f32
+                    } else {
+                        (vp.load(Ordering::Relaxed).min(100) as f32) / 100.0
+                    };
+                    let mut consumed_frames = 0u64;
+                    if let Ok(mut q) = r.lock() {
+                        for frame in data.chunks_mut(out_channels) {
+                            let mut any = false;
+                            for ch_i in 0..channels {
+                                if let Some(s) = q.pop_front() {
+                                    any = true;
+                                    if ch_i < frame.len() {
+                                        frame[ch_i] =
+                                            ((s as f32) * gain).clamp(-32768.0, 32767.0) as i16;
+                                    }
+                                } else if ch_i < frame.len() {
+                                    frame[ch_i] = 0;
+                                }
+                            }
+                            for extra in frame.iter_mut().skip(channels) {
+                                *extra = 0;
+                            }
+                            if any {
+                                consumed_frames += 1;
+                            }
+                        }
+                    } else {
+                        data.fill(0);
+                    }
+                    if consumed_frames > 0 {
+                        fp.fetch_add(consumed_frames, Ordering::Relaxed);
+                    }
+                },
+                |_| {},
+                None,
+            )
+        }
+        cpal::SampleFormat::U16 => {
+            let r = Arc::clone(&ring);
+            let fp = Arc::clone(&frames_played);
+            let vp = Arc::clone(&volume_pct);
+            let mf = Arc::clone(&muted);
+            device.build_output_stream(
+                &config,
+                move |data: &mut [u16], _| {
+                    let gain = if mf.load(Ordering::Relaxed) {
+                        0.0f32
+                    } else {
+                        (vp.load(Ordering::Relaxed).min(100) as f32) / 100.0
+                    };
+                    let mut consumed_frames = 0u64;
+                    if let Ok(mut q) = r.lock() {
+                        for frame in data.chunks_mut(out_channels) {
+                            let mut any = false;
+                            for ch_i in 0..channels {
+                                if let Some(s) = q.pop_front() {
+                                    any = true;
+                                    if ch_i < frame.len() {
+                                        frame[ch_i] = ((s as f32 * gain) + 32768.0)
+                                            .clamp(0.0, 65535.0)
+                                            as u16;
+                                    }
+                                } else if ch_i < frame.len() {
+                                    frame[ch_i] = 32768;
+                                }
+                            }
+                            for extra in frame.iter_mut().skip(channels) {
+                                *extra = 32768;
+                            }
+                            if any {
+                                consumed_frames += 1;
+                            }
+                        }
+                    } else {
+                        data.fill(32768);
+                    }
+                    if consumed_frames > 0 {
+                        fp.fetch_add(consumed_frames, Ordering::Relaxed);
+                    }
+                },
+                |_| {},
+                None,
+            )
+        }
+        _ => {
+            abort_to_video_only();
+            return;
+        }
+    };
+
+    let Ok(stream) = stream_res else {
+        abort_to_video_only();
+        return;
+    };
+    if stream.play().is_err() {
+        abort_to_video_only();
+        return;
+    }
+
+    let spd = speed.clamp(0.5, 5.0) as f64;
+    clock.update_audio_anchor(0.0);
+
+    // Feed decoded PCM into ring buffer while pacing Audio-Master clock from hardware frames played
+    let mut leftover_byte: Option<u8> = None;
+    while gen_counter.load(Ordering::SeqCst) == my_gen {
+        let played = frames_played.load(Ordering::Relaxed);
+        let media_ms = (played as f64 / sample_rate as f64) * 1000.0 * spd;
+        clock.update_audio_anchor(media_ms);
+
+        if saw_eof {
+            let remaining = ring.lock().map(|q| q.len()).unwrap_or(0);
+            if remaining == 0 {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(12));
+            continue;
+        }
+
+        let cur_len = ring.lock().map(|q| q.len()).unwrap_or(0);
+        if cur_len >= max_ring_samples {
+            std::thread::sleep(Duration::from_millis(10));
+            continue;
+        }
+
+        match stdout.read(&mut raw) {
+            Ok(0) => {
+                saw_eof = true;
+            }
+            Ok(n) => {
+                if let Ok(mut q) = ring.lock() {
+                    let mut idx = 0usize;
+                    if let Some(prev) = leftover_byte.take()
+                        && n >= 1
+                    {
+                        q.push_back(i16::from_le_bytes([prev, raw[0]]));
+                        idx = 1;
+                    }
+                    while idx + 1 < n {
+                        q.push_back(i16::from_le_bytes([raw[idx], raw[idx + 1]]));
+                        idx += 2;
+                    }
+                    if idx < n {
+                        leftover_byte = Some(raw[idx]);
+                    }
+                }
+            }
+            Err(_) => {
+                saw_eof = true;
+            }
+        }
+    }
+
+    drop(stream);
+    if gen_counter.load(Ordering::SeqCst) == my_gen {
+        clock.transition_to_video_only();
+    }
+    kill_child_if_gen(&a_slot, my_gen);
 }
 
 #[cfg(test)]

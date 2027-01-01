@@ -1,0 +1,390 @@
+import { Tokens, BatchFileItemData } from "../tokens.slint";
+import { ModernTokens } from "../modern/modern_tokens.slint";
+import { ModernDragHandle } from "../modern/modern_kit.slint";
+import { CloseIcon, FolderIcon, LayersIcon } from "../components/icons.slint";
+
+// Subtitle Edit Flagship: Multi-File Batch Convert & Automated Pipeline
+export component BatchConvertSheet inherits Rectangle {
+    in property <float> anim-progress: 1.0;
+    in property <bool> is-persian: false;
+    in property <string> ui-font-family: "";
+    in property <[string]> input-paths: [];
+    in property <string> output-dir: "";
+    in-out property <int> target-format-idx: 0; // 0=SRT, 1=ASS, 2=VTT, 3=TTML, 4=EBU-STL, 5=SBV, 6=JSON, 7=TXT
+    in-out property <int> encoding-idx: 0;      // 0=UTF-8, 1=UTF-8 BOM, 2=Win-1256
+    in-out property <string> filename-suffix: "";
+    in-out property <string> shift-ms: "0";
+    in-out property <bool> recursive: true;
+    in-out property <bool> overwrite: false;
+    in-out property <bool> pipe-fix-common: true;
+    in-out property <bool> pipe-persian: false;
+    in-out property <bool> pipe-remove-hi: false;
+    in-out property <bool> pipe-remove-fmt: false;
+    in-out property <bool> pipe-merge-rollup: false;
+    in-out property <bool> pipe-fix-durations: false;
+    in property <bool> is-running: false;
+    in property <string> summary-text: "";
+    in property <bool> summary-ok: false;
+    in property <[BatchFileItemData]> results: [];
+
+    callback close();
+    callback add-files();
+    callback add-folder();
+    callback clear-inputs();
+    callback pick-output-dir();
+    callback clear-output-dir();
+    callback run-batch(bool); // true = dry_run, false = write files
+
+    private property <bool> is-bottom-sheet: Tokens.is-modern && root.width < 840px;
+
+    background: transparent;
+
+    Rectangle {
+        width: 100%; height: 100%;
+        background: Tokens.scrim-bg;
+        opacity: root.anim-progress;
+        TouchArea { enabled: root.anim-progress > 0.15; clicked => { root.close(); } }
+    }
+
+    Rectangle {
+        private property <length> sheet-vis-h: Math.min(parent.height - 28px, 760px);
+        width: root.is-bottom-sheet ? parent.width : Math.min(parent.width - 32px, 780px);
+        height: root.is-bottom-sheet ? (self.sheet-vis-h + 26px) : Math.min(parent.height - 32px, 760px);
+        x: root.is-bottom-sheet ? 0px : ((parent.width - self.width) / 2);
+        y: root.is-bottom-sheet
+            ? (parent.height - self.sheet-vis-h + (1.0 - root.anim-progress) * 140px)
+            : ((parent.height - self.height) / 2 + (1.0 - root.anim-progress) * 36px);
+        opacity: Math.clamp(root.anim-progress * 1.45, 0.0, 1.0);
+        border-radius: root.is-bottom-sheet ? ModernTokens.r-sheet : Tokens.radius-xl;
+        background: Tokens.bg-card;
+        border-width: 1px;
+        border-color: root.is-bottom-sheet ? ModernTokens.dock-rim : ModernTokens.strong-rim;
+        clip: true;
+
+        TouchArea {}
+
+        VerticalLayout {
+            padding-bottom: root.is-bottom-sheet ? 26px : 0px;
+
+            if root.is-bottom-sheet: Rectangle {
+                height: 18px; background: Tokens.bg-card;
+                ModernDragHandle { width: parent.width; }
+            }
+
+            // Header
+            Rectangle {
+                height: 52px;
+                background: Tokens.is-modern ? Tokens.bg-card : Tokens.bg-deep;
+                HorizontalLayout {
+                    padding-left: 14px; padding-right: 14px; spacing: 10px;
+                    if root.is-persian: Rectangle {
+                        width: 34px; height: 34px; y: (parent.height - self.height) / 2;
+                        border-radius: Tokens.is-modern ? 17px : Tokens.radius-md;
+                        background: bc-fa.pressed ? Tokens.bg-active : transparent;
+                        CloseIcon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.text-secondary; }
+                        bc-fa := TouchArea { clicked => { root.close(); } }
+                    }
+                    if !root.is-persian: LayersIcon { y: (parent.height - self.height) / 2; icon-color: Tokens.accent; }
+                    Text {
+                        text: root.is-persian ? "تبدیل دسته‌ای زیرنویس‌ها (Batch Convert)" : "Batch Convert & Automated Pipeline";
+                        font-family: root.ui-font-family; font-size: 15px; font-weight: 600;
+                        color: Tokens.text-primary; vertical-alignment: center; horizontal-stretch: 1;
+                        horizontal-alignment: root.is-persian ? right : left;
+                    }
+                    if root.is-persian: LayersIcon { y: (parent.height - self.height) / 2; icon-color: Tokens.accent; }
+                    if !root.is-persian: Rectangle {
+                        width: 34px; height: 34px; y: (parent.height - self.height) / 2;
+                        border-radius: Tokens.is-modern ? 17px : Tokens.radius-md;
+                        background: bc-en.pressed ? Tokens.bg-active : transparent;
+                        CloseIcon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.text-secondary; }
+                        bc-en := TouchArea { clicked => { root.close(); } }
+                    }
+                }
+            }
+
+            Rectangle { height: 1px; background: Tokens.border-hairline; }
+
+            Flickable {
+                vertical-stretch: 1;
+                content-width: self.width;
+
+                VerticalLayout {
+                    alignment: start;
+                    padding: 14px;
+                    spacing: 12px;
+
+                    // Section 1: Input Files / Folders
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Text {
+                            text: root.is-persian
+                                ? ("ورودی‌ها (" + root.input-paths.length + " مورد)")
+                                : ("Input Files / Folders (" + root.input-paths.length + ")");
+                            font-family: root.ui-font-family; font-size: 12px; font-weight: 600;
+                            color: Tokens.text-secondary; horizontal-stretch: 1; vertical-alignment: center;
+                            horizontal-alignment: root.is-persian ? right : left;
+                        }
+                        Rectangle {
+                            height: 30px; width: 96px; border-radius: Tokens.radius-sm;
+                            background: Tokens.accent-soft; border-width: 1px; border-color: Tokens.accent-border;
+                            Text { text: root.is-persian ? "+ افزودن فایل" : "+ Add Files"; font-family: root.ui-font-family; font-size: 11px; font-weight: 500; color: Tokens.accent-text; horizontal-alignment: center; vertical-alignment: center; }
+                            TouchArea { clicked => { root.add-files(); } }
+                        }
+                        Rectangle {
+                            height: 30px; width: 98px; border-radius: Tokens.radius-sm;
+                            background: Tokens.bg-raised; border-width: 1px; border-color: Tokens.border-strong;
+                            Text { text: root.is-persian ? "+ افزودن پوشه" : "+ Add Folder"; font-family: root.ui-font-family; font-size: 11px; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; }
+                            TouchArea { clicked => { root.add-folder(); } }
+                        }
+                        if root.input-paths.length > 0: Rectangle {
+                            height: 30px; width: 64px; border-radius: Tokens.radius-sm;
+                            background: Tokens.qc-err-bg; border-width: 1px; border-color: Tokens.qc-err;
+                            Text { text: root.is-persian ? "پاک" : "Clear"; font-family: root.ui-font-family; font-size: 11px; color: Tokens.qc-err-text; horizontal-alignment: center; vertical-alignment: center; }
+                            TouchArea { clicked => { root.clear-inputs(); } }
+                        }
+                    }
+
+                    Rectangle {
+                        height: root.input-paths.length == 0 ? 48px : Math.min(112px, root.input-paths.length * 26px + 12px);
+                        border-radius: Tokens.radius-md;
+                        background: Tokens.bg-base; border-width: 1px; border-color: Tokens.border-hairline;
+                        clip: true;
+                        if root.input-paths.length == 0: Text {
+                            text: root.is-persian ? "چند فایل زیرنویس یا یک پوشه فصل کامل اضافه کنید." : "Add one or more subtitle files or an entire season folder.";
+                            font-family: root.ui-font-family; font-size: 11.5px; color: Tokens.text-muted;
+                            horizontal-alignment: center; vertical-alignment: center;
+                        }
+                        if root.input-paths.length > 0: Flickable {
+                            width: 100%; height: 100%; content-width: self.width;
+                            VerticalLayout {
+                                alignment: start; padding: 6px; spacing: 2px;
+                                for p in root.input-paths: Text {
+                                    text: "• " + p;
+                                    font-size: 11px; color: Tokens.text-secondary;
+                                    overflow: elide; height: 22px; vertical-alignment: center;
+                                }
+                            }
+                        }
+                    }
+
+                    // Section 2: Target Format & Encoding
+                    HorizontalLayout {
+                        spacing: 5px;
+                        for fmt in [
+                            { id: 0, lbl: "SRT" }, { id: 1, lbl: "ASS" }, { id: 2, lbl: "VTT" }, { id: 3, lbl: "TTML" },
+                            { id: 4, lbl: "STL" }, { id: 5, lbl: "SBV" }, { id: 6, lbl: "JSON" }, { id: 7, lbl: "TXT" }
+                        ]: Rectangle {
+                            height: 32px; horizontal-stretch: 1; min-width: 0px; border-radius: Tokens.radius-sm;
+                            background: root.target-format-idx == fmt.id ? Tokens.bg-active : Tokens.bg-base;
+                            border-width: 1px; border-color: root.target-format-idx == fmt.id ? Tokens.accent-border : Tokens.border-hairline;
+                            Text { text: fmt.lbl; font-size: 11px; font-weight: root.target-format-idx == fmt.id ? 600 : 400; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; }
+                            TouchArea { clicked => { root.target-format-idx = fmt.id; } }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 8px;
+                        for enc in [
+                            { id: 0, lbl: "UTF-8" }, { id: 1, lbl: "UTF-8 BOM" }, { id: 2, lbl: "Win-1256" }
+                        ]: Rectangle {
+                            height: 32px; horizontal-stretch: 1; border-radius: Tokens.radius-sm;
+                            background: root.encoding-idx == enc.id ? Tokens.bg-active : Tokens.bg-base;
+                            border-width: 1px; border-color: root.encoding-idx == enc.id ? Tokens.accent-border : Tokens.border-hairline;
+                            Text { text: enc.lbl; font-size: 11px; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; }
+                            TouchArea { clicked => { root.encoding-idx = enc.id; } }
+                        }
+                    }
+
+                    // Output Folder + Suffix + Shift
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Rectangle {
+                            horizontal-stretch: 2; min-width: 0px; height: 36px; border-radius: Tokens.radius-sm;
+                            background: Tokens.bg-base; border-width: 1px; border-color: Tokens.border-hairline; clip: true;
+                            HorizontalLayout {
+                                padding-left: 8px; padding-right: 8px; spacing: 6px;
+                                FolderIcon { width: 15px; height: 15px; y: (parent.height - self.height) / 2; icon-color: Tokens.text-muted; }
+                                Text {
+                                    text: root.output-dir != "" ? root.output-dir : (root.is-persian ? "پوشه خروجی: کنار فایل اصلی" : "Output: alongside source");
+                                    font-family: root.ui-font-family; font-size: 11px; color: Tokens.text-secondary;
+                                    horizontal-stretch: 1; min-width: 0px; vertical-alignment: center; overflow: elide;
+                                }
+                            }
+                            TouchArea { clicked => { root.pick-output-dir(); } }
+                        }
+                        if root.output-dir != "": Rectangle {
+                            width: 34px; height: 36px; border-radius: Tokens.radius-sm;
+                            background: Tokens.bg-raised; border-width: 1px; border-color: Tokens.border-hairline;
+                            CloseIcon { width: 12px; height: 12px; x: 11px; y: 12px; icon-color: Tokens.text-muted; }
+                            TouchArea { clicked => { root.clear-output-dir(); } }
+                        }
+                        Rectangle {
+                            width: 110px; height: 36px; border-radius: Tokens.radius-sm;
+                            background: Tokens.bg-base; border-width: 1px; border-color: Tokens.border-strong; clip: true;
+                            HorizontalLayout {
+                                padding-left: 6px; padding-right: 6px; spacing: 4px;
+                                Text { text: "Sfx:"; font-size: 10px; color: Tokens.text-muted; vertical-alignment: center; }
+                                TextInput { horizontal-stretch: 1; text <=> root.filename-suffix; font-size: 11.5px; color: Tokens.text-primary; single-line: true; vertical-alignment: center; }
+                            }
+                        }
+                        Rectangle {
+                            width: 115px; height: 36px; border-radius: Tokens.radius-sm;
+                            background: Tokens.bg-base; border-width: 1px; border-color: Tokens.border-strong; clip: true;
+                            HorizontalLayout {
+                                padding-left: 6px; padding-right: 6px; spacing: 4px;
+                                Text { text: "Shift:"; font-size: 10px; color: Tokens.text-muted; vertical-alignment: center; }
+                                TextInput { horizontal-stretch: 1; text <=> root.shift-ms; font-size: 11.5px; color: Tokens.text-primary; single-line: true; vertical-alignment: center; }
+                                Text { text: "ms"; font-size: 9.5px; color: Tokens.text-muted; vertical-alignment: center; }
+                            }
+                        }
+                    }
+
+                    // Pipeline Actions (2 rows of 4 toggles)
+                    Text {
+                        text: root.is-persian ? "عملیات خودکار روی هر فایل" : "Automated Per-File Processing Pipeline";
+                        font-family: root.ui-font-family; font-size: 12px; font-weight: 600; color: Tokens.text-secondary;
+                        horizontal-alignment: root.is-persian ? right : left;
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Rectangle {
+                            height: 32px; horizontal-stretch: 1; border-radius: Tokens.radius-sm;
+                            background: root.pipe-fix-common ? Tokens.accent-soft : Tokens.bg-base;
+                            border-width: 1px; border-color: root.pipe-fix-common ? Tokens.accent-border : Tokens.border-hairline;
+                            Text { text: root.is-persian ? "رفع خطاهای رایج" : "Fix Errors"; font-family: root.ui-font-family; font-size: 10.5px; color: root.pipe-fix-common ? Tokens.accent-text : Tokens.text-muted; horizontal-alignment: center; vertical-alignment: center; }
+                            TouchArea { clicked => { root.pipe-fix-common = !root.pipe-fix-common; } }
+                        }
+                        Rectangle {
+                            height: 32px; horizontal-stretch: 1; border-radius: Tokens.radius-sm;
+                            background: root.pipe-persian ? Tokens.accent-soft : Tokens.bg-base;
+                            border-width: 1px; border-color: root.pipe-persian ? Tokens.accent-border : Tokens.border-hairline;
+                            Text { text: root.is-persian ? "ویراستار فارسی" : "Persian ZWNJ"; font-family: root.ui-font-family; font-size: 10.5px; color: root.pipe-persian ? Tokens.accent-text : Tokens.text-muted; horizontal-alignment: center; vertical-alignment: center; }
+                            TouchArea { clicked => { root.pipe-persian = !root.pipe-persian; } }
+                        }
+                        Rectangle {
+                            height: 32px; horizontal-stretch: 1; border-radius: Tokens.radius-sm;
+                            background: root.pipe-remove-hi ? Tokens.accent-soft : Tokens.bg-base;
+                            border-width: 1px; border-color: root.pipe-remove-hi ? Tokens.accent-border : Tokens.border-hairline;
+                            Text { text: root.is-persian ? "حذف HI / SDH" : "Remove HI"; font-family: root.ui-font-family; font-size: 10.5px; color: root.pipe-remove-hi ? Tokens.accent-text : Tokens.text-muted; horizontal-alignment: center; vertical-alignment: center; }
+                            TouchArea { clicked => { root.pipe-remove-hi = !root.pipe-remove-hi; } }
+                        }
+                        Rectangle {
+                            height: 32px; horizontal-stretch: 1; border-radius: Tokens.radius-sm;
+                            background: root.pipe-remove-fmt ? Tokens.accent-soft : Tokens.bg-base;
+                            border-width: 1px; border-color: root.pipe-remove-fmt ? Tokens.accent-border : Tokens.border-hairline;
+                            Text { text: root.is-persian ? "حذف تگ‌ها" : "Strip Tags"; font-family: root.ui-font-family; font-size: 10.5px; color: root.pipe-remove-fmt ? Tokens.accent-text : Tokens.text-muted; horizontal-alignment: center; vertical-alignment: center; }
+                            TouchArea { clicked => { root.pipe-remove-fmt = !root.pipe-remove-fmt; } }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Rectangle {
+                            height: 32px; horizontal-stretch: 1; border-radius: Tokens.radius-sm;
+                            background: root.pipe-merge-rollup ? Tokens.accent-soft : Tokens.bg-base;
+                            border-width: 1px; border-color: root.pipe-merge-rollup ? Tokens.accent-border : Tokens.border-hairline;
+                            Text { text: root.is-persian ? "ادغام Roll-Up" : "Merge Roll-Up"; font-family: root.ui-font-family; font-size: 10.5px; color: root.pipe-merge-rollup ? Tokens.accent-text : Tokens.text-muted; horizontal-alignment: center; vertical-alignment: center; }
+                            TouchArea { clicked => { root.pipe-merge-rollup = !root.pipe-merge-rollup; } }
+                        }
+                        Rectangle {
+                            height: 32px; horizontal-stretch: 1; border-radius: Tokens.radius-sm;
+                            background: root.pipe-fix-durations ? Tokens.accent-soft : Tokens.bg-base;
+                            border-width: 1px; border-color: root.pipe-fix-durations ? Tokens.accent-border : Tokens.border-hairline;
+                            Text { text: root.is-persian ? "تنظیم مدت" : "Fix Durations"; font-family: root.ui-font-family; font-size: 10.5px; color: root.pipe-fix-durations ? Tokens.accent-text : Tokens.text-muted; horizontal-alignment: center; vertical-alignment: center; }
+                            TouchArea { clicked => { root.pipe-fix-durations = !root.pipe-fix-durations; } }
+                        }
+                        Rectangle {
+                            height: 32px; horizontal-stretch: 1; border-radius: Tokens.radius-sm;
+                            background: root.recursive ? Tokens.bg-active : Tokens.bg-base;
+                            border-width: 1px; border-color: root.recursive ? Tokens.border-strong : Tokens.border-hairline;
+                            Text { text: root.is-persian ? "زیرپوشه‌ها" : "Subfolders"; font-family: root.ui-font-family; font-size: 10.5px; color: root.recursive ? Tokens.text-primary : Tokens.text-muted; horizontal-alignment: center; vertical-alignment: center; }
+                            TouchArea { clicked => { root.recursive = !root.recursive; } }
+                        }
+                        Rectangle {
+                            height: 32px; horizontal-stretch: 1; border-radius: Tokens.radius-sm;
+                            background: root.overwrite ? Tokens.warn-tint-bg : Tokens.bg-base;
+                            border-width: 1px; border-color: root.overwrite ? Tokens.qc-warn : Tokens.border-hairline;
+                            Text { text: root.is-persian ? "بازنویسی" : "Overwrite"; font-family: root.ui-font-family; font-size: 10.5px; color: root.overwrite ? Tokens.qc-warn : Tokens.text-muted; horizontal-alignment: center; vertical-alignment: center; }
+                            TouchArea { clicked => { root.overwrite = !root.overwrite; } }
+                        }
+                    }
+
+                    // Run Buttons
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Rectangle {
+                            horizontal-stretch: 1; height: 42px; border-radius: Tokens.radius-md;
+                            background: dr-ta.pressed ? Tokens.bg-active : Tokens.bg-raised;
+                            border-width: 1px; border-color: Tokens.border-strong;
+                            opacity: root.is-running || root.input-paths.length == 0 ? 0.45 : 1.0;
+                            Text {
+                                text: root.is-persian ? "بررسی آزمایشی (Dry-Run)" : "Dry-Run Scan";
+                                font-family: root.ui-font-family; font-size: 12.5px; font-weight: 500;
+                                color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center;
+                            }
+                            dr-ta := TouchArea { enabled: !root.is-running && root.input-paths.length > 0; clicked => { root.run-batch(true); } }
+                        }
+                        Rectangle {
+                            horizontal-stretch: 1; height: 42px; border-radius: Tokens.radius-md;
+                            background: cv-ta.pressed ? Tokens.bg-active : Tokens.accent-action;
+                            opacity: root.is-running || root.input-paths.length == 0 ? 0.45 : 1.0;
+                            Text {
+                                text: root.is-running
+                                    ? (root.is-persian ? "در حال تبدیل..." : "Converting...")
+                                    : (root.is-persian ? "شروع تبدیل دسته‌ای" : "Convert Batch");
+                                font-family: root.ui-font-family; font-size: 12.5px; font-weight: 600;
+                                color: Tokens.on-accent; horizontal-alignment: center; vertical-alignment: center;
+                            }
+                            cv-ta := TouchArea { enabled: !root.is-running && root.input-paths.length > 0; clicked => { root.run-batch(false); } }
+                        }
+                    }
+
+                    if root.summary-text != "": Rectangle {
+                        height: sum-bx.preferred-height;
+                        border-radius: Tokens.radius-sm;
+                        background: root.summary-ok ? Tokens.chip-ok-bg : Tokens.qc-err-bg;
+                        border-width: 1px;
+                        border-color: root.summary-ok ? Tokens.chip-ok-border : Tokens.qc-err;
+                        sum-bx := HorizontalLayout {
+                            padding: 9px;
+                            Text {
+                                text: root.summary-text;
+                                font-family: root.ui-font-family; font-size: 12px;
+                                color: root.summary-ok ? Tokens.chip-ok-text : Tokens.qc-err-text;
+                                horizontal-alignment: root.is-persian ? right : left; wrap: word-wrap;
+                            }
+                        }
+                    }
+
+                    for item in root.results: Rectangle {
+                        height: 44px;
+                        border-radius: Tokens.radius-sm;
+                        background: Tokens.bg-base;
+                        border-width: 1px;
+                        border-color: item.status == 0 ? Tokens.border-hairline : (item.status == 1 ? Tokens.qc-warn : Tokens.qc-err);
+                        HorizontalLayout {
+                            padding-left: 10px; padding-right: 10px; spacing: 8px;
+                            VerticalLayout {
+                                horizontal-stretch: 1; min-width: 0px; alignment: center; spacing: 2px;
+                                Text { text: item.file-name; font-size: 12px; font-weight: 500; color: Tokens.text-primary; overflow: elide; }
+                                Text { text: item.detail; font-size: 10px; color: Tokens.text-muted; overflow: elide; }
+                            }
+                            Rectangle {
+                                height: 22px; horizontal-stretch: 0; y: (parent.height - self.height) / 2;
+                                border-radius: Tokens.radius-xs;
+                                background: item.status == 0 ? Tokens.chip-ok-bg : (item.status == 1 ? Tokens.warn-tint-bg : Tokens.qc-err-bg);
+                                HorizontalLayout {
+                                    padding-left: 7px; padding-right: 7px;
+                                    Text {
+                                        text: item.status-label; font-size: 10px; font-weight: 600;
+                                        color: item.status == 0 ? Tokens.chip-ok-text : (item.status == 1 ? Tokens.qc-warn : Tokens.qc-err-text);
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
