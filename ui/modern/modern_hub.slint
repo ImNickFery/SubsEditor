@@ -462,7 +462,7 @@ export component ModernProjectHubScreen inherits Rectangle {
                                 if !root.is-persian: Rectangle { horizontal-stretch: 1; }
                                 ArrowIcon {
                                     width: 15px; height: 15px;
-                                    flip-left: root.is-persian;
+                                    left: root.is-persian;
                                     icon-color: !root.is-persian ? Tokens.accent : Tokens.text-muted;
                                 }
                                 if root.is-persian: Rectangle { horizontal-stretch: 1; }
@@ -532,7 +532,7 @@ export component ModernProjectHubScreen inherits Rectangle {
                                 if !root.is-persian: Rectangle { horizontal-stretch: 1; }
                                 ArrowIcon {
                                     width: 15px; height: 15px;
-                                    flip-left: root.is-persian;
+                                    left: root.is-persian;
                                     icon-color: root.is-persian ? Tokens.accent : Tokens.text-muted;
                                 }
                                 if root.is-persian: Rectangle { horizontal-stretch: 1; }
