@@ -36,10 +36,17 @@ pub fn auto_break_line(text: &str, opts: &BreakOptions) -> String {
         return String::new();
     }
 
-    // Preserve explicit dialogue cues (`- line1\n- line2`).
+    // Preserve explicit dialogue cues (`- line1\n- line2`), ignoring leading BiDi controls.
     if opts.preserve_dialogue && trimmed.contains('\n') {
         let lines: Vec<&str> = trimmed.lines().map(str::trim).collect();
-        if lines.len() == 2 && lines.iter().any(|l| l.starts_with('-') || l.starts_with('–') || l.starts_with('—')) {
+        if lines.len() == 2
+            && lines.iter().any(|l| {
+                let vis = l.trim_start_matches(|c: char| {
+                    c.is_whitespace() || crate::rtl::is_bidi_control(c)
+                });
+                vis.starts_with('-') || vis.starts_with('–') || vis.starts_with('—')
+            })
+        {
             return trimmed.to_string();
         }
     }

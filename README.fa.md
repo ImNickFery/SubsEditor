@@ -5,13 +5,13 @@
   <h1>🎬 Subs Editor — استودیوی حرفه‌ای زیرنویس</h1>
   <p>
     <strong>ویرایشگر و مترجم کراس‌پلتفرم زیرنویس با ۱۰۰٪ Pure Rust برای اندروید و دسکتاپ</strong><br />
-    ساخته‌شده با Rust <code>1.101.0</code> (Edition 2024) · Slint <code>1.19.1</code> · FFmpeg <code>9.1</code> · <code>subcore</code>
+    ساخته‌شده با Rust <code>1.101.0</code> (Edition 2024) · Slint <code>1.19.1</code> · FFmpeg <code>9.1</code> · <code>SE-Core v0.1.3</code>
   </p>
   <p>
-    <a href="README.md">🌐 English</a> &nbsp;·&nbsp; <strong>فارسی</strong> &nbsp;·&nbsp; <a href="https://github.com/ImNickFery/SubsEditor/releases/latest">⬇️ آخرین نسخه (V0.1.8)</a>
+    <a href="README.md">🌐 English</a> &nbsp;·&nbsp; <strong>فارسی</strong> &nbsp;·&nbsp; <a href="https://github.com/ImNickFery/SubsEditor/releases/latest">⬇️ آخرین نسخه (V0.1.9)</a>
   </p>
   <p>
-    <a href="https://github.com/ImNickFery/SubsEditor/releases/latest"><img src="https://img.shields.io/badge/Release-V0.1.8-10b981?style=flat&labelColor=1e293b" alt="نسخه پایدار V0.1.8" /></a>
+    <a href="https://github.com/ImNickFery/SubsEditor/releases/latest"><img src="https://img.shields.io/badge/Release-V0.1.9-10b981?style=flat&labelColor=1e293b" alt="نسخه پایدار V0.1.9" /></a>
     <img src="https://img.shields.io/badge/Rust-1.101.0-f97316?style=flat&labelColor=1e293b&logo=rust&logoColor=white" alt="Rust 1.101.0" />
     <img src="https://img.shields.io/badge/UI-Slint%201.19.1-3b82f6?style=flat&labelColor=1e293b" alt="Slint 1.19.1" />
     <img src="https://img.shields.io/badge/FFmpeg-9.1-22c55e?style=flat&labelColor=1e293b&logo=ffmpeg&logoColor=white" alt="FFmpeg 9.1" />
@@ -37,13 +37,13 @@
 
 | نام فایل | معماری پردازنده | مناسب برای |
 |---|---|---|
-| **`SubsEditor-V0.1.8-android-universal.apk`** | همه ۴ معماری (`arm64-v8a` + `armeabi-v7a` + `x86_64` + `x86`) | **مطمئن نیستید؟** روی همه گوشی‌ها، تبلت‌ها و شبیه‌سازها نصب می‌شود |
-| **`SubsEditor-V0.1.8-android-arm64-v8a.apk`** | ۶۴ بیتی ARM (`arm64-v8a`) | گوشی‌ها و تبلت‌های جدید اندروید *(کم‌حجم‌ترین نسخه)* |
-| **`SubsEditor-V0.1.8-android-armeabi-v7a.apk`** | ۳۲ بیتی ARM (`armeabi-v7a`) | گوشی‌های قدیمی‌تر ۳۲ بیتی اندروید |
-| **`SubsEditor-V0.1.8-android-x86_64.apk`** | ۶۴ بیتی x86 (`x86_64`) | شبیه‌سازهای اندروید (MuMuPlayer، WSA) و کروم‌بوک‌ها |
-| **`SubsEditor-V0.1.8-android-x86.apk`** | ۳۲ بیتی x86 (`x86`) | شبیه‌سازها و تبلت‌های ۳۲ بیتی اینتل |
+| **`SubsEditor-V0.1.9-android-universal.apk`** | همه ۴ معماری (`arm64-v8a` + `armeabi-v7a` + `x86_64` + `x86`) | **مطمئن نیستید؟** روی همه گوشی‌ها، تبلت‌ها و شبیه‌سازها نصب می‌شود |
+| **`SubsEditor-V0.1.9-android-arm64-v8a.apk`** | ۶۴ بیتی ARM (`arm64-v8a`) | گوشی‌ها و تبلت‌های جدید اندروید *(کم‌حجم‌ترین نسخه)* |
+| **`SubsEditor-V0.1.9-android-armeabi-v7a.apk`** | ۳۲ بیتی ARM (`armeabi-v7a`) | گوشی‌های قدیمی‌تر ۳۲ بیتی اندروید |
+| **`SubsEditor-V0.1.9-android-x86_64.apk`** | ۶۴ بیتی x86 (`x86_64`) | شبیه‌سازهای اندروید (MuMuPlayer، WSA) و کروم‌بوک‌ها |
+| **`SubsEditor-V0.1.9-android-x86.apk`** | ۳۲ بیتی x86 (`x86`) | شبیه‌سازها و تبلت‌های ۳۲ بیتی اینتل |
 
-> 💡 **نکته:** نسخه‌های بعدی (`V0.1.8`، `V0.2.0` و…) به‌صورت خودکار در برنامه اطلاع‌رسانی شده و مستقیماً از داخل خود اپ دانلود و نصب می‌شوند (سازگار کامل با اندروید ۱۰ تا ۱۵).
+> 💡 **نکته:** نسخه‌های بعدی (`V0.1.9`، `V0.2.0` و…) به‌صورت خودکار در برنامه اطلاع‌رسانی شده و مستقیماً از داخل خود اپ دانلود و نصب می‌شوند (سازگار کامل با اندروید ۱۰ تا ۱۵).
 
 ---
 
@@ -72,7 +72,7 @@
 - [`crates/sub_app_core`](crates/sub_app_core/src/lib.rs): هسته UI-agnostic شامل استایل‌دهی HTML/ASS، تله‌متری QC، موتور جستجو/Regex، شیفت/FPS، BiDi، فونت‌ها و آپدیتر (`#![forbid(unsafe_code)]`).
 - [`crates/sub_app_ui`](crates/sub_app_ui/src/lib.rs): پوسته Slint `1.19.1` مشترک اندروید و دسکتاپ (`media_engine`، `playback_engine`، `video_tools`، `guide_data`، `file_io`، `updater_client`).
 - [`ui/`](ui/main.slint): صفحات و کامپوننت‌های Slint، آیکون‌های برداری خالص و فونت‌های فارسی `ui/fonts/`.
-- [`vendor/subs-editor-core`](vendor/subs-editor-core/Cargo.toml): کتابخانه‌های `subcore` و `subbitmap` با پشتیبانی از بیش از ۳۰ فرمت زیرنویس.
+- [`vendor/subs-editor-core`](vendor/subs-editor-core/Cargo.toml): هسته `SE-Core v0.1.3` (`subcore` و `subbitmap`) با پشتیبانی از ۳۰ فرمت زیرنویس، نرمال‌ساز فارسی و محافظت امنیتی PGS/DVB.
 
 ---
 

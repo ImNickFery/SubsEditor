@@ -368,3 +368,275 @@ pub fn beautify_timecodes(
         .filter(|(c, (bs, be))| c.start != *bs || c.end != *be)
         .count()
 }
+
+/// Sort key for [`sort_cues`] (inspired by Subtitle Edit's `ListSortUtil`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SortBy {
+    /// Start timestamp.
+    Start,
+    /// End timestamp.
+    End,
+    /// Cue duration (`end - start`).
+    Duration,
+    /// Plain text lexicographically (case-insensitive).
+    Text,
+    /// Number of lines in the cue.
+    LineCount,
+    /// Reading speed (characters per second).
+    Cps,
+    /// Maximum visible line width (CPL).
+    Cpl,
+    /// Style name.
+    Style,
+    /// Actor / speaker name.
+    Actor,
+}
+
+impl SortBy {
+    /// Parses a sort key name (case-insensitive).
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().replace('_', "-").as_str() {
+            "start" | "start-time" | "time" => Some(Self::Start),
+            "end" | "end-time" => Some(Self::End),
+            "duration" | "dur" => Some(Self::Duration),
+            "text" => Some(Self::Text),
+            "lines" | "line-count" => Some(Self::LineCount),
+            "cps" => Some(Self::Cps),
+            "cpl" | "length" => Some(Self::Cpl),
+            "style" => Some(Self::Style),
+            "actor" | "speaker" => Some(Self::Actor),
+            _ => None,
+        }
+    }
+}
+
+/// Sorts all cues in `sub` by `by` (ascending or descending) and renumbers sequentially.
+pub fn sort_cues(sub: &mut Subtitle, by: SortBy, descending: bool) {
+    sub.cues.sort_by(|a, b| {
+        let ord = match by {
+            SortBy::Start => a.start.cmp(&b.start).then(a.end.cmp(&b.end)),
+            SortBy::End => a.end.cmp(&b.end).then(a.start.cmp(&b.start)),
+            SortBy::Duration => a.duration().cmp(&b.duration()),
+            SortBy::Text => a
+                .plain_text()
+                .to_lowercase()
+                .cmp(&b.plain_text().to_lowercase()),
+            SortBy::LineCount => a.line_count().cmp(&b.line_count()),
+            SortBy::Cps => a
+                .chars_per_second()
+                .total_cmp(&b.chars_per_second()),
+            SortBy::Cpl => a.max_line_length().cmp(&b.max_line_length()),
+            SortBy::Style => a.style.cmp(&b.style),
+            SortBy::Actor => a.actor.cmp(&b.actor),
+        };
+        if descending { ord.reverse() } else { ord }
+    });
+    sub.renumber();
+}
+
+/// Enforces minimum and maximum cue display durations without overlapping the following cue
+/// (Subtitle Edit `FixDurationLimits`).
+///
+/// Returns the number of cues adjusted.
+pub fn fix_duration_limits(
+    sub: &mut Subtitle,
+    min_duration_ms: i64,
+    max_duration_ms: i64,
+    min_gap_ms: i64,
+) -> usize {
+    let min_dur = Timestamp::from_millis(min_duration_ms.max(1));
+    let max_dur = Timestamp::from_millis(max_duration_ms.max(min_duration_ms.max(1)));
+    let min_gap = Timestamp::from_millis(min_gap_ms.max(0));
+    let mut changed = 0usize;
+
+    for i in 0..sub.cues.len() {
+        let next_limit = sub
+            .cues
+            .get(i + 1)
+            .map(|n| n.start - min_gap);
+        let cue = &mut sub.cues[i];
+        let orig_end = cue.end;
+        let dur = cue.duration();
+
+        if dur < min_dur {
+            let mut desired = cue.start + min_dur;
+            if let Some(lim) = next_limit
+                && desired > lim
+            {
+                desired = lim.max(cue.end);
+            }
+            cue.end = desired;
+        } else if dur > max_dur {
+            cue.end = cue.start + max_dur;
+        }
+
+        if cue.end != orig_end {
+            changed += 1;
+        }
+    }
+    changed
+}
+
+/// Joins unnecessary multi-line cues back into a single line when the combined visible length
+/// fits within `max_single_line_len` and the cue is not a dialogue (`- `).
+///
+/// Returns the number of cues unbroken.
+pub fn unbreak_lines(sub: &mut Subtitle, max_single_line_len: usize) -> usize {
+    let mut changed = 0usize;
+    for cue in &mut sub.cues {
+        if !cue.text.contains('\n') {
+            continue;
+        }
+        let lines: Vec<&str> = cue.text.split('\n').collect();
+        if lines
+            .iter()
+            .any(|l| l.trim_start().starts_with('-') || l.trim_start().starts_with('–'))
+        {
+            continue;
+        }
+        let joined = lines
+            .iter()
+            .map(|l| l.trim())
+            .filter(|l| !l.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ");
+        let vis = crate::rtl::visible_char_count(&crate::richtext::strip_tags(&joined));
+        if vis <= max_single_line_len && joined != cue.text {
+            cue.text = joined;
+            changed += 1;
+        }
+    }
+    changed
+}
+
+/// Granular configuration for Hearing-Impaired / SDH text removal (`RemoveTextForHISettings`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoveHiOptions {
+    /// Remove text enclosed in square brackets `[...]`.
+    pub remove_square_brackets: bool,
+    /// Remove text enclosed in parentheses `(...)`.
+    pub remove_parentheses: bool,
+    /// Remove music-only lines containing `♪` or `♫`.
+    pub remove_music_lines: bool,
+    /// Remove speaker name prefixes before colon (e.g. `JOHN: Hello` → `Hello`).
+    pub remove_speaker_before_colon: bool,
+    /// Restrict speaker-before-colon removal to ALL-CAPS speaker names (e.g. `JOHN:`).
+    pub only_uppercase_speakers: bool,
+    /// Remove interjection cues (e.g. `"Uh..."`, `"Hmm."`).
+    pub remove_interjections: bool,
+    /// Delete cues that become empty after HI stripping.
+    pub remove_empty_cues: bool,
+}
+
+impl Default for RemoveHiOptions {
+    fn default() -> Self {
+        Self {
+            remove_square_brackets: true,
+            remove_parentheses: true,
+            remove_music_lines: true,
+            remove_speaker_before_colon: true,
+            only_uppercase_speakers: true,
+            remove_interjections: false,
+            remove_empty_cues: true,
+        }
+    }
+}
+
+/// Removes Hearing-Impaired (SDH) annotations with fine-grained [`RemoveHiOptions`].
+///
+/// Returns the number of cues modified or deleted.
+pub fn remove_text_for_hi(sub: &mut Subtitle, opts: &RemoveHiOptions) -> usize {
+    let mut changed = 0usize;
+    let mut kept = Vec::with_capacity(sub.cues.len());
+
+    for mut cue in std::mem::take(&mut sub.cues) {
+        let before = cue.text.clone();
+        let mut s = cue.text.clone();
+
+        if opts.remove_square_brackets {
+            s = strip_balanced_delimiters(&s, '[', ']');
+        }
+        if opts.remove_parentheses {
+            s = strip_balanced_delimiters(&s, '(', ')');
+        }
+
+        let mut new_lines = Vec::new();
+        for raw_line in s.split('\n') {
+            let mut line = raw_line.trim().to_string();
+            if opts.remove_music_lines && (line.contains('♪') || line.contains('♫')) {
+                continue;
+            }
+            if opts.remove_speaker_before_colon {
+                line = strip_speaker_colon(&line, opts.only_uppercase_speakers);
+            }
+            let cleaned = line.trim();
+            if !cleaned.is_empty() && cleaned != "-" && cleaned != "–" {
+                new_lines.push(cleaned.to_string());
+            }
+        }
+        cue.text = new_lines.join("\n");
+
+        if opts.remove_empty_cues && crate::richtext::strip_tags(&cue.text).trim().is_empty() {
+            changed += 1;
+            continue;
+        }
+        if cue.text != before {
+            changed += 1;
+        }
+        kept.push(cue);
+    }
+
+    sub.cues = kept;
+    if opts.remove_interjections {
+        changed += remove_interjections(sub, DEFAULT_INTERJECTIONS);
+    }
+    sub.renumber();
+    changed
+}
+
+fn strip_balanced_delimiters(s: &str, open: char, close: char) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut depth = 0usize;
+    for ch in s.chars() {
+        if ch == open {
+            depth += 1;
+        } else if ch == close && depth > 0 {
+            depth -= 1;
+        } else if depth == 0 {
+            out.push(ch);
+        }
+    }
+    out
+}
+
+fn strip_speaker_colon(line: &str, only_uppercase: bool) -> String {
+    let trimmed = line.trim_start();
+    let (dash, body) = if let Some(rest) = trimmed.strip_prefix("- ") {
+        ("- ", rest)
+    } else {
+        ("", trimmed)
+    };
+    let Some((left, right)) = body.split_once(':') else {
+        return line.to_string();
+    };
+    let speaker = left.trim();
+    if speaker.is_empty()
+        || speaker.len() > 28
+        || speaker.contains('<')
+        || speaker.contains('{')
+        || speaker.chars().all(|c| c.is_ascii_digit())
+    {
+        return line.to_string();
+    }
+    if only_uppercase {
+        let has_alpha = speaker.chars().any(|c| c.is_alphabetic());
+        let all_upper = speaker
+            .chars()
+            .filter(|c| c.is_alphabetic())
+            .all(|c| c.is_uppercase());
+        if !has_alpha || !all_upper {
+            return line.to_string();
+        }
+    }
+    format!("{dash}{}", right.trim_start())
+}

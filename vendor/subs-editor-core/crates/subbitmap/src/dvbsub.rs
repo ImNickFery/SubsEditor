@@ -285,8 +285,9 @@ pub fn decode_dvbsub_segments(raw: &[u8]) -> (Option<DvbDisplayDefinition>, Vec<
                     .find(|r| r.objects.iter().any(|&(oid, _, _)| oid == obj_id))
                     .map(|r| (r.width, r.height, r.depth_bits))
                     .unwrap_or((1920, 1080, 4));
-                if w > 0 && h > 0 {
-                    let mut pixels = vec![0u8; w as usize * h as usize];
+                let obj_pixels = (w as usize).saturating_mul(h as usize);
+                if w > 0 && h > 0 && w <= 8_192 && h <= 8_192 && obj_pixels <= 33_554_432 {
+                    let mut pixels = vec![0u8; obj_pixels];
                     decode_dvb_field(top, w, h, 0, bpp, &mut pixels);
                     if !bot.is_empty() {
                         decode_dvb_field(bot, w, h, 1, bpp, &mut pixels);
@@ -310,14 +311,20 @@ pub fn decode_dvbsub_segments(raw: &[u8]) -> (Option<DvbDisplayDefinition>, Vec<
     let mut out = Vec::new();
 
     for (rid, r) in regions {
-        if r.width == 0 || r.height == 0 {
+        let reg_pixels = (r.width as usize).saturating_mul(r.height as usize);
+        if r.width == 0
+            || r.height == 0
+            || r.width > 8_192
+            || r.height > 8_192
+            || reg_pixels > 33_554_432
+        {
             continue;
         }
         let palette = cluts
             .get(&r.clut_id)
             .cloned()
             .unwrap_or_else(|| vec![RgbaColor::TRANSPARENT, RgbaColor::WHITE, RgbaColor::BLACK]);
-        let mut pixels = vec![0u8; r.width as usize * r.height as usize];
+        let mut pixels = vec![0u8; reg_pixels];
         for (oid, rel_x, rel_y) in r.objects {
             if let Some(obj) = objects.get(&oid) {
                 for sy in 0..obj.height as usize {

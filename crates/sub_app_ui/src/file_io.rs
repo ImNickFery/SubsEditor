@@ -138,6 +138,8 @@ fn is_sub_ext(ext: &str) -> bool {
             | "pac"
             | "890"
             | "srv3"
+            | "itt"
+            | "edl"
     )
 }
 

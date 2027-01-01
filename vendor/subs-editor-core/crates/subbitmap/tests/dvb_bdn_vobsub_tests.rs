@@ -262,3 +262,44 @@ fn audit_v011_dvbsub_dds_max_u16_does_not_overflow() {
     let (dds_out, _) = decode_dvbsub_segments(&raw);
     assert_eq!(dds_out.unwrap().width, u16::MAX);
 }
+
+#[test]
+fn decode_vob_stream_demuxes_and_decodes_raw_mpeg_ps_vob() {
+    // Build a valid 2x2 DVD SPU and wrap it inside an MPEG-2 PS (VOB) Private Stream 1 pack
+    let mut spu = vec![0u8; 4];
+    spu.extend_from_slice(&[0x40, 0x40]);
+    let ctrl1_off = spu.len();
+    spu.extend_from_slice(&[
+        0x00, 0x00, 0x00, 0x00,
+        0x03, 0x32, 0x10,
+        0x04, 0xFF, 0xF0,
+        0x05, 0x00, 0x00, 0x01, 0x00, 0x00, 0x01,
+        0x06, 0x00, 0x04, 0x00, 0x05,
+        0x01, 0xFF,
+    ]);
+    let ctrl2_off = spu.len();
+    spu[ctrl1_off + 2] = (ctrl2_off >> 8) as u8;
+    spu[ctrl1_off + 3] = ctrl2_off as u8;
+    spu.extend_from_slice(&[0x00, 90, (ctrl2_off >> 8) as u8, ctrl2_off as u8, 0x02, 0xFF]);
+    let total = spu.len() as u16;
+    spu[0..2].copy_from_slice(&total.to_be_bytes());
+    spu[2..4].copy_from_slice(&(ctrl1_off as u16).to_be_bytes());
+
+    let mut vob = vec![
+        0x00, 0x00, 0x01, 0xBA, 0x44, 0x00, 0x04, 0x00, 0x04, 0x01, 0x01, 0x89, 0xC3, 0xF8,
+    ];
+    let pes_len = (8 + 1 + spu.len()) as u16;
+    vob.extend_from_slice(&[0x00, 0x00, 0x01, 0xBD]);
+    vob.extend_from_slice(&pes_len.to_be_bytes());
+    // PTS = 90_000 ticks (1.000 s)
+    vob.extend_from_slice(&[0x81, 0x80, 0x05, 0x21, 0x00, 0x05, 0xBF, 0x21]);
+    vob.push(0x20); // subpicture stream 0
+    vob.extend_from_slice(&spu);
+
+    let pal = vec![RgbaColor::WHITE; 16];
+    let cues = subbitmap::vobsub::decode_vob_stream(&vob, Some(0x20), &pal).unwrap();
+    assert_eq!(cues.len(), 1);
+    assert_eq!(cues[0].bitmap.width, 2);
+    assert_eq!(cues[0].bitmap.height, 2);
+    assert!(cues[0].end > cues[0].start);
+}

@@ -138,6 +138,8 @@ pub struct Cue {
     pub effect: Option<String>,
     /// Whether this cue is an ASS `Comment:` line rather than `Dialogue:`.
     pub is_comment: bool,
+    /// Optional editor bookmark note (`None` = not bookmarked; `Some("")` = bookmarked without text).
+    pub bookmark: Option<String>,
     /// Optional positioning coordinates (`X1:.. Y1:.. X2:.. Y2:..` in SRT or WebVTT settings).
     pub settings: Option<String>,
     /// Extra format-specific key/value attributes preserved across round-trips.
@@ -154,6 +156,22 @@ impl Cue {
             text: text.into(),
             ..Self::default()
         }
+    }
+
+    /// Returns `true` if this cue carries an editor bookmark.
+    #[inline]
+    pub const fn is_bookmarked(&self) -> bool {
+        self.bookmark.is_some()
+    }
+
+    /// Sets or updates this cue's bookmark note (empty string marks a bookmark without note text).
+    pub fn set_bookmark(&mut self, note: impl Into<String>) {
+        self.bookmark = Some(note.into());
+    }
+
+    /// Clears this cue's bookmark.
+    pub fn clear_bookmark(&mut self) {
+        self.bookmark = None;
     }
 
     /// Returns the cue duration (`end - start`). May be negative if malformed.
@@ -256,6 +274,9 @@ impl Color {
     pub fn parse(input: &str) -> Option<Self> {
         let s = input.trim();
         if let Some(hex) = s.strip_prefix('#') {
+            if !hex.is_ascii() {
+                return None;
+            }
             return match hex.len() {
                 3 => {
                     let r = u8::from_str_radix(&hex[0..1], 16).ok()? * 17;

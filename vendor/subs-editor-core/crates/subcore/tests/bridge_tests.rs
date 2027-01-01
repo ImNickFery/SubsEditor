@@ -6,7 +6,7 @@ use subcore::bridge::{SessionHost, handle_stateless_json};
 fn rpc_meta_and_error_handling() {
     let info = handle_stateless_json(r#"{"jsonrpc":"2.0","id":1,"method":"engine.info"}"#);
     assert!(info.contains("\"protocol\":\"jsonrpc-2.0\""));
-    assert!(info.contains("\"format_count\":28"));
+    assert!(info.contains("\"format_count\":30"));
     assert!(info.contains("\"fix_rule_count\":42"));
 
     let bad_json = handle_stateless_json("{not valid");

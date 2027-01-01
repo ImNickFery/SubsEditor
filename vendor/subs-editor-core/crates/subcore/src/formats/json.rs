@@ -89,6 +89,10 @@ impl SubtitleFormat for JsonFormat {
                 cue.effect = co.find_key("effect").and_then(JsonVal::as_str).map(str::to_string);
                 cue.region = co.find_key("region").and_then(JsonVal::as_str).map(str::to_string);
                 cue.is_comment = co.find_key("is_comment").and_then(JsonVal::as_bool).unwrap_or(false);
+                cue.bookmark = co
+                    .find_key("bookmark")
+                    .and_then(JsonVal::as_str)
+                    .map(str::to_string);
                 sub.cues.push(cue);
             }
         }
@@ -153,6 +157,9 @@ impl SubtitleFormat for JsonFormat {
             }
             if cue.is_comment {
                 out.push_str(",\n      \"is_comment\": true");
+            }
+            if let Some(ref bm) = cue.bookmark {
+                out.push_str(&format!(",\n      \"bookmark\": {}", json_str(bm)));
             }
             out.push_str("\n    }");
         }

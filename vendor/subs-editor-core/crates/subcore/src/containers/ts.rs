@@ -6,7 +6,10 @@
 
 use super::SubtitleTrackInfo;
 use crate::error::{Result, SubError};
+use crate::model::Subtitle;
+use crate::teletext::{TeletextPesPacket, decode_teletext_pes_stream};
 use crate::time::Timestamp;
+use std::collections::BTreeMap;
 
 /// Reassembled subtitle PES packet extracted from an MPEG-TS/M2TS stream.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -87,8 +90,10 @@ pub fn extract_pes_packets(bytes: &[u8], target_pid: u16) -> Result<Vec<TsSubtit
 
     let mut out = Vec::new();
     let mut cur_pes: Vec<u8> = Vec::new();
+    let mut last_raw_pts: Option<u64> = None;
+    let mut wrap_count: u64 = 0;
 
-    let flush = |buf: &mut Vec<u8>, dst: &mut Vec<TsSubtitlePacket>| {
+    let mut flush = |buf: &mut Vec<u8>, dst: &mut Vec<TsSubtitlePacket>| {
         if buf.len() >= 9 && buf[0] == 0x00 && buf[1] == 0x00 && buf[2] == 0x01 {
             let pes_len = u16::from_be_bytes([buf[4], buf[5]]) as usize;
             let pay_end = if pes_len > 0 {
@@ -98,7 +103,11 @@ pub fn extract_pes_packets(bytes: &[u8], target_pid: u16) -> Result<Vec<TsSubtit
             };
             let hdr_data_len = buf[8] as usize;
             let pts = if (buf[7] & 0x80) != 0 && buf.len() >= 14 {
-                Some(decode_pts_90khz(&buf[9..14]))
+                Some(decode_pts_90khz_unfolded(
+                    &buf[9..14],
+                    &mut last_raw_pts,
+                    &mut wrap_count,
+                ))
             } else {
                 None
             };
@@ -127,6 +136,71 @@ pub fn extract_pes_packets(bytes: &[u8], target_pid: u16) -> Result<Vec<TsSubtit
     flush(&mut cur_pes, &mut out);
 
     Ok(out)
+}
+
+/// Extracts and decodes all DVB Teletext (ETS 300 706 / EN 300 472) subtitle pages from
+/// an MPEG-TS/M2TS stream. If `target_pid` is `None`, auto-selects the first `S_TELETEXT` track.
+pub fn extract_teletext_pages(
+    bytes: &[u8],
+    target_pid: Option<u16>,
+) -> Result<BTreeMap<u16, Subtitle>> {
+    let pid = match target_pid {
+        Some(p) => p,
+        None => {
+            let tracks = list_tracks(bytes)?;
+            tracks
+                .iter()
+                .find(|t| t.codec_id == "S_TELETEXT")
+                .map(|t| t.track_number as u16)
+                .ok_or_else(|| {
+                    SubError::UnsupportedFormat("no DVB Teletext track found in TS stream".into())
+                })?
+        }
+    };
+    let pes = extract_pes_packets(bytes, pid)?;
+    let ttx_packets: Vec<TeletextPesPacket> = pes
+        .into_iter()
+        .filter_map(|p| {
+            let pts = p.pts?;
+            Some(TeletextPesPacket {
+                pts,
+                payload: p.payload,
+            })
+        })
+        .collect();
+    Ok(decode_teletext_pes_stream(&ttx_packets))
+}
+
+/// Extracts a single DVB Teletext subtitle page from an MPEG-TS/M2TS stream.
+/// When `page` is `None`, prefers page `888` if present, otherwise the page with the most cues.
+pub fn extract_teletext_subtitle(
+    bytes: &[u8],
+    target_pid: Option<u16>,
+    page: Option<u16>,
+) -> Result<Subtitle> {
+    let mut pages = extract_teletext_pages(bytes, target_pid)?;
+    if pages.is_empty() {
+        return Err(SubError::ParseError {
+            format: "teletext".into(),
+            line: None,
+            message: "no decoded DVB Teletext subtitle pages found".into(),
+        });
+    }
+    let chosen_page = match page {
+        Some(p) => p,
+        None if pages.contains_key(&888) => 888,
+        None => pages
+            .iter()
+            .max_by_key(|(_, sub)| sub.cues.len())
+            .map(|(&p, _)| p)
+            .unwrap_or(888),
+    };
+    let mut sub = pages.remove(&chosen_page).ok_or_else(|| {
+        SubError::InvalidArgument(format!("Teletext page {chosen_page} not found in stream"))
+    })?;
+    sub.metadata
+        .insert("TeletextPage".into(), chosen_page.to_string());
+    Ok(sub)
 }
 
 fn iter_packets(bytes: &[u8], stride: usize, sync_off: usize) -> impl Iterator<Item = &[u8]> {
@@ -236,11 +310,28 @@ fn parse_pmt(sec: &[u8], tracks: &mut Vec<SubtitleTrackInfo>) {
     }
 }
 
-fn decode_pts_90khz(b: &[u8]) -> Timestamp {
-    let pts = (((b[0] as u64 >> 1) & 0x07) << 30)
+fn decode_pts_90khz_unfolded(
+    b: &[u8],
+    last_raw: &mut Option<u64>,
+    wrap_count: &mut u64,
+) -> Timestamp {
+    const WRAP_MOD: u64 = 1u64 << 33;
+    const HALF_WRAP: u64 = 1u64 << 32;
+
+    let raw = (((b[0] as u64 >> 1) & 0x07) << 30)
         | ((b[1] as u64) << 22)
         | (((b[2] as u64 >> 1) & 0x7F) << 15)
         | ((b[3] as u64) << 7)
         | ((b[4] as u64 >> 1) & 0x7F);
-    Timestamp::from_micros(((pts as i128 * 1_000_000) / 90_000) as i64)
+
+    if let Some(prev) = *last_raw
+        && prev > raw
+        && (prev - raw) > HALF_WRAP
+    {
+        *wrap_count += 1;
+    }
+    *last_raw = Some(raw);
+
+    let unfolded = (*wrap_count as i128) * (WRAP_MOD as i128) + (raw as i128);
+    Timestamp::from_micros(((unfolded * 1_000_000) / 90_000) as i64)
 }

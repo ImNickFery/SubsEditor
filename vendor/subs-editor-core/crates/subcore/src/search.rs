@@ -1,6 +1,169 @@
-//! Unicode- and tag-aware search & replace engine.
+//! Unicode- and tag-aware search & replace engine (literal + linear-time regex).
 
+use crate::error::Result;
 use crate::model::Subtitle;
+use crate::regex::{
+    Regex, RegexOptions, expand_replacement, fix_newline_pattern,
+};
+
+/// Options for regex-based subtitle search and replace ([`find_regex`], [`replace_regex`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RegexSearchOptions {
+    /// Match exact letter case (default: `false` = case-insensitive).
+    pub case_sensitive: bool,
+    /// Multi-line anchors `^` / `$` match start/end of each line (default: `true`).
+    pub multiline: bool,
+    /// Dot `.` also matches `\n` (default: `false`).
+    pub dot_all: bool,
+    /// Skip matches that start or end inside `<...>` HTML or `{...}` ASS tags (default: `false`
+    /// so regex rules can intentionally inspect or transform markup tags when desired).
+    pub ignore_tags: bool,
+    /// Optional cap on total replacements per cue (`None` = replace all).
+    pub max_replacements_per_cue: Option<usize>,
+}
+
+impl Default for RegexSearchOptions {
+    fn default() -> Self {
+        Self {
+            case_sensitive: false,
+            multiline: true,
+            dot_all: false,
+            ignore_tags: false,
+            max_replacements_per_cue: None,
+        }
+    }
+}
+
+/// A regex search hit with captured group strings.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RegexSearchMatch {
+    /// 0-based cue index.
+    pub cue_index: usize,
+    /// Byte offset inside `cue.text`.
+    pub byte_start: usize,
+    /// Byte end offset inside `cue.text`.
+    pub byte_end: usize,
+    /// Full matched substring.
+    pub matched: String,
+    /// Captured groups (`index 0` = full match, `1..` = numbered capture groups).
+    pub groups: Vec<Option<String>>,
+}
+
+/// Finds all regex matches of `pattern` across `sub` using the linear-time PikeVM engine.
+pub fn find_regex(
+    sub: &Subtitle,
+    pattern: &str,
+    opts: &RegexSearchOptions,
+) -> Result<Vec<RegexSearchMatch>> {
+    let compiled = compile_search_regex(pattern, opts)?;
+    let mut results = Vec::new();
+
+    for (idx, cue) in sub.cues.iter().enumerate() {
+        let tag_mask = if opts.ignore_tags {
+            build_tag_mask(&cue.text)
+        } else {
+            Vec::new()
+        };
+        for m in compiled.find_all(&cue.text) {
+            if opts.ignore_tags && match_touches_tag(&tag_mask, m.start, m.end) {
+                continue;
+            }
+            let groups = (0..m.group_count())
+                .map(|g| m.group(&cue.text, g).map(str::to_string))
+                .collect();
+            results.push(RegexSearchMatch {
+                cue_index: idx,
+                byte_start: m.start,
+                byte_end: m.end,
+                matched: m.as_str(&cue.text).to_string(),
+                groups,
+            });
+        }
+    }
+    Ok(results)
+}
+
+/// Replaces regex matches of `pattern` across `sub` with `replacement` (supporting `$1`,
+/// `${name}`, `\u`, `\l`, `\U`, `\L`, `\E` with ASS `{\u1}` tag safety), returning total
+/// replacement count.
+pub fn replace_regex(
+    sub: &mut Subtitle,
+    pattern: &str,
+    replacement: &str,
+    opts: &RegexSearchOptions,
+) -> Result<usize> {
+    let compiled = compile_search_regex(pattern, opts)?;
+    let mut total = 0usize;
+
+    for cue in &mut sub.cues {
+        let (updated, count) = replace_regex_in_text(&cue.text, &compiled, replacement, opts);
+        if count > 0 {
+            cue.text = updated;
+            total += count;
+        }
+    }
+    Ok(total)
+}
+
+pub(crate) fn replace_regex_in_text(
+    text: &str,
+    compiled: &Regex,
+    replacement: &str,
+    opts: &RegexSearchOptions,
+) -> (String, usize) {
+    let norm = text.replace("\r\n", "\n").replace('\r', "\n");
+    let matches = compiled.find_all(&norm);
+    if matches.is_empty() || opts.max_replacements_per_cue == Some(0) {
+        return (norm, 0);
+    }
+    let tag_mask = if opts.ignore_tags {
+        build_tag_mask(&norm)
+    } else {
+        Vec::new()
+    };
+    let limit = opts.max_replacements_per_cue.unwrap_or(usize::MAX);
+    let mut out = String::with_capacity(norm.len());
+    let mut cursor = 0usize;
+    let mut count = 0usize;
+
+    for m in matches {
+        if count >= limit {
+            break;
+        }
+        if opts.ignore_tags && match_touches_tag(&tag_mask, m.start, m.end) {
+            continue;
+        }
+        out.push_str(&norm[cursor..m.start]);
+        out.push_str(&expand_replacement(replacement, &norm, &m));
+        cursor = m.end;
+        count += 1;
+    }
+    out.push_str(&norm[cursor..]);
+    (out, count)
+}
+
+fn compile_search_regex(pattern: &str, opts: &RegexSearchOptions) -> Result<Regex> {
+    let norm_pat = fix_newline_pattern(pattern);
+    Regex::with_options(
+        &norm_pat,
+        RegexOptions {
+            case_insensitive: !opts.case_sensitive,
+            multiline: opts.multiline,
+            dot_all: opts.dot_all,
+        },
+    )
+}
+
+fn match_touches_tag(mask: &[bool], start: usize, end: usize) -> bool {
+    if mask.is_empty() {
+        return false;
+    }
+    if start == end {
+        return mask.get(start).copied().unwrap_or(false);
+    }
+    let hi = end.min(mask.len());
+    mask[start..hi].iter().any(|&v| v)
+}
 
 /// Search options for [`find_all`] and [`replace_all`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

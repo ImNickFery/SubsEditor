@@ -207,17 +207,17 @@ impl FixRule {
             Self::FixDoubleGreaterThan => 4,
             Self::FixMusicNotation => 5,
             Self::RemoveHearingImpaired => 6,
-            Self::TrimLines => 7,
-            Self::FixDuplicateSpaces => 8,
-            Self::RemoveSpaceBetweenNumbers => 9,
-            Self::FixUnbalancedTags => 10,
-            Self::FixEllipses => 11,
-            Self::FixUnneededPeriods => 12,
-            Self::FixMisreadQuotes => 13,
-            Self::FixDoubleApostrophes => 14,
-            Self::FixDoubleDash => 15,
-            Self::FixUnneededSpaces => 16,
-            Self::FixSpacesAroundPunctuation => 17,
+            Self::FixUnneededSpaces => 7,
+            Self::FixUnbalancedTags => 8,
+            Self::TrimLines => 9,
+            Self::FixDuplicateSpaces => 10,
+            Self::RemoveSpaceBetweenNumbers => 11,
+            Self::FixSpacesAroundPunctuation => 12,
+            Self::FixEllipses => 13,
+            Self::FixUnneededPeriods => 14,
+            Self::FixMisreadQuotes => 15,
+            Self::FixDoubleApostrophes => 16,
+            Self::FixDoubleDash => 17,
             Self::FixMissingOpenBracket => 18,
             Self::AddMissingQuotes => 19,
             Self::FixDialogsOnOneLine => 20,
@@ -226,20 +226,20 @@ impl FixRule {
             Self::FixHyphensRemoveDashSingleLine => 23,
             Self::MergeSameTimeCodes => 24,
             Self::RemoveEmptyLinesAndCues => 25,
-            Self::FixUnnecessaryLeadingDots => 26,
-            Self::FixMissingPeriodsAtEndOfLine => 27,
+            Self::FixMissingPeriodsAtEndOfLine => 26,
+            Self::FixUnnecessaryLeadingDots => 27,
             Self::FixCasing => 28,
             Self::FixAloneLowercaseI => 29,
             Self::FixStartWithUppercaseLetterAfterPeriodInsideParagraph => 30,
             Self::FixStartWithUppercaseLetterAfterColon => 31,
             Self::FixStartWithUppercaseLetterAfterParagraph => 32,
             Self::FixSpanishInvertedMarks => 33,
-            Self::FixContinuationStyle => 34,
-            Self::FixShortLines => 35,
-            Self::FixShortDisplayTimes => 36,
-            Self::FixLongDisplayTimes => 37,
-            Self::FixOverlappingTimecodes => 38,
-            Self::FixShortGaps => 39,
+            Self::FixShortLines => 34,
+            Self::FixShortDisplayTimes => 35,
+            Self::FixLongDisplayTimes => 36,
+            Self::FixOverlappingTimecodes => 37,
+            Self::FixShortGaps => 38,
+            Self::FixContinuationStyle => 39,
             Self::Fix3PlusLines => 40,
             Self::FixLongLines => 41,
             Self::FixRtlBiDi => 42,
@@ -424,12 +424,24 @@ pub fn apply_fixes(sub: &mut Subtitle, opts: &FixOptions) -> FixReport {
                 fix_text_rule(&mut working, rule, &mut report, remove_hi_annotations)
             }
             FixRule::FixLongLines => {
+                let limit = opts.max_line_length;
                 let bo = BreakOptions {
-                    max_line_length: opts.max_line_length,
-                    single_line_max: opts.max_line_length,
+                    max_line_length: limit,
+                    single_line_max: limit,
                     preserve_dialogue: true,
                 };
-                fix_text_rule(&mut working, rule, &mut report, |t| auto_break_line(t, &bo));
+                fix_text_rule(&mut working, rule, &mut report, |t| {
+                    // Only re-wrap cues that actually exceed `max_line_length`, so intentional
+                    // 2-line cues (including `FixShortLines` merges) are never collapsed back into 1 line.
+                    let has_long_line = t.split('\n').any(|line| {
+                        crate::rtl::visible_char_count(&crate::richtext::strip_tags(line)) > limit
+                    });
+                    if has_long_line {
+                        auto_break_line(t, &bo)
+                    } else {
+                        t.to_string()
+                    }
+                });
             }
             FixRule::FixPersianText => {
                 let digits = opts.persian_digits;
@@ -512,7 +524,12 @@ pub fn apply_fixes(sub: &mut Subtitle, opts: &FixOptions) -> FixReport {
                 fix_text_rule(&mut working, rule, &mut report, fix_uppercase_i_inside_words)
             }
             FixRule::FixShortGaps => {
-                fix_short_gaps(&mut working, opts.min_gap_ms, &mut report);
+                fix_short_gaps(
+                    &mut working,
+                    opts.min_gap_ms,
+                    opts.max_duration_ms,
+                    &mut report,
+                );
             }
             FixRule::FixShortLines => {
                 fix_short_lines(&mut working, opts.max_line_length, opts.max_duration_ms, &mut report);
@@ -640,9 +657,9 @@ fn fix_punctuation_spaces(text: &str) -> String {
                         // only strip spaces immediately BEFORE punctuation (not between dots).
                         let prev_is_dot = i > 0 && chars[i - 1] == '.';
                         let prev_is_space = i > 0 && chars[i - 1] == ' ';
-                        if !prev_is_dot && prev_is_space {
-                            // Keep space before standalone leading ellipsis only if preceded by punctuation/start?
-                            // Standard typography: no space before `.`, `,`, `!`, `?`, `:`, `;`, `...`.
+                        if !prev_is_dot && prev_is_space && !is_leading_dialogue_dash_prefix(&out) {
+                            // Standard typography: no space before `.`, `,`, `!`, `?`, `:`, `;`, `...`,
+                            // while preserving speaker dialogue dashes (`- ؟`, `- ?`, `- ...`).
                             while out.ends_with(' ') {
                                 out.pop();
                             }
@@ -686,7 +703,8 @@ fn fix_dialogue_hyphens(text: &str) -> String {
         .map(|l| {
             let trimmed = l.trim_start();
             if let Some(rest) = trimmed.strip_prefix('-')
-                && rest.starts_with(|c: char| c.is_alphabetic() || c == '<')
+                && (rest.starts_with(|c: char| c.is_alphabetic())
+                    || (rest.starts_with('<') && !rest.starts_with("</")))
                 && !rest.starts_with("--")
             {
                 format!("- {rest}")
@@ -699,26 +717,74 @@ fn fix_dialogue_hyphens(text: &str) -> String {
 }
 
 fn fix_ocr_errors(text: &str) -> String {
-    let mut out = text.replace('|', "I");
-    // Fix standalone lowercase `l` surrounded by spaces / punctuation in English lines.
-    if !crate::rtl::line_is_rtl(&out) {
-        let chars: Vec<char> = out.chars().collect();
-        let mut rebuilt = String::with_capacity(out.len());
-        for i in 0..chars.len() {
-            if chars[i] == 'l' {
+    let is_rtl = crate::rtl::line_is_rtl(text);
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0usize;
+    let mut in_ass_drawing = false;
+
+    while i < chars.len() {
+        // Preserve ASS override blocks `{...}` verbatim and track `\p1..9` / `\p0` vector drawing mode!
+        if chars[i] == '{'
+            && let Some(rel) = chars[i + 1..].iter().position(|&c| c == '}')
+        {
+            let block: String = chars[i..=i + 1 + rel].iter().collect();
+            if let Some(inner) = block.strip_prefix("{\\").and_then(|s| s.strip_suffix('}')) {
+                for cmd in inner.split('\\') {
+                    if let Some(rest) = cmd.strip_prefix('p')
+                        && !rest.is_empty()
+                        && rest.chars().all(|c| c.is_ascii_digit())
+                    {
+                        in_ass_drawing = rest != "0";
+                    }
+                }
+            }
+            out.push_str(&block);
+            i += rel + 2;
+            continue;
+        }
+        // Preserve HTML/WebVTT tags `<...>` verbatim
+        if chars[i] == '<'
+            && let Some(rel) = chars[i + 1..].iter().position(|&c| c == '>')
+            && chars[i + 1..i + 1 + rel]
+                .first()
+                .is_some_and(|c| c.is_ascii_alphabetic() || *c == '/')
+        {
+            for &c in &chars[i..=i + 1 + rel] {
+                out.push(c);
+            }
+            i += rel + 2;
+            continue;
+        }
+        // Never mutate ASS vector drawing commands (`{\p1}m 0 0 l 50 50{\p0}`)!
+        if in_ass_drawing {
+            out.push(chars[i]);
+            i += 1;
+            continue;
+        }
+
+        match chars[i] {
+            '|' => out.push('I'),
+            '\u{FB00}' => out.push_str("ff"),
+            '\u{FB01}' => out.push_str("fi"),
+            '\u{FB02}' => out.push_str("fl"),
+            '\u{FB03}' => out.push_str("ffi"),
+            '\u{FB04}' => out.push_str("ffl"),
+            'l' if !is_rtl => {
                 let prev_bound = i == 0 || !chars[i - 1].is_alphabetic();
                 let next_bound = i + 1 == chars.len()
                     || (!chars[i + 1].is_alphabetic() && chars[i + 1] != '.');
                 let prev_tag = i > 0 && chars[i - 1] == '<';
                 let next_tag = i + 1 < chars.len() && chars[i + 1] == '>';
                 if prev_bound && next_bound && !prev_tag && !next_tag {
-                    rebuilt.push('I');
-                    continue;
+                    out.push('I');
+                } else {
+                    out.push('l');
                 }
             }
-            rebuilt.push(chars[i]);
+            other => out.push(other),
         }
-        out = rebuilt;
+        i += 1;
     }
     out
 }
@@ -837,7 +903,12 @@ fn fix_short_durations(sub: &mut Subtitle, min_ms: i64, min_gap_ms: i64, report:
             let mut desired_end = sub.cues[i].start + min_dur;
             if i + 1 < len {
                 let cap = sub.cues[i + 1].start - min_gap;
-                if cap > sub.cues[i].start && desired_end > cap {
+                if cap <= sub.cues[i].start {
+                    // Next cue starts simultaneously or already overlaps; extending would
+                    // collide into cue[i + 1] and oscillate with FixOverlappingTimecodes.
+                    continue;
+                }
+                if desired_end > cap {
                     desired_end = cap;
                 }
             }
@@ -1081,22 +1152,50 @@ fn fix_unnecessary_leading_dots(sub: &mut Subtitle, report: &mut FixReport) {
 }
 
 fn fix_unneeded_periods(text: &str) -> String {
-    text.replace("!.", "!")
-        .replace("?.", "?")
-        .replace("؟.", "؟")
-        .replace(",.", ",")
-        .replace("،.", "،")
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0usize;
+    while i < chars.len() {
+        let ch = chars[i];
+        out.push(ch);
+        // Strip a single stray period right after punctuation (e.g. `!.`, `?.`, `؟.`, `،.`),
+        // while preserving multi-dot ellipses (`؟...`, `،...`, `?...`) so it never oscillates
+        // with `FixEllipses`.
+        if matches!(ch, '!' | '?' | '؟' | ',' | '،')
+            && chars.get(i + 1) == Some(&'.')
+            && chars.get(i + 2) != Some(&'.')
+        {
+            i += 2;
+            continue;
+        }
+        i += 1;
+    }
+    out
 }
 
 fn fix_missing_periods(text: &str) -> String {
-    let plain = crate::richtext::strip_tags(text);
-    let trimmed = plain.trim_end();
-    if trimmed.is_empty() || crate::rtl::line_is_rtl(trimmed) {
+    let raw_trimmed = text.trim_end();
+    if raw_trimmed.is_empty()
+        || raw_trimmed.ends_with(['>', '}'])
+        || raw_trimmed
+            .chars()
+            .last()
+            .is_some_and(crate::rtl::is_bidi_control)
+    {
+        return text.to_string();
+    }
+    let plain = crate::richtext::strip_tags(raw_trimmed);
+    let trimmed = plain.trim_end_matches(|c: char| {
+        c.is_whitespace() || crate::rtl::is_bidi_control(c) || crate::rtl::is_combining_mark(c)
+    });
+    let last_line = trimmed.rsplit('\n').next().unwrap_or("");
+    if trimmed.is_empty() || crate::rtl::line_is_rtl(trimmed) || crate::rtl::line_is_rtl(last_line)
+    {
         return text.to_string();
     }
     let last = trimmed.chars().last().unwrap();
-    if last.is_ascii_alphanumeric() && !text.trim_end().ends_with('>') {
-        format!("{}.", text.trim_end())
+    if last.is_ascii_alphanumeric() {
+        format!("{raw_trimmed}.")
     } else {
         text.to_string()
     }
@@ -1251,23 +1350,34 @@ fn fix_uppercase_i_inside_words(text: &str) -> String {
     out
 }
 
-fn fix_short_gaps(sub: &mut Subtitle, min_gap_ms: i64, report: &mut FixReport) {
+fn fix_short_gaps(
+    sub: &mut Subtitle,
+    min_gap_ms: i64,
+    max_duration_ms: i64,
+    report: &mut FixReport,
+) {
     let min_gap = Timestamp::from_millis(min_gap_ms);
+    let max_dur = Timestamp::from_millis(max_duration_ms);
     let max_close = Timestamp::from_millis(min_gap_ms.saturating_mul(2).max(100));
     for i in 0..sub.cues.len().saturating_sub(1) {
         let gap = sub.cues[i + 1].start - sub.cues[i].end;
-        if gap > Timestamp::ZERO && gap < max_close && gap != min_gap && sub.cues[i + 1].start - min_gap > sub.cues[i].start {
-            let before = sub.cues[i].end.format_srt();
+        if gap > Timestamp::ZERO && gap < max_close && gap != min_gap {
             let new_end = sub.cues[i + 1].start - min_gap;
-            if new_end != sub.cues[i].end && new_end > sub.cues[i].start {
-                sub.cues[i].end = new_end;
-                report.changes.push(FixChange {
-                    cue_number: i + 1,
-                    rule: FixRule::FixShortGaps,
-                    before,
-                    after: new_end.format_srt(),
-                });
+            if new_end <= sub.cues[i].start || new_end == sub.cues[i].end {
+                continue;
             }
+            // Never stretch a cue past `max_duration_ms` (which would oscillate with FixLongDisplayTimes).
+            if new_end > sub.cues[i].end && (new_end - sub.cues[i].start) > max_dur {
+                continue;
+            }
+            let before = sub.cues[i].end.format_srt();
+            sub.cues[i].end = new_end;
+            report.changes.push(FixChange {
+                cue_number: i + 1,
+                rule: FixRule::FixShortGaps,
+                before,
+                after: new_end.format_srt(),
+            });
         }
     }
 }
@@ -1296,8 +1406,8 @@ fn fix_short_lines(
             && (c1_len <= 18 || c2_len <= 18)
             && gap <= max_gap
             && combined_dur <= max_dur
-            && !sub.cues[i].text.trim_start().starts_with('-')
-            && !sub.cues[i + 1].text.trim_start().starts_with('-')
+            && !strip_leading_bidi_and_ws(&sub.cues[i].text).starts_with('-')
+            && !strip_leading_bidi_and_ws(&sub.cues[i + 1].text).starts_with('-')
         {
             let before = sub.cues[i].text.clone();
             let second = sub.cues.remove(i + 1);
@@ -1554,8 +1664,11 @@ fn fix_continuation_style(sub: &mut Subtitle, report: &mut FixReport) {
         {
             continue;
         }
-        // Skip cues already ending with terminal punctuation or ellipsis.
-        if cur_t.ends_with(['.', '!', '?', '…', ':', ';', '-']) {
+        // Skip cues already ending with terminal punctuation or ellipsis (ignoring trailing BiDi/diacritics).
+        let cur_vis_end = cur_t.trim_end_matches(|c: char| {
+            c.is_whitespace() || crate::rtl::is_bidi_control(c) || crate::rtl::is_combining_mark(c)
+        });
+        if cur_vis_end.ends_with(['.', '!', '?', '؟', '…', ':', ';', '؛', '-']) {
             continue;
         }
         // Continue when next cue begins with a lowercase letter.
@@ -1567,7 +1680,10 @@ fn fix_continuation_style(sub: &mut Subtitle, report: &mut FixReport) {
         }
         let (lead, body, trail) = split_outer_tags(&sub.cues[i].text);
         let trimmed_body = body.trim_end();
-        if !trimmed_body.ends_with(['.', '!', '?', '…']) {
+        let body_vis_end = trimmed_body.trim_end_matches(|c: char| {
+            c.is_whitespace() || crate::rtl::is_bidi_control(c) || crate::rtl::is_combining_mark(c)
+        });
+        if !body_vis_end.ends_with(['.', '!', '?', '؟', '…']) {
             let before = sub.cues[i].text.clone();
             sub.cues[i].text = format!("{lead}{trimmed_body}...{trail}");
             report.changes.push(FixChange {
@@ -1739,6 +1855,16 @@ fn fix_unneeded_spaces(text: &str) -> String {
     s
 }
 
+fn strip_leading_bidi_and_ws(s: &str) -> &str {
+    s.trim_start_matches(|c: char| c.is_whitespace() || crate::rtl::is_bidi_control(c))
+}
+
+fn is_leading_dialogue_dash_prefix(s: &str) -> bool {
+    let (_, body, _) = split_outer_tags(s);
+    let vis = strip_leading_bidi_and_ws(body).trim_end();
+    matches!(vis, "-" | "–" | "—")
+}
+
 fn fix_hyphens_add_dash(text: &str) -> String {
     let lines: Vec<&str> = text.split('\n').collect();
     if lines.len() != 2 {
@@ -1746,13 +1872,16 @@ fn fix_hyphens_add_dash(text: &str) -> String {
     }
     let (l1_tags, l1_body, l1_trail) = split_outer_tags(lines[0]);
     let (_, l2_body, _) = split_outer_tags(lines[1]);
-    let l1_t = l1_body.trim_start();
-    let l2_t = l2_body.trim_start();
-    if !l1_t.starts_with('-')
-        && !l1_t.is_empty()
-        && (l2_t.starts_with("- ") || l2_t.starts_with("– "))
+    let l1_vis = strip_leading_bidi_and_ws(l1_body);
+    let l2_vis = strip_leading_bidi_and_ws(l2_body);
+    if !l1_vis.starts_with('-')
+        && !l1_vis.starts_with('–')
+        && !l1_vis.is_empty()
+        && (l2_vis.starts_with("- ") || l2_vis.starts_with("– "))
     {
-        return format!("{l1_tags}- {l1_t}{l1_trail}\n{}", lines[1]);
+        let l1_prefix_len = l1_body.len() - l1_vis.len();
+        let l1_bidi_prefix = l1_body[..l1_prefix_len].trim_start();
+        return format!("{l1_tags}{l1_bidi_prefix}- {l1_vis}{l1_trail}\n{}", lines[1]);
     }
     text.to_string()
 }

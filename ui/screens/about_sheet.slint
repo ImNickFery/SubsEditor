@@ -95,7 +95,7 @@ export component AboutSheet inherits Rectangle {
     in property <float> anim-progress: 1.0;
     in property <bool> is-persian: false;
     in property <string> ui-font-family: "";
-    in property <string> current-version: "V0.1.8";
+    in property <string> current-version: "V0.1.9";
 
     callback close();
     callback open-guide();
@@ -431,6 +431,11 @@ export component AboutSheet inherits Rectangle {
                                     is-persian: root.is-persian; ui-font-family: root.ui-font-family;
                                     label: root.is-persian ? "موتور رابط کاربری" : "UI engine";
                                     value: "Slint 1.19.1 · Native";
+                                }
+                                SpecRow {
+                                    is-persian: root.is-persian; ui-font-family: root.ui-font-family;
+                                    label: root.is-persian ? "هسته پردازش زیرنویس" : "Subtitle core";
+                                    value: "SE-Core v0.1.3 · 30 Formats";
                                 }
                                 SpecRow {
                                     is-persian: root.is-persian; ui-font-family: root.ui-font-family;

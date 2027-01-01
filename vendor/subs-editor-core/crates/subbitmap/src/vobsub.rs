@@ -141,6 +141,37 @@ pub fn extract_vobsub_cues(index: &VobSubIndex, sub_bytes: &[u8]) -> Result<Vec<
     Ok(cues)
 }
 
+/// Demuxes and decodes DVD Subpicture cues directly from a raw MPEG-PS / `.vob` byte stream
+/// (without requiring a companion `.idx` file), using `subcore::containers::mpeg_ps`.
+/// If `stream_id` is `None`, selects the lowest available subpicture stream (`0x20..=0x3F`).
+pub fn decode_vob_stream(
+    vob_bytes: &[u8],
+    stream_id: Option<u8>,
+    palette: &[RgbaColor],
+) -> Result<Vec<VobSubCue>> {
+    let mut by_stream = subcore::containers::mpeg_ps::extract_merged_packs(vob_bytes);
+    if by_stream.is_empty() {
+        return Ok(Vec::new());
+    }
+    let sid = match stream_id {
+        Some(s) => s,
+        None => *by_stream.keys().next().unwrap_or(&0x20),
+    };
+    let mut packs = by_stream.remove(&sid).unwrap_or_default();
+    subcore::containers::mpeg_ps::fix_pack_times(&mut packs, true);
+
+    let mut cues = Vec::with_capacity(packs.len());
+    for pack in packs {
+        if let Ok(mut cue) = decode_vobsub_spu(&pack.spu_data, palette, pack.start) {
+            if pack.end > pack.start {
+                cue.end = pack.end;
+            }
+            cues.push(cue);
+        }
+    }
+    Ok(cues)
+}
+
 /// Extracts raw DVD SPU payload from MPEG-2 Program Stream `private_stream_1` (`00 00 01 BD`) packets.
 fn extract_spu_from_ps(slice: &[u8]) -> Option<Vec<u8>> {
     let mut out = Vec::new();

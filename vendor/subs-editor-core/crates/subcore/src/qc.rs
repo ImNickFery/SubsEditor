@@ -1,6 +1,7 @@
 //! Quality-Control (QC) linter with Netflix, BBC, EBU, and Persian broadcast profiles.
 
 use crate::model::Subtitle;
+use crate::text_length::{TextLengthStrategy, chars_per_second_with, max_line_length_with};
 use crate::time::Timestamp;
 
 /// Severity level of a QC finding.
@@ -31,6 +32,8 @@ pub struct QcProfile {
     pub max_duration_ms: i64,
     /// Minimum gap between consecutive cues in milliseconds.
     pub min_gap_ms: i64,
+    /// Strategy for measuring visible character width (CPL) and reading speed (CPS).
+    pub length_strategy: TextLengthStrategy,
 }
 
 impl QcProfile {
@@ -43,9 +46,10 @@ impl QcProfile {
         min_duration_ms: 833,
         max_duration_ms: 7_000,
         min_gap_ms: 83,
+        length_strategy: TextLengthStrategy::All,
     };
 
-    /// Netflix Timed Text Style Guide (Persian / RTL — slightly tighter CPL/CPS).
+    /// Netflix Timed Text Style Guide (Persian / RTL — ignores Arabic/Persian harakat & tatweel).
     pub const NETFLIX_FA: Self = Self {
         name: "Netflix FA (RTL)",
         max_cps: 17.0,
@@ -54,6 +58,19 @@ impl QcProfile {
         min_duration_ms: 833,
         max_duration_ms: 7_000,
         min_gap_ms: 83,
+        length_strategy: TextLengthStrategy::IgnoreArabicDiacritics,
+    };
+
+    /// Netflix Timed Text Style Guide (CJK — double-width CJK measurement).
+    pub const NETFLIX_CJK: Self = Self {
+        name: "Netflix CJK",
+        max_cps: 12.0,
+        max_cpl: 32,
+        max_lines: 2,
+        min_duration_ms: 833,
+        max_duration_ms: 7_000,
+        min_gap_ms: 83,
+        length_strategy: TextLengthStrategy::Cjk,
     };
 
     /// BBC Subtitle Guidelines.
@@ -65,6 +82,7 @@ impl QcProfile {
         min_duration_ms: 1_200,
         max_duration_ms: 6_000,
         min_gap_ms: 40,
+        length_strategy: TextLengthStrategy::All,
     };
 
     /// General broadcast / EBU relaxed preset.
@@ -76,6 +94,7 @@ impl QcProfile {
         min_duration_ms: 1_000,
         max_duration_ms: 6_000,
         min_gap_ms: 40,
+        length_strategy: TextLengthStrategy::All,
     };
 
     /// Looks up a built-in profile by name.
@@ -83,6 +102,7 @@ impl QcProfile {
         match name.trim().to_ascii_lowercase().replace([' ', '_'], "-").as_str() {
             "netflix" | "netflix-en" => Some(Self::NETFLIX_EN),
             "netflix-fa" | "fa" | "persian" => Some(Self::NETFLIX_FA),
+            "netflix-cjk" | "cjk" | "ja" | "zh" | "ko" => Some(Self::NETFLIX_CJK),
             "bbc" => Some(Self::BBC),
             "ebu" => Some(Self::EBU),
             _ => None,
@@ -182,7 +202,7 @@ pub fn check_qc(sub: &Subtitle, profile: &QcProfile) -> QcReport {
                     format!("Duration {} ms > max {} ms", dur.as_millis_rounded(), profile.max_duration_ms),
                 );
             }
-            let cps = cue.chars_per_second();
+            let cps = chars_per_second_with(cue, profile.length_strategy);
             if cps.is_finite() {
                 cps_sum += cps;
                 cps_count += 1;
@@ -210,13 +230,13 @@ pub fn check_qc(sub: &Subtitle, profile: &QcProfile) -> QcReport {
             );
         }
 
-        let cpl = cue.max_line_length();
-        if cpl > profile.max_cpl {
+        let cpl = max_line_length_with(&cue.text, profile.length_strategy);
+        if cpl > profile.max_cpl as f64 {
             push(
                 num,
                 QcSeverity::Warning,
                 "qc.line_too_long",
-                format!("Line width {cpl} chars > max {} chars", profile.max_cpl),
+                format!("Line width {cpl:.0} chars > max {} chars", profile.max_cpl),
             );
         }
 

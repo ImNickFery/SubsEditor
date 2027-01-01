@@ -21,7 +21,10 @@ pub use bitmap::{IndexedBitmap, RgbaBitmap, RgbaColor, rgba_to_ycbcr_bt709, ycbc
 pub use dvbsub::{
     DvbDisplayDefinition, DvbSubPes, DvbSubRegion, decode_dvbsub_segments, parse_dvbsub_pes,
 };
-pub use pgs::{SupCue, encode_pgs, parse_pgs};
+pub use pgs::{
+    PgsStreamInfo, SupCue, detect_pgs_frame_rate, encode_pgs, parse_pgs, parse_pgs_with_info,
+    pgs_fps_code_to_f64,
+};
 pub use vobsub::{
     VobSubCue, VobSubIndex, decode_vobsub_spu, encode_vobsub_idx, encode_vobsub_spu,
     extract_vobsub_cues,
