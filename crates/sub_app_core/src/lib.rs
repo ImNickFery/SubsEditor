@@ -428,10 +428,8 @@ pub fn check_qc_ignoring_ass_drawings(sub: &Subtitle, profile: &QcProfile) -> Qc
     if !sub.cues.iter().any(|c| is_ass_drawing_only_cue(&c.text)) {
         return check_qc(sub, profile);
     }
-    let mut filtered = Subtitle {
-        cues: Vec::with_capacity(sub.cues.len()),
-        ..Subtitle::new()
-    };
+    let mut filtered = Subtitle::new();
+    filtered.cues.reserve(sub.cues.len());
     let mut orig_numbers: Vec<usize> = Vec::with_capacity(sub.cues.len());
     for (idx, cue) in sub.cues.iter().enumerate() {
         if is_ass_drawing_only_cue(&cue.text) {

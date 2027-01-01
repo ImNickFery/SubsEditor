@@ -280,14 +280,8 @@ fn rule_display_name(rule: FixRule, persian: bool) -> String {
 /// Splits `sub` into `(spoken_only_sub, orig_1based_numbers, saved_drawing_cues)` so text/timing
 /// cleanup tools never corrupt ASS vector drawing shapes (`{\p1}m ...`).
 fn split_spoken_and_drawings(sub: &Subtitle) -> (Subtitle, Vec<usize>, Vec<(usize, subcore::model::Cue)>) {
-    let mut spoken = Subtitle {
-        cues: Vec::with_capacity(sub.cues.len()),
-        styles: sub.styles.clone(),
-        metadata: sub.metadata.clone(),
-        source_format: sub.source_format.clone(),
-        source_encoding: sub.source_encoding.clone(),
-        frame_rate: sub.frame_rate,
-    };
+    let mut spoken = sub.clone();
+    spoken.cues.clear();
     let mut orig_nums = Vec::with_capacity(sub.cues.len());
     let mut drawings = Vec::new();
     for (idx, cue) in sub.cues.iter().enumerate() {
