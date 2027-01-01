@@ -111,6 +111,7 @@ impl VideoProbe {
 /// Creates a [`Command`] configured to hide transient console windows on Windows
 /// (`CREATE_NO_WINDOW = 0x0800_0000`) when spawning FFmpeg sidecars from the GUI.
 pub(crate) fn ffmpeg_command<S: AsRef<std::ffi::OsStr>>(program: S) -> Command {
+    #[allow(unused_mut)]
     let mut cmd = Command::new(program);
     #[cfg(target_os = "windows")]
     {

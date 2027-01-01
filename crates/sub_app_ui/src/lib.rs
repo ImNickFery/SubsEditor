@@ -8811,10 +8811,15 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             s.last_clicked_cue = if is_double_click { None } else { Some((id as u64, now)) };
             s.active_cue_id = id as u64;
             s.text_edit_checkpoint_cue = None;
-            let mut cue_bounds = None;
-            if let Some(c) = s.ctrl.subtitle.cues.iter().find(|c| c.id == s.active_cue_id) {
-                s.playhead_ms = c.start.as_millis_rounded();
-                cue_bounds = Some((c.start.as_millis_rounded(), c.end.as_millis_rounded()));
+            let cue_bounds = s
+                .ctrl
+                .subtitle
+                .cues
+                .iter()
+                .find(|c| c.id == s.active_cue_id)
+                .map(|c| (c.start.as_millis_rounded(), c.end.as_millis_rounded()));
+            if let Some((st_ms, _)) = cue_bounds {
+                s.playhead_ms = st_ms;
             }
             if is_double_click && let Some(vp) = s.video_path.clone() {
                 let (st_ms, en_ms) = cue_bounds.unwrap_or((s.playhead_ms, s.playhead_ms + 2000));
@@ -11505,9 +11510,15 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         ui.on_fix_jump_to_cue_number(move |num| {
             let mut s = st.borrow_mut();
             let idx = (num.max(1) as usize).saturating_sub(1);
-            if let Some(c) = s.ctrl.subtitle.cues.get(idx) {
-                s.active_cue_id = c.id;
-                s.playhead_ms = c.start.as_millis_rounded();
+            if let Some((cid, st_ms)) = s
+                .ctrl
+                .subtitle
+                .cues
+                .get(idx)
+                .map(|c| (c.id, c.start.as_millis_rounded()))
+            {
+                s.active_cue_id = cid;
+                s.playhead_ms = st_ms;
             }
             if let Some(u) = uw.upgrade() {
                 u.set_fix_errors_open(false);
