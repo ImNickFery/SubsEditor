@@ -34,7 +34,7 @@ export component SpeedPickerSheet inherits Rectangle {
             ? (parent.height - self.sheet-vis-h + (1.0 - root.anim-progress) * 120px)
             : ((parent.height - self.height) / 2 + (1.0 - root.anim-progress) * 28px);
         opacity: Math.clamp(root.anim-progress * 1.45, 0.0, 1.0);
-        border-radius: root.is-bottom-sheet ? 26px : Tokens.radius-xl;
+        border-radius: root.is-bottom-sheet ? ModernTokens.r-sheet : Tokens.radius-xl;
         background: Tokens.bg-card;
         border-width: 1px;
         border-color: root.is-bottom-sheet ? ModernTokens.dock-rim : ModernTokens.strong-rim;

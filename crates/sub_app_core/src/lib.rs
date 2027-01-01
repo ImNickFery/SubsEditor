@@ -21,8 +21,9 @@ pub use search_engine::{
     preview_search,
 };
 pub use settings::{
-    AccentColor, AppSettings, FontChoice, LATIN_FONTS, PERSIAN_FONTS, PlaybackQuality,
-    TextDirection, ThemeMode, UiScalePreset, UiStyle, contains_rtl_script, detect_bidi_direction,
+    AccentColor, AppSettings, CornerStyle, FontChoice, LATIN_FONTS, ListDensity, OverlayBgStyle,
+    OverlaySizePreset, PERSIAN_FONTS, PlaybackQuality, StageSizePreset, TextDirection, ThemeMode,
+    UiScalePreset, UiStyle, WaveformTheme, contains_rtl_script, detect_bidi_direction,
     format_subtitle_display_bidi, is_bidi_neutral_boundary_char, split_bidi_neutral_boundaries,
     wrap_bidi_text,
 };

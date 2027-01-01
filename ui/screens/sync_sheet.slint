@@ -44,7 +44,7 @@ export component SyncSheet inherits Rectangle {
         opacity: Math.clamp(root.anim-progress * 1.45, 0.0, 1.0);
         width: root.is-bottom-sheet ? parent.width : Math.min(parent.width - 24px, 520px);
         height: root.is-bottom-sheet ? (self.sheet-vis-h + 26px) : Math.min(parent.height - 32px, 640px);
-        border-radius: root.is-bottom-sheet ? 26px : Tokens.radius-xl;
+        border-radius: root.is-bottom-sheet ? ModernTokens.r-sheet : Tokens.radius-xl;
         background: Tokens.bg-card;
         border-width: 1px;
         border-color: root.is-bottom-sheet ? ModernTokens.dock-rim : ModernTokens.strong-rim;

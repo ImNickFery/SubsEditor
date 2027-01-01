@@ -3,9 +3,16 @@ import { Tokens, OverlayCueData } from "../tokens.slint";
 component StyledOverlayPill inherits Rectangle {
     in property <OverlayCueData> cue;
     in property <length> font-size: 13px;
+    in property <int> bg-style: 0; // 0=DarkBox, 1=SubtleTint, 2=SolidBlack, 3=CleanOutline
 
     border-radius: Tokens.radius-xs;
-    background: #000000cc;
+    background: root.bg-style == 1
+        ? #00000078
+        : (root.bg-style == 2
+            ? #000000f4
+            : (root.bg-style == 3 ? #00000038 : #000000cc));
+    border-width: root.bg-style == 3 ? 1px : 0px;
+    border-color: #ffffff2e;
     clip: true;
 
     VerticalLayout {
@@ -77,6 +84,7 @@ export component VideoSubtitleOverlay inherits Rectangle {
     in property <bool> is-persian: true;
     in property <string> ui-font-family: "";
     in property <length> font-size: 13px;
+    in property <int> bg-style: 0;
 
     background: transparent;
     clip: true;
@@ -92,6 +100,7 @@ export component VideoSubtitleOverlay inherits Rectangle {
                 max-width: parent.width;
                 cue: cue;
                 font-size: root.font-size;
+                bg-style: root.bg-style;
             }
         }
     }
@@ -107,6 +116,7 @@ export component VideoSubtitleOverlay inherits Rectangle {
                 max-width: parent.width;
                 cue: cue;
                 font-size: root.font-size;
+                bg-style: root.bg-style;
             }
         }
     }
@@ -122,6 +132,7 @@ export component VideoSubtitleOverlay inherits Rectangle {
                 max-width: parent.width;
                 cue: cue;
                 font-size: root.font-size;
+                bg-style: root.bg-style;
             }
         }
     }
@@ -138,6 +149,7 @@ export component VideoSubtitleOverlay inherits Rectangle {
                 max-width: parent.width;
                 cue: cue;
                 font-size: root.font-size;
+                bg-style: root.bg-style;
             }
         }
     }

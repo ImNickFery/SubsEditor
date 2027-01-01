@@ -174,7 +174,7 @@ impl UiStyle {
     }
 }
 
-/// Curated studio accent palette for the Modern UI style (always >= 4.5:1 text contrast).
+/// Curated studio accent palette shared across both Classic & Modern UI styles (WCAG AA/AAA calibrated).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum AccentColor {
     /// Studio Emerald (default).
@@ -186,16 +186,22 @@ pub enum AccentColor {
     Cyan,
     /// Cinema Amber.
     Amber,
+    /// Studio Rose.
+    Rose,
+    /// Quiet Monochrome Graphite.
+    Graphite,
 }
 
 impl AccentColor {
-    /// Integer code used across the UI boundary (`0=Emerald, 1=Indigo, 2=Cyan, 3=Amber`).
+    /// Integer code used across the UI boundary (`0=Emerald, 1=Indigo, 2=Cyan, 3=Amber, 4=Rose, 5=Graphite`).
     pub const fn to_int(self) -> i32 {
         match self {
             Self::Emerald => 0,
             Self::Indigo => 1,
             Self::Cyan => 2,
             Self::Amber => 3,
+            Self::Rose => 4,
+            Self::Graphite => 5,
         }
     }
 
@@ -205,6 +211,8 @@ impl AccentColor {
             1 => Self::Indigo,
             2 => Self::Cyan,
             3 => Self::Amber,
+            4 => Self::Rose,
+            5 => Self::Graphite,
             _ => Self::Emerald,
         }
     }
@@ -216,6 +224,8 @@ impl AccentColor {
             Self::Indigo => "indigo",
             Self::Cyan => "cyan",
             Self::Amber => "amber",
+            Self::Rose => "rose",
+            Self::Graphite => "graphite",
         }
     }
 
@@ -225,12 +235,14 @@ impl AccentColor {
             "indigo" | "violet" => Self::Indigo,
             "cyan" | "blue" | "ocean" => Self::Cyan,
             "amber" | "gold" | "cinema" => Self::Amber,
+            "rose" | "coral" | "crimson" => Self::Rose,
+            "graphite" | "mono" | "neutral" | "silver" => Self::Graphite,
             _ => Self::Emerald,
         }
     }
 }
 
-/// Application surface theme (`Dark` default Graphite/Obsidian, daylight `SoftLight`, or soft night `Dim`).
+/// Application surface theme (`Dark` default Graphite/Obsidian, `SoftLight`, `Dim` charcoal, or `Amoled` pure black).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ThemeMode {
     /// Original Monochrome Graphite / Obsidian Dark studio theme (default).
@@ -238,17 +250,20 @@ pub enum ThemeMode {
     Dark,
     /// Gentle daylight theme with crisp elevated cards and dark video/waveform studio canvas.
     SoftLight,
-    /// Soft charcoal midnight surface for extended low-strain editing (Modern UI).
+    /// Soft charcoal midnight surface for extended low-strain editing (Classic & Modern).
     Dim,
+    /// True pure-black `#000000` canvas for OLED displays & night sessions (Classic & Modern).
+    Amoled,
 }
 
 impl ThemeMode {
-    /// Integer code used across the UI boundary (`0=Dark, 1=SoftLight, 2=Dim`).
+    /// Integer code used across the UI boundary (`0=Dark, 1=SoftLight, 2=Dim, 3=Amoled`).
     pub const fn to_int(self) -> i32 {
         match self {
             Self::Dark => 0,
             Self::SoftLight => 1,
             Self::Dim => 2,
+            Self::Amoled => 3,
         }
     }
 
@@ -257,6 +272,7 @@ impl ThemeMode {
         match v {
             1 => Self::SoftLight,
             2 => Self::Dim,
+            3 => Self::Amoled,
             _ => Self::Dark,
         }
     }
@@ -267,6 +283,7 @@ impl ThemeMode {
             Self::Dark => "dark",
             Self::SoftLight => "soft_light",
             Self::Dim => "dim",
+            Self::Amoled => "amoled",
         }
     }
 
@@ -275,7 +292,336 @@ impl ThemeMode {
         match s.trim().to_ascii_lowercase().as_str() {
             "light" | "soft_light" | "softlight" => Self::SoftLight,
             "dim" | "slate" | "charcoal" => Self::Dim,
+            "amoled" | "oled" | "black" | "pure_black" => Self::Amoled,
             _ => Self::Dark,
+        }
+    }
+}
+
+/// Corner geometry preset across cards, buttons, sheets, and panels (`Default`, `Sharp`, `Soft`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CornerStyle {
+    /// Exact original geometry for Classic (`4..16px`) and Modern (`6..24px`).
+    #[default]
+    Default,
+    /// Tighter broadcast-instrument corners.
+    Sharp,
+    /// Extra-soft pillowy corners.
+    Soft,
+}
+
+impl CornerStyle {
+    /// Integer code (`0=Default, 1=Sharp, 2=Soft`).
+    pub const fn to_int(self) -> i32 {
+        match self {
+            Self::Default => 0,
+            Self::Sharp => 1,
+            Self::Soft => 2,
+        }
+    }
+
+    /// Converts a UI integer code back into [`CornerStyle`].
+    pub const fn from_int(v: i32) -> Self {
+        match v {
+            1 => Self::Sharp,
+            2 => Self::Soft,
+            _ => Self::Default,
+        }
+    }
+
+    /// Human-readable label for persistence.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Default => "default",
+            Self::Sharp => "sharp",
+            Self::Soft => "soft",
+        }
+    }
+
+    /// Parses a persisted corner style label.
+    pub fn parse(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "sharp" | "tight" | "crisp" => Self::Sharp,
+            "soft" | "round" | "rounded" => Self::Soft,
+            _ => Self::Default,
+        }
+    }
+}
+
+/// Browse cue list row density (`Compact`, `Balanced` default, `Comfortable`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ListDensity {
+    /// Higher information density — shows more subtitle cues at once.
+    Compact,
+    /// Default balanced studio row height.
+    #[default]
+    Balanced,
+    /// Taller, airy rows for relaxed long translation sessions.
+    Comfortable,
+}
+
+impl ListDensity {
+    /// Integer code (`0=Compact, 1=Balanced, 2=Comfortable`).
+    pub const fn to_int(self) -> i32 {
+        match self {
+            Self::Compact => 0,
+            Self::Balanced => 1,
+            Self::Comfortable => 2,
+        }
+    }
+
+    /// Converts a UI integer code back into [`ListDensity`].
+    pub const fn from_int(v: i32) -> Self {
+        match v {
+            0 => Self::Compact,
+            2 => Self::Comfortable,
+            _ => Self::Balanced,
+        }
+    }
+
+    /// Human-readable label for persistence.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Compact => "compact",
+            Self::Balanced => "balanced",
+            Self::Comfortable => "comfortable",
+        }
+    }
+
+    /// Parses a persisted density label.
+    pub fn parse(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "compact" | "dense" => Self::Compact,
+            "comfortable" | "cozy" | "spacious" => Self::Comfortable,
+            _ => Self::Balanced,
+        }
+    }
+}
+
+/// Adjustable height preset for mobile Video Stage & Browse Waveform strip.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum StageSizePreset {
+    /// Smaller media stage to maximize subtitle rows visible underneath.
+    Compact,
+    /// Exact original default dimensions.
+    #[default]
+    Default,
+    /// Larger cinema/waveform canvas for close inspection.
+    Large,
+}
+
+impl StageSizePreset {
+    /// Integer code (`0=Compact, 1=Default, 2=Large`).
+    pub const fn to_int(self) -> i32 {
+        match self {
+            Self::Compact => 0,
+            Self::Default => 1,
+            Self::Large => 2,
+        }
+    }
+
+    /// Converts a UI integer code back into [`StageSizePreset`].
+    pub const fn from_int(v: i32) -> Self {
+        match v {
+            0 => Self::Compact,
+            2 => Self::Large,
+            _ => Self::Default,
+        }
+    }
+
+    /// Human-readable label for persistence.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Compact => "compact",
+            Self::Default => "default",
+            Self::Large => "large",
+        }
+    }
+
+    /// Parses a persisted stage size label.
+    pub fn parse(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "compact" | "small" => Self::Compact,
+            "large" | "tall" | "big" => Self::Large,
+            _ => Self::Default,
+        }
+    }
+}
+
+/// Color palette for the 250Hz audio waveform Peak + RMS envelope.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum WaveformTheme {
+    /// Classic Subtitle Edit emerald green (default).
+    #[default]
+    Emerald,
+    /// Automatically matches the user's selected Studio Accent Color.
+    Accent,
+    /// Broadcast DAW ocean cyan-blue.
+    Ocean,
+    /// Analog VU warm studio amber.
+    Amber,
+}
+
+impl WaveformTheme {
+    /// Integer code (`0=Emerald, 1=Accent, 2=Ocean, 3=Amber`).
+    pub const fn to_int(self) -> i32 {
+        match self {
+            Self::Emerald => 0,
+            Self::Accent => 1,
+            Self::Ocean => 2,
+            Self::Amber => 3,
+        }
+    }
+
+    /// Converts a UI integer code back into [`WaveformTheme`].
+    pub const fn from_int(v: i32) -> Self {
+        match v {
+            1 => Self::Accent,
+            2 => Self::Ocean,
+            3 => Self::Amber,
+            _ => Self::Emerald,
+        }
+    }
+
+    /// Human-readable label for persistence.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Emerald => "emerald",
+            Self::Accent => "accent",
+            Self::Ocean => "ocean",
+            Self::Amber => "amber",
+        }
+    }
+
+    /// Parses a persisted waveform theme label.
+    pub fn parse(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "accent" | "match" | "auto" => Self::Accent,
+            "ocean" | "blue" | "cyan" => Self::Ocean,
+            "amber" | "gold" | "warm" => Self::Amber,
+            _ => Self::Emerald,
+        }
+    }
+}
+
+/// Video preview live subtitle font-size multiplier preset.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum OverlaySizePreset {
+    /// Compact subtitle text on video (`0.85x`).
+    Small,
+    /// Exact default subtitle preview size (`1.0x`).
+    #[default]
+    Medium,
+    /// Larger readable subtitle preview (`1.2x`).
+    Large,
+    /// Extra-large cinema preview (`1.38x`).
+    ExtraLarge,
+}
+
+impl OverlaySizePreset {
+    /// Integer code (`0=Small, 1=Medium, 2=Large, 3=ExtraLarge`).
+    pub const fn to_int(self) -> i32 {
+        match self {
+            Self::Small => 0,
+            Self::Medium => 1,
+            Self::Large => 2,
+            Self::ExtraLarge => 3,
+        }
+    }
+
+    /// Converts a UI integer code back into [`OverlaySizePreset`].
+    pub const fn from_int(v: i32) -> Self {
+        match v {
+            0 => Self::Small,
+            2 => Self::Large,
+            3 => Self::ExtraLarge,
+            _ => Self::Medium,
+        }
+    }
+
+    /// Multiplier applied on top of base video overlay font size.
+    pub const fn factor(self) -> f32 {
+        match self {
+            Self::Small => 0.85,
+            Self::Medium => 1.0,
+            Self::Large => 1.2,
+            Self::ExtraLarge => 1.38,
+        }
+    }
+
+    /// Human-readable label for persistence.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Small => "small",
+            Self::Medium => "medium",
+            Self::Large => "large",
+            Self::ExtraLarge => "xl",
+        }
+    }
+
+    /// Parses a persisted overlay size label.
+    pub fn parse(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "small" | "sm" => Self::Small,
+            "large" | "lg" => Self::Large,
+            "xl" | "xlarge" | "extra_large" => Self::ExtraLarge,
+            _ => Self::Medium,
+        }
+    }
+}
+
+/// Backdrop box style behind live subtitle overlays rendered over video frames.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum OverlayBgStyle {
+    /// Cinema translucent dark pill (`#000000cc`, default).
+    #[default]
+    DarkBox,
+    /// Lighter film scrim (`#00000078`).
+    SubtleTint,
+    /// High-contrast solid broadcast box (`#000000f4`).
+    SolidBlack,
+    /// Minimal whisper scrim with subtle border for maximum frame visibility.
+    CleanOutline,
+}
+
+impl OverlayBgStyle {
+    /// Integer code (`0=DarkBox, 1=SubtleTint, 2=SolidBlack, 3=CleanOutline`).
+    pub const fn to_int(self) -> i32 {
+        match self {
+            Self::DarkBox => 0,
+            Self::SubtleTint => 1,
+            Self::SolidBlack => 2,
+            Self::CleanOutline => 3,
+        }
+    }
+
+    /// Converts a UI integer code back into [`OverlayBgStyle`].
+    pub const fn from_int(v: i32) -> Self {
+        match v {
+            1 => Self::SubtleTint,
+            2 => Self::SolidBlack,
+            3 => Self::CleanOutline,
+            _ => Self::DarkBox,
+        }
+    }
+
+    /// Human-readable label for persistence.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::DarkBox => "dark_box",
+            Self::SubtleTint => "subtle_tint",
+            Self::SolidBlack => "solid_black",
+            Self::CleanOutline => "clean_outline",
+        }
+    }
+
+    /// Parses a persisted overlay box style label.
+    pub fn parse(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "subtle" | "subtle_tint" | "tint" => Self::SubtleTint,
+            "solid" | "solid_black" | "opaque" => Self::SolidBlack,
+            "clean" | "outline" | "clean_outline" | "none" => Self::CleanOutline,
+            _ => Self::DarkBox,
         }
     }
 }
@@ -601,12 +947,26 @@ pub struct AppSettings {
     pub playback_quality: PlaybackQuality,
     /// Isolated UI style (`Classic` default original studio vs `Modern` floating-dock studio).
     pub ui_style: UiStyle,
-    /// Studio accent color used by the Modern UI style (`Emerald` / `Indigo` / `Cyan` / `Amber`).
+    /// Studio accent color used across both Classic & Modern styles.
     pub accent_color: AccentColor,
-    /// Visual theme (`Dark` default / `SoftLight` / `Dim` in Modern UI).
+    /// Visual theme (`Dark` default / `SoftLight` / `Dim` / `Amoled`).
     pub theme_mode: ThemeMode,
+    /// Corner roundness preset (`Default` / `Sharp` / `Soft`).
+    pub corner_style: CornerStyle,
     /// UI text & element size preset (`Normal = 1.0x` default / `Large = 1.12x` / `ExtraLarge = 1.24x`).
     pub ui_scale: UiScalePreset,
+    /// Cue list row density (`Compact` / `Balanced` default / `Comfortable`).
+    pub list_density: ListDensity,
+    /// Mobile Video stage height preset (`Compact` / `Default` / `Large`).
+    pub video_stage_size: StageSizePreset,
+    /// Mobile Browse compact waveform height preset (`Compact` / `Default` / `Large`).
+    pub compact_wf_size: StageSizePreset,
+    /// Waveform envelope color palette (`Emerald` / `Accent` / `Ocean` / `Amber`).
+    pub waveform_theme: WaveformTheme,
+    /// Live video subtitle overlay font size multiplier (`Small` / `Medium` / `Large` / `ExtraLarge`).
+    pub overlay_size: OverlaySizePreset,
+    /// Live video subtitle overlay backdrop box style (`DarkBox` / `SubtleTint` / `SolidBlack` / `CleanOutline`).
+    pub overlay_bg_style: OverlayBgStyle,
     /// Place the mobile Editor tab bar (`Browse | Translate | Timing`) at top instead of bottom.
     pub nav_bar_top: bool,
     /// Place the Waveform timeline above the Video preview in mobile Browse & Timing tabs.
@@ -640,7 +1000,14 @@ impl Default for AppSettings {
             ui_style: UiStyle::Classic,
             accent_color: AccentColor::Emerald,
             theme_mode: ThemeMode::Dark,
+            corner_style: CornerStyle::Default,
             ui_scale: UiScalePreset::Normal,
+            list_density: ListDensity::Balanced,
+            video_stage_size: StageSizePreset::Default,
+            compact_wf_size: StageSizePreset::Default,
+            waveform_theme: WaveformTheme::Emerald,
+            overlay_size: OverlaySizePreset::Medium,
+            overlay_bg_style: OverlayBgStyle::DarkBox,
             nav_bar_top: false,
             waveform_above_video: false,
             swap_bar_sides: false,
@@ -714,7 +1081,7 @@ impl AppSettings {
     pub fn encode(&self) -> String {
         let clean = |s: &str| s.replace(['\r', '\n'], "");
         format!(
-            "ui_persian={}\nui_font_fa={}\nui_font_en={}\nsub_font_fa={}\nsub_font_en={}\nsub_dir_mode={}\nrtl_player_punct_preview={}\nauto_inherit_ref_style={}\nfollow_timeline={}\neditor_auto_correct={}\nplayback_quality={}\nui_style={}\naccent_color={}\ntheme_mode={}\nui_scale={}\nnav_bar_top={}\nwaveform_above_video={}\nswap_bar_sides={}\nref_below_editor={}\nauto_check_updates={}\nupdate_url={}\nupdate_token={}\n",
+            "ui_persian={}\nui_font_fa={}\nui_font_en={}\nsub_font_fa={}\nsub_font_en={}\nsub_dir_mode={}\nrtl_player_punct_preview={}\nauto_inherit_ref_style={}\nfollow_timeline={}\neditor_auto_correct={}\nplayback_quality={}\nui_style={}\naccent_color={}\ntheme_mode={}\ncorner_style={}\nui_scale={}\nlist_density={}\nvideo_stage_size={}\ncompact_wf_size={}\nwaveform_theme={}\noverlay_size={}\noverlay_bg_style={}\nnav_bar_top={}\nwaveform_above_video={}\nswap_bar_sides={}\nref_below_editor={}\nauto_check_updates={}\nupdate_url={}\nupdate_token={}\n",
             self.ui_persian,
             clean(&self.ui_font_fa),
             clean(&self.ui_font_en),
@@ -729,7 +1096,14 @@ impl AppSettings {
             self.ui_style.as_str(),
             self.accent_color.as_str(),
             self.theme_mode.as_str(),
+            self.corner_style.as_str(),
             self.ui_scale.as_str(),
+            self.list_density.as_str(),
+            self.video_stage_size.as_str(),
+            self.compact_wf_size.as_str(),
+            self.waveform_theme.as_str(),
+            self.overlay_size.as_str(),
+            self.overlay_bg_style.as_str(),
             self.nav_bar_top,
             self.waveform_above_video,
             self.swap_bar_sides,
@@ -765,7 +1139,14 @@ impl AppSettings {
                 "ui_style" => s.ui_style = UiStyle::parse(v),
                 "accent_color" => s.accent_color = AccentColor::parse(v),
                 "theme_mode" => s.theme_mode = ThemeMode::parse(v),
+                "corner_style" => s.corner_style = CornerStyle::parse(v),
                 "ui_scale" => s.ui_scale = UiScalePreset::parse(v),
+                "list_density" => s.list_density = ListDensity::parse(v),
+                "video_stage_size" => s.video_stage_size = StageSizePreset::parse(v),
+                "compact_wf_size" => s.compact_wf_size = StageSizePreset::parse(v),
+                "waveform_theme" => s.waveform_theme = WaveformTheme::parse(v),
+                "overlay_size" => s.overlay_size = OverlaySizePreset::parse(v),
+                "overlay_bg_style" => s.overlay_bg_style = OverlayBgStyle::parse(v),
                 "nav_bar_top" => s.nav_bar_top = v == "true" || v == "1",
                 "waveform_above_video" => s.waveform_above_video = v == "true" || v == "1",
                 "swap_bar_sides" => s.swap_bar_sides = v == "true" || v == "1",
@@ -832,9 +1213,16 @@ mod tests {
             editor_auto_correct: true,
             playback_quality: PlaybackQuality::High,
             ui_style: UiStyle::Modern,
-            accent_color: AccentColor::Indigo,
-            theme_mode: ThemeMode::Dim,
+            accent_color: AccentColor::Rose,
+            theme_mode: ThemeMode::Amoled,
+            corner_style: CornerStyle::Soft,
             ui_scale: UiScalePreset::Large,
+            list_density: ListDensity::Compact,
+            video_stage_size: StageSizePreset::Large,
+            compact_wf_size: StageSizePreset::Compact,
+            waveform_theme: WaveformTheme::Accent,
+            overlay_size: OverlaySizePreset::Large,
+            overlay_bg_style: OverlayBgStyle::CleanOutline,
             nav_bar_top: true,
             waveform_above_video: true,
             swap_bar_sides: true,

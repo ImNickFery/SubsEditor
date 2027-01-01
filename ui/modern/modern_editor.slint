@@ -234,6 +234,8 @@ component ModernVideoBlock inherits VerticalLayout {
     in property <bool> is-playing: false;
     in property <string> playback-speed-label: "1.0x";
     in property <string> playhead-tc: "00:00.000";
+    in property <float> overlay-font-scale: 1.0;
+    in property <int> overlay-bg-style: 0;
 
     callback open-import();
     callback rewind-2s();
@@ -280,7 +282,8 @@ component ModernVideoBlock inherits VerticalLayout {
                     rtl-player-punct-preview: root.rtl-player-punct-preview;
                     is-persian: root.is-persian;
                     ui-font-family: root.ui-font-family;
-                    font-size: 13px * Tokens.fs;
+                    font-size: 13px * Tokens.fs * root.overlay-font-scale;
+                    bg-style: root.overlay-bg-style;
                 }
                 if !root.video-collapsed && root.video-is-online: Rectangle {
                     x: 8px; y: 8px;
@@ -321,28 +324,31 @@ component ModernVideoBlock inherits VerticalLayout {
 
                     Rectangle {
                         width: 44px; height: 28px; y: (parent.height - self.height) / 2;
-                        border-radius: 14px; background: ModernTokens.quiet-fill;
+                        border-radius: 14px; background: mv-rw.pressed ? ModernTokens.quiet-fill-pressed : ModernTokens.quiet-fill;
+                        animate background { duration: 90ms; }
                         HorizontalLayout {
                             alignment: center; spacing: 2px;
                             RewindIcon { width: 12px; height: 12px; y: (parent.height - self.height) / 2; icon-color: Tokens.text-secondary; }
                             Text { text: "2s"; font-size: 9.5px; font-weight: 500; color: Tokens.text-secondary; vertical-alignment: center; }
                         }
-                        TouchArea { clicked => { root.rewind-2s(); } }
+                        mv-rw := TouchArea { clicked => { root.rewind-2s(); } }
                     }
 
                     Rectangle {
                         width: 48px; height: 28px; y: (parent.height - self.height) / 2;
                         border-radius: 14px;
                         background: root.is-playing ? Tokens.accent-action : Tokens.text-primary;
+                        opacity: mv-pl.pressed ? 0.82 : 1.0;
                         animate background { duration: 200ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
                         if !root.is-playing: PlayIcon { width: 12px; height: 12px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.text-on-primary; }
                         if root.is-playing: PauseIcon { width: 12px; height: 12px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.on-accent; }
-                        TouchArea { clicked => { root.toggle-play(); } }
+                        mv-pl := TouchArea { clicked => { root.toggle-play(); } }
                     }
 
                     Rectangle {
                         height: 28px; y: (parent.height - self.height) / 2;
-                        border-radius: 14px; background: ModernTokens.quiet-fill;
+                        border-radius: 14px; background: mv-pc.pressed ? ModernTokens.quiet-fill-pressed : ModernTokens.quiet-fill;
+                        animate background { duration: 90ms; }
                         HorizontalLayout {
                             padding-left: 10px; padding-right: 10px;
                             Text {
@@ -355,15 +361,16 @@ component ModernVideoBlock inherits VerticalLayout {
                                 overflow: elide;
                             }
                         }
-                        TouchArea { clicked => { root.play-active-cue(); } }
+                        mv-pc := TouchArea { clicked => { root.play-active-cue(); } }
                     }
 
                     Rectangle {
                         min-width: 44px; height: 28px; y: (parent.height - self.height) / 2;
                         border-radius: 14px;
-                        background: root.playback-speed-label != "1.0x" ? Tokens.accent-soft : ModernTokens.quiet-fill;
+                        background: mv-sp.pressed ? ModernTokens.surface-pressed : (root.playback-speed-label != "1.0x" ? Tokens.accent-soft : ModernTokens.quiet-fill);
                         border-width: root.playback-speed-label != "1.0x" ? 1px : 0px;
                         border-color: Tokens.accent-border;
+                        animate background { duration: 90ms; }
                         HorizontalLayout {
                             padding-left: 8px; padding-right: 8px;
                             Text {
@@ -374,7 +381,7 @@ component ModernVideoBlock inherits VerticalLayout {
                                 horizontal-alignment: center; vertical-alignment: center;
                             }
                         }
-                        TouchArea { clicked => { root.cycle-speed(); } }
+                        mv-sp := TouchArea { clicked => { root.cycle-speed(); } }
                     }
 
                     Text {
@@ -595,6 +602,14 @@ export component ModernEditorScreen inherits Rectangle {
     in property <bool> has-disk-sub-path: false;
     in property <bool> rtl-player-punct-preview: false;
     in property <string> current-version: "V0.2.0";
+    in property <int> list-density: 1; // 0=Compact, 1=Balanced, 2=Comfortable
+    in property <int> video-stage-size: 1; // 0=Compact, 1=Default, 2=Large
+    in property <int> compact-wf-size: 1; // 0=Compact, 1=Default, 2=Large
+    in property <float> overlay-font-scale: 1.0;
+    in property <int> overlay-bg-style: 0;
+    private property <length> browse-video-h: root.video-stage-size == 0 ? 138px : (root.video-stage-size == 2 ? 212px : 172px);
+    private property <length> timing-video-h: root.video-stage-size == 0 ? 156px : (root.video-stage-size == 2 ? 232px : 192px);
+    private property <length> browse-wf-h: root.compact-wf-size == 0 ? 74px : (root.compact-wf-size == 2 ? 116px : 92px);
     in-out property <bool> top-bar-collapsed: false;
     in-out property <bool> drawer-open: false;
     in-out property <bool> qc-sheet-open: false;
@@ -1175,7 +1190,8 @@ export component ModernEditorScreen inherits Rectangle {
                                         rtl-player-punct-preview: root.rtl-player-punct-preview;
                                         is-persian: root.is-persian;
                                         ui-font-family: root.ui-font-family;
-                                        font-size: 14px;
+                                        font-size: 14px * root.overlay-font-scale;
+                                        bg-style: root.overlay-bg-style;
                                     }
                                     if root.video-is-online: Rectangle {
                                         x: 8px; y: 8px;
@@ -1457,22 +1473,25 @@ export component ModernEditorScreen inherits Rectangle {
                                 VerticalLayout {
                                     alignment: start;
                                     padding: 8px;
-                                    spacing: 6px;
+                                    spacing: root.list-density == 0 ? 4px : (root.list-density == 2 ? 8px : 6px);
                                     for c in root.cues: Rectangle {
-                                        height: ((c.ref-text != "" ? 80px : 62px) + (c.line-count > 1 ? 22px : 0px)) * Tokens.fs;
+                                        height: ((c.ref-text != ""
+                                            ? (root.list-density == 0 ? 70px : (root.list-density == 2 ? 92px : 80px))
+                                            : (root.list-density == 0 ? 52px : (root.list-density == 2 ? 74px : 62px)))
+                                            + (c.line-count > 1 ? 22px : 0px)) * Tokens.fs;
                                         border-radius: ModernTokens.r-inner;
                                         background: c.selected ? Tokens.accent-soft : ModernTokens.quiet-fill;
                                         border-width: 1px;
                                         border-color: c.selected ? Tokens.accent-border : transparent;
                                         clip: true;
                                         HorizontalLayout {
-                                            padding: 8px; spacing: 8px;
-                                            Rectangle {
+                                            padding: root.list-density == 0 ? 6px : 8px; spacing: 8px;
+                                            if !root.is-persian: Rectangle {
                                                 width: 3.5px; border-radius: 2px;
                                                 background: c.severity >= 3 ? Tokens.qc-err : (c.severity == 2 ? Tokens.qc-warn : (c.selected ? Tokens.accent : transparent));
                                             }
                                             VerticalLayout {
-                                                alignment: center; spacing: 3px; horizontal-stretch: 1;
+                                                alignment: center; spacing: root.list-density == 0 ? 2px : 3px; horizontal-stretch: 1;
                                                 HorizontalLayout {
                                                     spacing: 6px;
                                                     Text { text: "#" + c.number; font-size: 11px; font-weight: 600; color: c.selected ? Tokens.accent-text : Tokens.text-muted; min-width: 34px; vertical-alignment: center; }
@@ -1493,11 +1512,15 @@ export component ModernEditorScreen inherits Rectangle {
                                                     font-family: c.text != "" ? c.font-family : root.ui-font-family;
                                                     font-italic: c.text != "" && c.is-italic;
                                                     font-weight: (c.text != "" && c.is-bold) ? 700 : 400;
-                                                    font-size: 13.5px * Tokens.fs;
+                                                    font-size: (root.list-density == 2 ? 14.5px : (root.list-density == 0 ? 12.5px : 13.5px)) * Tokens.fs;
                                                     color: c.text != "" ? (c.has-color ? c.text-color : Tokens.text-primary) : Tokens.text-muted;
                                                     overflow: elide;
                                                     horizontal-alignment: c.text != "" ? (c.is-rtl ? right : left) : (root.is-persian ? right : left);
                                                 }
+                                            }
+                                            if root.is-persian: Rectangle {
+                                                width: 3.5px; border-radius: 2px;
+                                                background: c.severity >= 3 ? Tokens.qc-err : (c.severity == 2 ? Tokens.qc-warn : (c.selected ? Tokens.accent : transparent));
                                             }
                                         }
                                         TouchArea { clicked => { root.select-cue(c.id); } }
@@ -1633,7 +1656,7 @@ export component ModernEditorScreen inherits Rectangle {
                 vertical-stretch: 1;
 
                 if !root.waveform-above-video: ModernVideoBlock {
-                    is-persian: root.is-persian; ui-font-family: root.ui-font-family; video-height: 172px;
+                    is-persian: root.is-persian; ui-font-family: root.ui-font-family; video-height: root.browse-video-h;
                     has-video-frame: root.has-video-frame; video-collapsed <=> root.video-collapsed;
                     video-frame-image: root.video-frame-image;
                     overlay-top-cues: root.overlay-top-cues; overlay-mid-cues: root.overlay-mid-cues;
@@ -1643,6 +1666,7 @@ export component ModernEditorScreen inherits Rectangle {
                     video-is-online: root.video-is-online; video-online-seekable: root.video-online-seekable;
                     video-online-status-label: root.video-online-status-label;
                     is-playing: root.is-playing; playback-speed-label: root.playback-speed-label; playhead-tc: root.playhead-tc;
+                    overlay-font-scale: root.overlay-font-scale; overlay-bg-style: root.overlay-bg-style;
                     open-import => { root.open-import(); } rewind-2s => { root.rewind-2s(); }
                     toggle-play => { root.toggle-play(); } play-active-cue => { root.play-active-cue(); }
                     cycle-speed => { root.cycle-speed(); }
@@ -1653,7 +1677,7 @@ export component ModernEditorScreen inherits Rectangle {
                     padding-left: 10px; padding-right: 10px; padding-bottom: 6px;
                     Rectangle {
                         horizontal-stretch: 1;
-                        height: 92px;
+                        height: root.browse-wf-h;
                         border-radius: ModernTokens.r-inner;
                         background: #0b0e12;
                         border-width: 1px;
@@ -1684,7 +1708,7 @@ export component ModernEditorScreen inherits Rectangle {
                 }
 
                 if root.waveform-above-video: ModernVideoBlock {
-                    is-persian: root.is-persian; ui-font-family: root.ui-font-family; video-height: 172px;
+                    is-persian: root.is-persian; ui-font-family: root.ui-font-family; video-height: root.browse-video-h;
                     has-video-frame: root.has-video-frame; video-collapsed <=> root.video-collapsed;
                     video-frame-image: root.video-frame-image;
                     overlay-top-cues: root.overlay-top-cues; overlay-mid-cues: root.overlay-mid-cues;
@@ -1694,6 +1718,7 @@ export component ModernEditorScreen inherits Rectangle {
                     video-is-online: root.video-is-online; video-online-seekable: root.video-online-seekable;
                     video-online-status-label: root.video-online-status-label;
                     is-playing: root.is-playing; playback-speed-label: root.playback-speed-label; playhead-tc: root.playhead-tc;
+                    overlay-font-scale: root.overlay-font-scale; overlay-bg-style: root.overlay-bg-style;
                     open-import => { root.open-import(); } rewind-2s => { root.rewind-2s(); }
                     toggle-play => { root.toggle-play(); } play-active-cue => { root.play-active-cue(); }
                     cycle-speed => { root.cycle-speed(); }
@@ -1891,12 +1916,15 @@ export component ModernEditorScreen inherits Rectangle {
                             padding-right: 4px;
                             padding-top: 4px;
                             padding-bottom: 10px;
-                            spacing: 6px;
+                            spacing: root.list-density == 0 ? 4px : (root.list-density == 2 ? 8px : 6px);
 
                             for c in root.cues: Rectangle {
-                                height: ((c.ref-text != "" ? 86px : 66px) + (c.line-count > 1 ? 22px : 0px)) * Tokens.fs;
+                                height: ((c.ref-text != ""
+                                    ? (root.list-density == 0 ? 74px : (root.list-density == 2 ? 98px : 86px))
+                                    : (root.list-density == 0 ? 56px : (root.list-density == 2 ? 78px : 66px)))
+                                    + (c.line-count > 1 ? 22px : 0px)) * Tokens.fs;
                                 border-radius: ModernTokens.r-inner;
-                                background: c.selected ? ModernTokens.surface : ModernTokens.surface;
+                                background: ModernTokens.surface;
                                 border-width: 1px;
                                 border-color: c.selected ? ModernTokens.accent-rim : ModernTokens.card-rim;
                                 clip: true;
@@ -1987,7 +2015,7 @@ export component ModernEditorScreen inherits Rectangle {
                                             font-family: c.text != "" ? c.font-family : root.ui-font-family;
                                             font-italic: c.text != "" && c.is-italic;
                                             font-weight: (c.text != "" && c.is-bold) ? 700 : 400;
-                                            font-size: 13px * Tokens.fs;
+                                            font-size: (root.list-density == 2 ? 14px : (root.list-density == 0 ? 12.5px : 13px)) * Tokens.fs;
                                             color: c.text != "" ? (c.has-color ? c.text-color : Tokens.text-primary) : Tokens.text-muted;
                                             overflow: elide;
                                             horizontal-alignment: c.text != "" ? (c.is-rtl ? right : left) : (root.is-persian ? right : left);
@@ -2306,75 +2334,89 @@ export component ModernEditorScreen inherits Rectangle {
                                 }
                             }
 
-                            // Soft Borderless Pill Translator Toolbar
+                            // Soft Borderless Pill Translator Toolbar (with crisp press states)
                             VerticalLayout {
                                 spacing: 6px;
                                 HorizontalLayout {
                                     spacing: 5px;
                                     Rectangle {
-                                        height: 36px; horizontal-stretch: 2; border-radius: ModernTokens.r-badge; background: ModernTokens.quiet-fill;
+                                        height: 36px; horizontal-stretch: 2; border-radius: ModernTokens.r-badge;
+                                        background: mt-zwnj.pressed ? ModernTokens.quiet-fill-pressed : ModernTokens.quiet-fill;
+                                        animate background { duration: 90ms; }
                                         Text { text: root.is-persian ? "نیم‌فاصله" : "ZWNJ"; font-family: root.ui-font-family; font-size: 11px; font-weight: 500; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; }
-                                        TouchArea { clicked => { root.insert-zwnj(); } }
+                                        mt-zwnj := TouchArea { clicked => { root.insert-zwnj(); } }
                                     }
                                     Rectangle {
-                                        height: 36px; horizontal-stretch: 1; border-radius: ModernTokens.r-badge; background: ModernTokens.quiet-fill;
+                                        height: 36px; horizontal-stretch: 1; border-radius: ModernTokens.r-badge;
+                                        background: mt-dash.pressed ? ModernTokens.quiet-fill-pressed : ModernTokens.quiet-fill;
+                                        animate background { duration: 90ms; }
                                         Text { text: "- "; font-size: 13px; font-weight: 600; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
-                                        TouchArea { clicked => { root.format-active("dash"); } }
+                                        mt-dash := TouchArea { clicked => { root.format-active("dash"); } }
                                     }
                                     Rectangle {
                                         height: 36px; horizontal-stretch: 1; border-radius: ModernTokens.r-badge;
-                                        background: root.active-is-italic ? Tokens.accent-soft : ModernTokens.quiet-fill;
+                                        background: root.active-is-italic ? Tokens.accent-soft : (mt-it.pressed ? ModernTokens.quiet-fill-pressed : ModernTokens.quiet-fill);
                                         border-width: root.active-is-italic ? 1px : 0px; border-color: Tokens.accent-border;
+                                        animate background { duration: 90ms; }
                                         Text { text: "I"; font-size: 13px; font-italic: true; color: root.active-is-italic ? Tokens.accent-text : Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
-                                        TouchArea { clicked => { root.format-active("italic"); } }
+                                        mt-it := TouchArea { clicked => { root.format-active("italic"); } }
                                     }
                                     Rectangle {
                                         height: 36px; horizontal-stretch: 1; border-radius: ModernTokens.r-badge;
-                                        background: root.active-is-bold ? Tokens.accent-soft : ModernTokens.quiet-fill;
+                                        background: root.active-is-bold ? Tokens.accent-soft : (mt-bd.pressed ? ModernTokens.quiet-fill-pressed : ModernTokens.quiet-fill);
                                         border-width: root.active-is-bold ? 1px : 0px; border-color: Tokens.accent-border;
+                                        animate background { duration: 90ms; }
                                         Text { text: "B"; font-size: 13px; font-weight: 700; color: root.active-is-bold ? Tokens.accent-text : Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
-                                        TouchArea { clicked => { root.format-active("bold"); } }
+                                        mt-bd := TouchArea { clicked => { root.format-active("bold"); } }
                                     }
                                     Rectangle {
                                         height: 36px; horizontal-stretch: 1; border-radius: ModernTokens.r-badge;
-                                        background: root.active-is-underline ? Tokens.accent-soft : ModernTokens.quiet-fill;
+                                        background: root.active-is-underline ? Tokens.accent-soft : (mt-ul.pressed ? ModernTokens.quiet-fill-pressed : ModernTokens.quiet-fill);
                                         border-width: root.active-is-underline ? 1px : 0px; border-color: Tokens.accent-border;
+                                        animate background { duration: 90ms; }
                                         VerticalLayout {
                                             alignment: center; spacing: 0px;
                                             Text { text: "U"; font-size: 12px; font-weight: 600; color: root.active-is-underline ? Tokens.accent-text : Tokens.text-secondary; horizontal-alignment: center; }
                                             HorizontalLayout { alignment: center; Rectangle { width: 9px; height: 1px; background: root.active-is-underline ? Tokens.accent-text : Tokens.text-secondary; } }
                                         }
-                                        TouchArea { clicked => { root.format-active("underline"); } }
+                                        mt-ul := TouchArea { clicked => { root.format-active("underline"); } }
                                     }
                                     Rectangle {
-                                        height: 36px; horizontal-stretch: 1; border-radius: ModernTokens.r-badge; background: ModernTokens.quiet-fill;
+                                        height: 36px; horizontal-stretch: 1; border-radius: ModernTokens.r-badge;
+                                        background: mt-mus.pressed ? ModernTokens.quiet-fill-pressed : ModernTokens.quiet-fill;
+                                        animate background { duration: 90ms; }
                                         Text { text: "♪"; font-size: 14px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
-                                        TouchArea { clicked => { root.format-active("music"); } }
+                                        mt-mus := TouchArea { clicked => { root.format-active("music"); } }
                                     }
                                 }
 
                                 HorizontalLayout {
                                     spacing: 6px;
                                     Rectangle {
-                                        height: 36px; horizontal-stretch: 1; border-radius: ModernTokens.r-badge; background: ModernTokens.quiet-fill;
+                                        height: 36px; horizontal-stretch: 1; border-radius: ModernTokens.r-badge;
+                                        background: mt-bal.pressed ? ModernTokens.quiet-fill-pressed : ModernTokens.quiet-fill;
+                                        animate background { duration: 90ms; }
                                         Text { text: root.is-persian ? "تراز ۲ سطر" : "Balance 2L"; font-family: root.ui-font-family; font-size: 11px; font-weight: 500; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; }
-                                        TouchArea { clicked => { root.auto-balance(); } }
-                                    }
-                                    Rectangle {
-                                        height: 36px; horizontal-stretch: 1; border-radius: ModernTokens.r-badge; background: ModernTokens.quiet-fill;
-                                        opacity: root.lock-timing ? 0.42 : 1.0;
-                                        Text { text: root.is-persian ? "تقسیم خط" : "Split Line"; font-family: root.ui-font-family; font-size: 11px; font-weight: 500; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; }
-                                        TouchArea { enabled: !root.lock-timing; clicked => { root.split-cue(); } }
+                                        mt-bal := TouchArea { clicked => { root.auto-balance(); } }
                                     }
                                     Rectangle {
                                         height: 36px; horizontal-stretch: 1; border-radius: ModernTokens.r-badge;
-                                        background: Tokens.accent-soft; border-width: 1px; border-color: Tokens.accent-border;
+                                        background: mt-spl.pressed ? ModernTokens.quiet-fill-pressed : ModernTokens.quiet-fill;
+                                        animate background { duration: 90ms; }
+                                        opacity: root.lock-timing ? 0.42 : 1.0;
+                                        Text { text: root.is-persian ? "تقسیم خط" : "Split Line"; font-family: root.ui-font-family; font-size: 11px; font-weight: 500; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; }
+                                        mt-spl := TouchArea { enabled: !root.lock-timing; clicked => { root.split-cue(); } }
+                                    }
+                                    Rectangle {
+                                        height: 36px; horizontal-stretch: 1; border-radius: ModernTokens.r-badge;
+                                        background: mt-dir.pressed ? ModernTokens.surface-pressed : Tokens.accent-soft; border-width: 1px; border-color: Tokens.accent-border;
+                                        animate background { duration: 90ms; }
                                         Text {
                                             text: (root.is-persian ? "جهت: " : "Dir: ") + (root.sub-dir-mode == 1 ? "RTL" : root.sub-dir-mode == 2 ? "LTR" : "Auto");
                                             font-family: root.ui-font-family; font-size: 11px; font-weight: 600; color: Tokens.accent-text;
                                             horizontal-alignment: center; vertical-alignment: center;
                                         }
-                                        TouchArea { clicked => { root.cycle-sub-dir(); } }
+                                        mt-dir := TouchArea { clicked => { root.cycle-sub-dir(); } }
                                     }
                                 }
                             }
@@ -2444,7 +2486,7 @@ export component ModernEditorScreen inherits Rectangle {
 
                 if !root.waveform-above-video: ModernVideoBlock {
                     is-persian: root.is-persian; ui-font-family: root.ui-font-family;
-                    video-height: 192px; show-attach-prompt: true;
+                    video-height: root.timing-video-h; show-attach-prompt: true;
                     has-video-frame: root.has-video-frame; video-collapsed <=> root.video-collapsed;
                     video-frame-image: root.video-frame-image;
                     overlay-top-cues: root.overlay-top-cues; overlay-mid-cues: root.overlay-mid-cues;
@@ -2454,6 +2496,7 @@ export component ModernEditorScreen inherits Rectangle {
                     video-is-online: root.video-is-online; video-online-seekable: root.video-online-seekable;
                     video-online-status-label: root.video-online-status-label;
                     is-playing: root.is-playing; playback-speed-label: root.playback-speed-label; playhead-tc: root.playhead-tc;
+                    overlay-font-scale: root.overlay-font-scale; overlay-bg-style: root.overlay-bg-style;
                     open-import => { root.open-import(); } rewind-2s => { root.rewind-2s(); }
                     toggle-play => { root.toggle-play(); } play-active-cue => { root.play-active-cue(); }
                     cycle-speed => { root.cycle-speed(); }
@@ -2554,7 +2597,7 @@ export component ModernEditorScreen inherits Rectangle {
 
                 if root.waveform-above-video: ModernVideoBlock {
                     is-persian: root.is-persian; ui-font-family: root.ui-font-family;
-                    video-height: 192px; show-attach-prompt: true;
+                    video-height: root.timing-video-h; show-attach-prompt: true;
                     has-video-frame: root.has-video-frame; video-collapsed <=> root.video-collapsed;
                     video-frame-image: root.video-frame-image;
                     overlay-top-cues: root.overlay-top-cues; overlay-mid-cues: root.overlay-mid-cues;
@@ -2564,17 +2607,18 @@ export component ModernEditorScreen inherits Rectangle {
                     video-is-online: root.video-is-online; video-online-seekable: root.video-online-seekable;
                     video-online-status-label: root.video-online-status-label;
                     is-playing: root.is-playing; playback-speed-label: root.playback-speed-label; playhead-tc: root.playhead-tc;
+                    overlay-font-scale: root.overlay-font-scale; overlay-bg-style: root.overlay-bg-style;
                     open-import => { root.open-import(); } rewind-2s => { root.rewind-2s(); }
                     toggle-play => { root.toggle-play(); } play-active-cue => { root.play-active-cue(); }
                     cycle-speed => { root.cycle-speed(); }
                 }
 
-                // Rounded Precision Start / End Card
+                // Rounded Precision Start / End Card (with crisp press states & XL-safe labels)
                 HorizontalLayout {
                     padding-left: 10px; padding-right: 10px;
                     Rectangle {
                         horizontal-stretch: 1;
-                        height: Math.max(82px, 82px * Math.min(1.12, Tokens.fs));
+                        height: Math.max(84px, 84px * Math.min(1.12, Tokens.fs));
                         border-radius: ModernTokens.r-card;
                         background: ModernTokens.surface;
                         border-width: 1px; border-color: ModernTokens.card-rim;
@@ -2585,30 +2629,30 @@ export component ModernEditorScreen inherits Rectangle {
 
                             HorizontalLayout {
                                 spacing: 3px; vertical-stretch: 1;
-                                Text { width: 28px; text: root.is-persian ? "شروع" : "Start"; font-family: root.ui-font-family; font-size: 10px; color: Tokens.text-muted; vertical-alignment: center; overflow: elide; }
-                                Rectangle { horizontal-stretch: 1; min-width: 26px; max-width: 44px; border-radius: ModernTokens.r-chip; background: ModernTokens.quiet-fill; opacity: root.lock-timing ? 0.42 : 1.0; Text { text: "-500"; font-size: 9.5px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; } TouchArea { enabled: !root.lock-timing; clicked => { root.nudge-start(-500); } } }
-                                Rectangle { horizontal-stretch: 1; min-width: 26px; max-width: 44px; border-radius: ModernTokens.r-chip; background: ModernTokens.quiet-fill; opacity: root.lock-timing ? 0.42 : 1.0; Text { text: "-100"; font-size: 9.5px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; } TouchArea { enabled: !root.lock-timing; clicked => { root.nudge-start(-100); } } }
+                                Text { width: 34px * Math.min(1.1, Tokens.fs); text: root.is-persian ? "شروع" : "Start"; font-family: root.ui-font-family; font-size: 10px * Math.min(1.1, Tokens.fs); color: Tokens.text-muted; vertical-alignment: center; overflow: elide; }
+                                Rectangle { horizontal-stretch: 1; min-width: 26px; max-width: 44px; border-radius: ModernTokens.r-chip; background: ms-m500.pressed ? ModernTokens.quiet-fill-pressed : ModernTokens.quiet-fill; animate background { duration: 90ms; } opacity: root.lock-timing ? 0.42 : 1.0; Text { text: "-500"; font-size: 9.5px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; } ms-m500 := TouchArea { enabled: !root.lock-timing; clicked => { root.nudge-start(-500); } } }
+                                Rectangle { horizontal-stretch: 1; min-width: 26px; max-width: 44px; border-radius: ModernTokens.r-chip; background: ms-m100.pressed ? ModernTokens.quiet-fill-pressed : ModernTokens.quiet-fill; animate background { duration: 90ms; } opacity: root.lock-timing ? 0.42 : 1.0; Text { text: "-100"; font-size: 9.5px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; } ms-m100 := TouchArea { enabled: !root.lock-timing; clicked => { root.nudge-start(-100); } } }
                                 Text { horizontal-stretch: 1.4; min-width: 72px; text: root.active-start-tc; font-size: 10.5px; font-weight: 600; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
-                                Rectangle { horizontal-stretch: 1; min-width: 26px; max-width: 44px; border-radius: ModernTokens.r-chip; background: ModernTokens.quiet-fill; opacity: root.lock-timing ? 0.42 : 1.0; Text { text: "+100"; font-size: 9.5px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; } TouchArea { enabled: !root.lock-timing; clicked => { root.nudge-start(100); } } }
-                                Rectangle { horizontal-stretch: 1; min-width: 26px; max-width: 44px; border-radius: ModernTokens.r-chip; background: ModernTokens.quiet-fill; opacity: root.lock-timing ? 0.42 : 1.0; Text { text: "+500"; font-size: 9.5px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; } TouchArea { enabled: !root.lock-timing; clicked => { root.nudge-start(500); } } }
-                                Rectangle { width: 36px; border-radius: ModernTokens.r-chip; background: Tokens.accent-soft; border-width: 1px; border-color: Tokens.accent-border; opacity: root.lock-timing ? 0.42 : 1.0; Text { text: "In"; font-size: 10px; font-weight: 600; color: Tokens.accent-text; horizontal-alignment: center; vertical-alignment: center; } TouchArea { enabled: !root.lock-timing; clicked => { root.set-start-playhead(); } } }
+                                Rectangle { horizontal-stretch: 1; min-width: 26px; max-width: 44px; border-radius: ModernTokens.r-chip; background: ms-p100.pressed ? ModernTokens.quiet-fill-pressed : ModernTokens.quiet-fill; animate background { duration: 90ms; } opacity: root.lock-timing ? 0.42 : 1.0; Text { text: "+100"; font-size: 9.5px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; } ms-p100 := TouchArea { enabled: !root.lock-timing; clicked => { root.nudge-start(100); } } }
+                                Rectangle { horizontal-stretch: 1; min-width: 26px; max-width: 44px; border-radius: ModernTokens.r-chip; background: ms-p500.pressed ? ModernTokens.quiet-fill-pressed : ModernTokens.quiet-fill; animate background { duration: 90ms; } opacity: root.lock-timing ? 0.42 : 1.0; Text { text: "+500"; font-size: 9.5px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; } ms-p500 := TouchArea { enabled: !root.lock-timing; clicked => { root.nudge-start(500); } } }
+                                Rectangle { width: 36px; border-radius: ModernTokens.r-chip; background: ms-in.pressed ? ModernTokens.surface-pressed : Tokens.accent-soft; border-width: 1px; border-color: Tokens.accent-border; animate background { duration: 90ms; } opacity: root.lock-timing ? 0.42 : 1.0; Text { text: "In"; font-size: 10px; font-weight: 600; color: Tokens.accent-text; horizontal-alignment: center; vertical-alignment: center; } ms-in := TouchArea { enabled: !root.lock-timing; clicked => { root.set-start-playhead(); } } }
                             }
 
                             HorizontalLayout {
                                 spacing: 3px; vertical-stretch: 1;
-                                Text { width: 28px; text: root.is-persian ? "پایان" : "End"; font-family: root.ui-font-family; font-size: 10px; color: Tokens.text-muted; vertical-alignment: center; overflow: elide; }
-                                Rectangle { horizontal-stretch: 1; min-width: 26px; max-width: 44px; border-radius: ModernTokens.r-chip; background: ModernTokens.quiet-fill; opacity: root.lock-timing ? 0.42 : 1.0; Text { text: "-500"; font-size: 9.5px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; } TouchArea { enabled: !root.lock-timing; clicked => { root.nudge-end(-500); } } }
-                                Rectangle { horizontal-stretch: 1; min-width: 26px; max-width: 44px; border-radius: ModernTokens.r-chip; background: ModernTokens.quiet-fill; opacity: root.lock-timing ? 0.42 : 1.0; Text { text: "-100"; font-size: 9.5px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; } TouchArea { enabled: !root.lock-timing; clicked => { root.nudge-end(-100); } } }
+                                Text { width: 34px * Math.min(1.1, Tokens.fs); text: root.is-persian ? "پایان" : "End"; font-family: root.ui-font-family; font-size: 10px * Math.min(1.1, Tokens.fs); color: Tokens.text-muted; vertical-alignment: center; overflow: elide; }
+                                Rectangle { horizontal-stretch: 1; min-width: 26px; max-width: 44px; border-radius: ModernTokens.r-chip; background: me-m500.pressed ? ModernTokens.quiet-fill-pressed : ModernTokens.quiet-fill; animate background { duration: 90ms; } opacity: root.lock-timing ? 0.42 : 1.0; Text { text: "-500"; font-size: 9.5px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; } me-m500 := TouchArea { enabled: !root.lock-timing; clicked => { root.nudge-end(-500); } } }
+                                Rectangle { horizontal-stretch: 1; min-width: 26px; max-width: 44px; border-radius: ModernTokens.r-chip; background: me-m100.pressed ? ModernTokens.quiet-fill-pressed : ModernTokens.quiet-fill; animate background { duration: 90ms; } opacity: root.lock-timing ? 0.42 : 1.0; Text { text: "-100"; font-size: 9.5px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; } me-m100 := TouchArea { enabled: !root.lock-timing; clicked => { root.nudge-end(-100); } } }
                                 Text { horizontal-stretch: 1.4; min-width: 72px; text: root.active-end-tc; font-size: 10.5px; font-weight: 600; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
-                                Rectangle { horizontal-stretch: 1; min-width: 26px; max-width: 44px; border-radius: ModernTokens.r-chip; background: ModernTokens.quiet-fill; opacity: root.lock-timing ? 0.42 : 1.0; Text { text: "+100"; font-size: 9.5px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; } TouchArea { enabled: !root.lock-timing; clicked => { root.nudge-end(100); } } }
-                                Rectangle { horizontal-stretch: 1; min-width: 26px; max-width: 44px; border-radius: ModernTokens.r-chip; background: ModernTokens.quiet-fill; opacity: root.lock-timing ? 0.42 : 1.0; Text { text: "+500"; font-size: 9.5px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; } TouchArea { enabled: !root.lock-timing; clicked => { root.nudge-end(500); } } }
-                                Rectangle { width: 36px; border-radius: ModernTokens.r-chip; background: Tokens.accent-soft; border-width: 1px; border-color: Tokens.accent-border; opacity: root.lock-timing ? 0.42 : 1.0; Text { text: "Out"; font-size: 10px; font-weight: 600; color: Tokens.accent-text; horizontal-alignment: center; vertical-alignment: center; } TouchArea { enabled: !root.lock-timing; clicked => { root.set-end-playhead(); } } }
+                                Rectangle { horizontal-stretch: 1; min-width: 26px; max-width: 44px; border-radius: ModernTokens.r-chip; background: me-p100.pressed ? ModernTokens.quiet-fill-pressed : ModernTokens.quiet-fill; animate background { duration: 90ms; } opacity: root.lock-timing ? 0.42 : 1.0; Text { text: "+100"; font-size: 9.5px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; } me-p100 := TouchArea { enabled: !root.lock-timing; clicked => { root.nudge-end(100); } } }
+                                Rectangle { horizontal-stretch: 1; min-width: 26px; max-width: 44px; border-radius: ModernTokens.r-chip; background: me-p500.pressed ? ModernTokens.quiet-fill-pressed : ModernTokens.quiet-fill; animate background { duration: 90ms; } opacity: root.lock-timing ? 0.42 : 1.0; Text { text: "+500"; font-size: 9.5px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; } me-p500 := TouchArea { enabled: !root.lock-timing; clicked => { root.nudge-end(500); } } }
+                                Rectangle { width: 36px; border-radius: ModernTokens.r-chip; background: me-out.pressed ? ModernTokens.surface-pressed : Tokens.accent-soft; border-width: 1px; border-color: Tokens.accent-border; animate background { duration: 90ms; } opacity: root.lock-timing ? 0.42 : 1.0; Text { text: "Out"; font-size: 10px; font-weight: 600; color: Tokens.accent-text; horizontal-alignment: center; vertical-alignment: center; } me-out := TouchArea { enabled: !root.lock-timing; clicked => { root.set-end-playhead(); } } }
                             }
                         }
                     }
                 }
 
-                // Rounded Timing Actions Row
+                // Rounded Timing Actions Row (with tactile pressed feedback)
                 HorizontalLayout {
                     padding-left: 10px; padding-right: 10px; padding-top: 2px;
                     spacing: 8px;
@@ -2620,8 +2664,8 @@ export component ModernEditorScreen inherits Rectangle {
                         background: root.spotting-armed ? Tokens.qc-err-bg : Tokens.accent-action;
                         border-width: root.spotting-armed ? 1px : 0px;
                         border-color: Tokens.qc-err;
-                        opacity: root.lock-timing ? 0.42 : 1.0;
-                        animate background { duration: 150ms; }
+                        opacity: root.lock-timing ? 0.42 : (m-spot-ta.pressed ? 0.84 : 1.0);
+                        animate background, opacity { duration: 120ms; }
                         Text {
                             text: root.spotting-armed ? (root.is-persian ? "ثبت پایان" : "Mark Out") : (root.is-persian ? "ثبت خط جدید" : "Mark In");
                             font-family: root.ui-font-family;
@@ -2629,14 +2673,15 @@ export component ModernEditorScreen inherits Rectangle {
                             font-size: 12.5px; font-weight: 600;
                             horizontal-alignment: center; vertical-alignment: center;
                         }
-                        TouchArea { enabled: !root.lock-timing; clicked => { root.mark-spot-toggle(); } }
+                        m-spot-ta := TouchArea { enabled: !root.lock-timing; clicked => { root.mark-spot-toggle(); } }
                     }
 
                     Rectangle {
                         width: 132px;
                         border-radius: 21px;
-                        background: ModernTokens.surface;
+                        background: m-sync-ta.pressed ? ModernTokens.surface-pressed : ModernTokens.surface;
                         border-width: 1px; border-color: Tokens.accent-border;
+                        animate background { duration: 120ms; }
                         HorizontalLayout {
                             alignment: center; spacing: 6px;
                             SyncIcon { width: 15px; height: 15px; y: (parent.height - self.height) / 2; icon-color: Tokens.accent-text; }
@@ -2647,7 +2692,7 @@ export component ModernEditorScreen inherits Rectangle {
                                 font-size: 12px; font-weight: 500; vertical-alignment: center;
                             }
                         }
-                        TouchArea { clicked => { root.open-sync(); } }
+                        m-sync-ta := TouchArea { clicked => { root.open-sync(); } }
                     }
                 }
             }
@@ -2691,7 +2736,7 @@ export component ModernEditorScreen inherits Rectangle {
                 ? (parent.width - self.panel-w * root.drawer-anim)
                 : (-self.panel-w * (1.0 - root.drawer-anim) - 24px);
             y: 0px;
-            border-radius: 24px;
+            border-radius: ModernTokens.r-panel;
             background: ModernTokens.canvas;
             border-width: 1px;
             border-color: ModernTokens.dock-rim;

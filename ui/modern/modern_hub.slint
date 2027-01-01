@@ -183,6 +183,8 @@ export component ModernProjectHubScreen inherits Rectangle {
                             y: (parent.height - self.height) / 2;
                             border-radius: ModernTokens.r-inner;
                             background: Tokens.accent-action;
+                            opacity: upd-ta-rtl.pressed ? 0.82 : 1.0;
+                            animate opacity { duration: 100ms; }
                             clip: true;
                             upd-btn-rtl := HorizontalLayout {
                                 padding-left: 12px; padding-right: 12px; spacing: 5px;
@@ -196,7 +198,7 @@ export component ModernProjectHubScreen inherits Rectangle {
                                 }
                                 DownloadIcon { width: 13px; height: 13px; y: (parent.height - self.height) / 2; icon-color: Tokens.on-accent; }
                             }
-                            TouchArea { enabled: !root.update-downloading; clicked => { root.download-install-update(); } }
+                            upd-ta-rtl := TouchArea { enabled: !root.update-downloading; clicked => { root.download-install-update(); } }
                         }
 
                         if !root.is-persian: ModernIconBadge {
@@ -248,6 +250,8 @@ export component ModernProjectHubScreen inherits Rectangle {
                             y: (parent.height - self.height) / 2;
                             border-radius: ModernTokens.r-inner;
                             background: Tokens.accent-action;
+                            opacity: upd-ta-ltr.pressed ? 0.82 : 1.0;
+                            animate opacity { duration: 100ms; }
                             clip: true;
                             upd-btn-ltr := HorizontalLayout {
                                 padding-left: 12px; padding-right: 12px; spacing: 5px;
@@ -261,7 +265,7 @@ export component ModernProjectHubScreen inherits Rectangle {
                                     vertical-alignment: center;
                                 }
                             }
-                            TouchArea { enabled: !root.update-downloading; clicked => { root.download-install-update(); } }
+                            upd-ta-ltr := TouchArea { enabled: !root.update-downloading; clicked => { root.download-install-update(); } }
                         }
                     }
                 }

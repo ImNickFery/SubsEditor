@@ -8,6 +8,7 @@ export component ProjectHubScreen inherits Rectangle {
     in property <bool> is-wide: false;
     in property <bool> is-persian: false;
     in property <string> ui-font-family: "";
+    in property <string> current-version: "V0.2.0";
     in property <bool> has-active-project: false;
     in property <string> active-project-name: "";
     in property <string> active-project-meta: "";
@@ -41,30 +42,52 @@ export component ProjectHubScreen inherits Rectangle {
     animate background { duration: 260ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
 
     VerticalLayout {
-        // Unified Studio Top Bar (48px bg-deep + bottom hairline — identical to EditorScreen)
+        // Unified Studio Top Bar (48px bg-deep + brand monogram + bottom hairline)
         Rectangle {
-            height: 48px;
+            height: Math.max(48px, 48px * Math.min(1.12, Tokens.fs));
             background: Tokens.bg-deep;
             HorizontalLayout {
                 padding-left: 14px;
-                padding-right: 12px;
-                spacing: 8px;
+                padding-right: 14px;
+                spacing: 10px;
 
-                if !root.is-persian: Text {
-                    text: "Subs Editor";
-                    font-family: root.ui-font-family;
-                    color: Tokens.text-primary;
-                    font-size: 15px;
-                    font-weight: 600;
-                    vertical-alignment: center;
+                if !root.is-persian: Rectangle {
+                    width: 28px; height: 28px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: Tokens.radius-sm;
+                    background: Tokens.accent-soft;
+                    border-width: 1px;
+                    border-color: Tokens.accent-border;
+                    Rectangle { x: 6px; y: 8px; width: 16px; height: 2px; border-radius: 1px; background: Tokens.accent; }
+                    Rectangle { x: 6px; y: 13px; width: 11px; height: 2px; border-radius: 1px; background: Tokens.accent; opacity: 0.72; }
+                    Rectangle { x: 6px; y: 18px; width: 14px; height: 2px; border-radius: 1px; background: Tokens.accent; opacity: 0.45; }
+                }
+
+                if !root.is-persian: HorizontalLayout {
                     horizontal-stretch: 1;
-                    horizontal-alignment: left;
+                    spacing: 8px;
+                    Text {
+                        text: "Subs Editor";
+                        font-family: root.ui-font-family;
+                        color: Tokens.text-primary;
+                        font-size: 15px * Math.min(1.1, Tokens.fs);
+                        font-weight: 600;
+                        vertical-alignment: center;
+                        horizontal-alignment: left;
+                    }
+                    Text {
+                        text: root.current-version;
+                        color: Tokens.text-muted;
+                        font-size: 10.5px;
+                        font-weight: 500;
+                        vertical-alignment: center;
+                    }
                 }
 
                 Rectangle {
                     width: 40px;
                     height: 28px;
-                    y: 10px;
+                    y: (parent.height - self.height) / 2;
                     border-radius: Tokens.radius-sm;
                     background: lang-ta.pressed ? Tokens.bg-active : Tokens.bg-raised;
                     border-width: 1px;
@@ -81,15 +104,38 @@ export component ProjectHubScreen inherits Rectangle {
                     lang-ta := TouchArea { clicked => { root.toggle-language(); } }
                 }
 
-                if root.is-persian: Text {
-                    text: "ویرایشگر زیرنویس";
-                    font-family: root.ui-font-family;
-                    color: Tokens.text-primary;
-                    font-size: 15px;
-                    font-weight: 600;
-                    vertical-alignment: center;
+                if root.is-persian: HorizontalLayout {
                     horizontal-stretch: 1;
-                    horizontal-alignment: right;
+                    alignment: end;
+                    spacing: 8px;
+                    Text {
+                        text: root.current-version;
+                        color: Tokens.text-muted;
+                        font-size: 10.5px;
+                        font-weight: 500;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: "ویرایشگر زیرنویس";
+                        font-family: root.ui-font-family;
+                        color: Tokens.text-primary;
+                        font-size: 15px * Math.min(1.1, Tokens.fs);
+                        font-weight: 600;
+                        vertical-alignment: center;
+                        horizontal-alignment: right;
+                    }
+                }
+
+                if root.is-persian: Rectangle {
+                    width: 28px; height: 28px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: Tokens.radius-sm;
+                    background: Tokens.accent-soft;
+                    border-width: 1px;
+                    border-color: Tokens.accent-border;
+                    Rectangle { x: 6px; y: 8px; width: 16px; height: 2px; border-radius: 1px; background: Tokens.accent; }
+                    Rectangle { x: 11px; y: 13px; width: 11px; height: 2px; border-radius: 1px; background: Tokens.accent; opacity: 0.72; }
+                    Rectangle { x: 8px; y: 18px; width: 14px; height: 2px; border-radius: 1px; background: Tokens.accent; opacity: 0.45; }
                 }
             }
         }
@@ -217,12 +263,14 @@ export component ProjectHubScreen inherits Rectangle {
                             horizontal-alignment: root.is-persian ? right : left;
                         }
                         if root.update-downloading: Rectangle {
-                            height: 2px;
+                            height: 2.5px;
+                            border-radius: 1.5px;
                             background: Tokens.bg-active;
                             Rectangle {
-                                x: 0;
+                                x: root.is-persian ? (parent.width - self.width) : 0px;
                                 width: parent.width * Math.clamp(root.update-progress, 0, 100) / 100;
                                 height: parent.height;
+                                border-radius: 1.5px;
                                 background: Tokens.qc-ok;
                             }
                         }
@@ -241,23 +289,23 @@ export component ProjectHubScreen inherits Rectangle {
                         border-radius: Tokens.radius-md;
                         background: left-ta.pressed ? Tokens.bg-active : Tokens.bg-card;
                         border-width: 1px;
-                        border-color: left-ta.pressed ? Tokens.qc-ok : Tokens.border-hairline;
+                        border-color: left-ta.pressed ? Tokens.qc-ok : (!root.is-persian ? Tokens.accent-border : Tokens.border-hairline);
                         clip: true;
                         animate background, border-color { duration: 150ms; easing: cubic-bezier(0.2, 0.0, 0.0, 1.0); }
 
                         VerticalLayout {
-                            padding: 13px;
+                            padding: 14px;
                             spacing: 8px;
 
                             HorizontalLayout {
                                 alignment: root.is-persian ? end : start;
                                 Rectangle {
-                                    width: 34px;
-                                    height: 34px;
+                                    width: 36px;
+                                    height: 36px;
                                     border-radius: Tokens.radius-sm;
-                                    background: Tokens.bg-raised;
+                                    background: !root.is-persian ? Tokens.accent-soft : Tokens.bg-raised;
                                     border-width: 1px;
-                                    border-color: Tokens.border-hairline;
+                                    border-color: !root.is-persian ? Tokens.accent-border : Tokens.border-hairline;
                                     if root.is-persian: PlusCircleIcon {
                                         width: 18px; height: 18px;
                                         x: (parent.width - self.width) / 2;
@@ -268,7 +316,7 @@ export component ProjectHubScreen inherits Rectangle {
                                         width: 18px; height: 18px;
                                         x: (parent.width - self.width) / 2;
                                         y: (parent.height - self.height) / 2;
-                                        icon-color: Tokens.text-primary;
+                                        icon-color: Tokens.accent;
                                     }
                                 }
                             }
@@ -297,7 +345,7 @@ export component ProjectHubScreen inherits Rectangle {
 
                             HorizontalLayout {
                                 alignment: root.is-persian ? start : end;
-                                ArrowIcon { width: 15px; height: 15px; left: root.is-persian; icon-color: Tokens.text-muted; }
+                                ArrowIcon { width: 15px; height: 15px; left: root.is-persian; icon-color: !root.is-persian ? Tokens.accent : Tokens.text-muted; }
                             }
                         }
 
@@ -320,28 +368,28 @@ export component ProjectHubScreen inherits Rectangle {
                         border-radius: Tokens.radius-md;
                         background: right-ta.pressed ? Tokens.bg-active : Tokens.bg-card;
                         border-width: 1px;
-                        border-color: right-ta.pressed ? Tokens.qc-ok : Tokens.border-hairline;
+                        border-color: right-ta.pressed ? Tokens.qc-ok : (root.is-persian ? Tokens.accent-border : Tokens.border-hairline);
                         clip: true;
                         animate background, border-color { duration: 150ms; easing: cubic-bezier(0.2, 0.0, 0.0, 1.0); }
 
                         VerticalLayout {
-                            padding: 13px;
+                            padding: 14px;
                             spacing: 8px;
 
                             HorizontalLayout {
                                 alignment: root.is-persian ? end : start;
                                 Rectangle {
-                                    width: 34px;
-                                    height: 34px;
+                                    width: 36px;
+                                    height: 36px;
                                     border-radius: Tokens.radius-sm;
-                                    background: Tokens.bg-raised;
+                                    background: root.is-persian ? Tokens.accent-soft : Tokens.bg-raised;
                                     border-width: 1px;
-                                    border-color: Tokens.border-hairline;
+                                    border-color: root.is-persian ? Tokens.accent-border : Tokens.border-hairline;
                                     if root.is-persian: FolderIcon {
                                         width: 18px; height: 18px;
                                         x: (parent.width - self.width) / 2;
                                         y: (parent.height - self.height) / 2;
-                                        icon-color: Tokens.text-primary;
+                                        icon-color: Tokens.accent;
                                     }
                                     if !root.is-persian: PlusCircleIcon {
                                         width: 18px; height: 18px;
@@ -376,7 +424,7 @@ export component ProjectHubScreen inherits Rectangle {
 
                             HorizontalLayout {
                                 alignment: root.is-persian ? start : end;
-                                ArrowIcon { width: 15px; height: 15px; left: root.is-persian; icon-color: Tokens.text-muted; }
+                                ArrowIcon { width: 15px; height: 15px; left: root.is-persian; icon-color: root.is-persian ? Tokens.accent : Tokens.text-muted; }
                             }
                         }
 
@@ -392,9 +440,9 @@ export component ProjectHubScreen inherits Rectangle {
                     }
                 }
 
-                // Compact Video Tools Strip Card (crisp 8px studio card, pure monochrome tokens)
+                // Compact Video Tools Strip Card (4px studio rhythm + responsive XL scale)
                 Rectangle {
-                    height: 60px;
+                    height: Math.max(62px, 62px * Math.min(1.14, Tokens.fs));
                     border-radius: Tokens.radius-md;
                     background: vt-ta.pressed ? Tokens.bg-active : Tokens.bg-card;
                     border-width: 1px;
@@ -404,16 +452,16 @@ export component ProjectHubScreen inherits Rectangle {
                     HorizontalLayout {
                         padding-left: 12px;
                         padding-right: 12px;
-                        spacing: 11px;
+                        spacing: 12px;
 
                         if !root.is-persian: Rectangle {
-                            width: 34px;
-                            height: 34px;
+                            width: 36px;
+                            height: 36px;
                             y: (parent.height - self.height) / 2;
                             border-radius: Tokens.radius-sm;
-                            background: Tokens.bg-raised;
+                            background: Tokens.accent-soft;
                             border-width: 1px;
-                            border-color: Tokens.border-hairline;
+                            border-color: Tokens.accent-border;
                             FilmIcon {
                                 width: 18px; height: 18px;
                                 x: (parent.width - self.width) / 2;
@@ -431,16 +479,18 @@ export component ProjectHubScreen inherits Rectangle {
 
                         VerticalLayout {
                             horizontal-stretch: 1;
+                            min-width: 0px;
                             alignment: center;
                             spacing: 2px;
 
                             Text {
                                 text: root.is-persian ? "ابزارهای ویدیو" : "Video Tools";
                                 font-family: root.ui-font-family;
-                                font-size: 13.5px;
+                                font-size: 13.5px * Math.min(1.12, Tokens.fs);
                                 font-weight: 600;
                                 color: Tokens.text-primary;
                                 horizontal-alignment: root.is-persian ? right : left;
+                                overflow: elide;
                             }
 
                             Text {
@@ -448,7 +498,7 @@ export component ProjectHubScreen inherits Rectangle {
                                     ? "ریماکس فرمت · چند زیرنویس · حالت ترکیبی"
                                     : "Remux · Multi-softsub · Combined";
                                 font-family: root.ui-font-family;
-                                font-size: 10.5px;
+                                font-size: 10.5px * Math.min(1.1, Tokens.fs);
                                 color: Tokens.text-secondary;
                                 overflow: elide;
                                 horizontal-alignment: root.is-persian ? right : left;
@@ -463,13 +513,13 @@ export component ProjectHubScreen inherits Rectangle {
                         }
 
                         if root.is-persian: Rectangle {
-                            width: 34px;
-                            height: 34px;
+                            width: 36px;
+                            height: 36px;
                             y: (parent.height - self.height) / 2;
                             border-radius: Tokens.radius-sm;
-                            background: Tokens.bg-raised;
+                            background: Tokens.accent-soft;
                             border-width: 1px;
-                            border-color: Tokens.border-hairline;
+                            border-color: Tokens.accent-border;
                             FilmIcon {
                                 width: 18px; height: 18px;
                                 x: (parent.width - self.width) / 2;
@@ -486,7 +536,7 @@ export component ProjectHubScreen inherits Rectangle {
 
                 // Compact Subtitle-to-TXT Quick Converter Strip Card
                 Rectangle {
-                    height: 60px;
+                    height: Math.max(62px, 62px * Math.min(1.14, Tokens.fs));
                     border-radius: Tokens.radius-md;
                     background: txt-ta.pressed ? Tokens.bg-active : Tokens.bg-card;
                     border-width: 1px;
@@ -496,11 +546,11 @@ export component ProjectHubScreen inherits Rectangle {
                     HorizontalLayout {
                         padding-left: 12px;
                         padding-right: 12px;
-                        spacing: 11px;
+                        spacing: 12px;
 
                         if !root.is-persian: Rectangle {
-                            width: 34px;
-                            height: 34px;
+                            width: 36px;
+                            height: 36px;
                             y: (parent.height - self.height) / 2;
                             border-radius: Tokens.radius-sm;
                             background: Tokens.bg-raised;
@@ -523,16 +573,18 @@ export component ProjectHubScreen inherits Rectangle {
 
                         VerticalLayout {
                             horizontal-stretch: 1;
+                            min-width: 0px;
                             alignment: center;
                             spacing: 2px;
 
                             Text {
                                 text: root.is-persian ? "تبدیل زیرنویس به TXT" : "Subtitle to TXT";
                                 font-family: root.ui-font-family;
-                                font-size: 13.5px;
+                                font-size: 13.5px * Math.min(1.12, Tokens.fs);
                                 font-weight: 600;
                                 color: Tokens.text-primary;
                                 horizontal-alignment: root.is-persian ? right : left;
+                                overflow: elide;
                             }
 
                             Text {
@@ -540,7 +592,7 @@ export component ProjectHubScreen inherits Rectangle {
                                     ? "زمان‌بندی پیش‌فرض · بازه دلخواه خطوط · کپی سریع"
                                     : "Timed by default · custom line ranges · 1-tap copy";
                                 font-family: root.ui-font-family;
-                                font-size: 10.5px;
+                                font-size: 10.5px * Math.min(1.1, Tokens.fs);
                                 color: Tokens.text-secondary;
                                 overflow: elide;
                                 horizontal-alignment: root.is-persian ? right : left;
@@ -555,8 +607,8 @@ export component ProjectHubScreen inherits Rectangle {
                         }
 
                         if root.is-persian: Rectangle {
-                            width: 34px;
-                            height: 34px;
+                            width: 36px;
+                            height: 36px;
                             y: (parent.height - self.height) / 2;
                             border-radius: Tokens.radius-sm;
                             background: Tokens.bg-raised;
@@ -653,12 +705,14 @@ export component ProjectHubScreen inherits Rectangle {
                         }
 
                         Rectangle {
-                            height: 2px;
+                            height: 3px;
+                            border-radius: 1.5px;
                             background: Tokens.bg-active;
                             Rectangle {
-                                x: 0;
+                                x: root.is-persian ? (parent.width - self.width) : 0px;
                                 width: parent.width * Math.clamp(root.active-project-progress, 0, 100) / 100;
                                 height: parent.height;
+                                border-radius: 1.5px;
                                 background: Tokens.qc-ok;
                                 animate width { duration: 250ms; easing: ease-out; }
                             }
@@ -680,9 +734,9 @@ export component ProjectHubScreen inherits Rectangle {
                             vertical-alignment: center;
                         }
                         Text {
-                            text: root.is-persian ? "فایل‌های اخیر" : "RECENT FILES";
+                            text: root.is-persian ? "فایل‌های اخیر" : "Recent files";
                             font-family: root.ui-font-family;
-                            font-size: root.is-persian ? 13px : 11px;
+                            font-size: 12.5px * Math.min(1.1, Tokens.fs);
                             font-weight: 600;
                             color: Tokens.text-secondary;
                             horizontal-stretch: 1;
@@ -885,9 +939,9 @@ export component ProjectHubScreen inherits Rectangle {
                                     }
                                 }
 
-                                // Subtle translation progress micro-bar on recent row
+                                // Subtle translation progress micro-bar on recent row (RTL-mirrored in Persian)
                                 if p.progress > 0: Rectangle {
-                                    x: 0px;
+                                    x: root.is-persian ? (parent.width - self.width) : 0px;
                                     y: parent.height - 2px;
                                     width: parent.width * Math.clamp(p.progress, 0, 100) / 100;
                                     height: 2px;
@@ -947,7 +1001,9 @@ export component ProjectHubScreen inherits Rectangle {
                         width: (parent.width - 4px) / 3;
                         height: parent.height - 4px;
                         border-radius: Tokens.radius-sm;
-                        background: Tokens.bg-active;
+                        background: Tokens.accent-preset == 0 ? Tokens.bg-active : Tokens.accent-soft;
+                        border-width: Tokens.accent-preset == 0 ? 0px : 1px;
+                        border-color: Tokens.accent-border;
                         animate x { duration: 280ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                     }
 

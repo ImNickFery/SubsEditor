@@ -40,10 +40,11 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use sub_app_core::{
-    AccentColor, AppController, AppSettings, BulkStylePattern, BulkStyleSpec, CueStyleEnvelope,
-    CueVisualStyle, LATIN_FONTS, MAX_RECENT_PROJECTS, PERSIAN_FONTS, PlaybackQuality,
-    RecentProject, ReleaseInfo, SearchQuery, StyleFlag, TextDirection, ThemeMode, UiScalePreset,
-    UiStyle, apply_bulk_style, clear_all_cue_styles, clear_cue_inline_styles,
+    AccentColor, AppController, AppSettings, BulkStylePattern, BulkStyleSpec, CornerStyle,
+    CueStyleEnvelope, CueVisualStyle, LATIN_FONTS, ListDensity, MAX_RECENT_PROJECTS,
+    OverlayBgStyle, OverlaySizePreset, PERSIAN_FONTS, PlaybackQuality, RecentProject, ReleaseInfo,
+    SearchQuery, StageSizePreset, StyleFlag, TextDirection, ThemeMode, UiScalePreset, UiStyle,
+    WaveformTheme, apply_bulk_style, clear_all_cue_styles, clear_cue_inline_styles,
     compute_cue_telemetry, compute_rich_video_overlay_at, count_broken_tag_cues,
     count_bulk_matches, count_cues_using_style, cue_prefers_ass, delete_ass_style,
     ensure_default_ass_style, extract_inheritable_ref_style, find_first_untranslated_cue,
@@ -1038,11 +1039,79 @@ fn render_waveform_image(
         tick += minor;
     }
 
-    // 2. Subtitle Edit-style full-height HiDPI auto-gained emerald Peak + RMS waveform
+    // 2. Dual-envelope HiDPI auto-gained Peak + RMS waveform with customizable studio color palette
+    let (wf_base, wf_peak, wf_rms, wf_crest, wf_edge) = match state.settings.waveform_theme {
+        WaveformTheme::Ocean => (
+            (20u8, 40u8, 56u8),
+            (24u8, 124u8, 186u8),
+            (56u8, 189u8, 248u8),
+            (186u8, 230u8, 253u8),
+            (32u8, 86u8, 124u8),
+        ),
+        WaveformTheme::Amber => (
+            (52u8, 38u8, 18u8),
+            (180u8, 114u8, 22u8),
+            (245u8, 184u8, 46u8),
+            (253u8, 230u8, 138u8),
+            (116u8, 78u8, 24u8),
+        ),
+        WaveformTheme::Accent => match state.settings.accent_color {
+            AccentColor::Indigo => (
+                (34u8, 30u8, 62u8),
+                (106u8, 84u8, 225u8),
+                (148u8, 134u8, 255u8),
+                (206u8, 198u8, 255u8),
+                (66u8, 56u8, 132u8),
+            ),
+            AccentColor::Cyan => (
+                (20u8, 40u8, 56u8),
+                (24u8, 124u8, 186u8),
+                (56u8, 189u8, 248u8),
+                (186u8, 230u8, 253u8),
+                (32u8, 86u8, 124u8),
+            ),
+            AccentColor::Amber => (
+                (52u8, 38u8, 18u8),
+                (180u8, 114u8, 22u8),
+                (245u8, 184u8, 46u8),
+                (253u8, 230u8, 138u8),
+                (116u8, 78u8, 24u8),
+            ),
+            AccentColor::Rose => (
+                (56u8, 24u8, 34u8),
+                (198u8, 56u8, 92u8),
+                (251u8, 113u8, 133u8),
+                (254u8, 205u8, 211u8),
+                (128u8, 40u8, 64u8),
+            ),
+            AccentColor::Graphite => (
+                (38u8, 40u8, 46u8),
+                (118u8, 124u8, 136u8),
+                (188u8, 194u8, 206u8),
+                (236u8, 239u8, 244u8),
+                (72u8, 76u8, 86u8),
+            ),
+            AccentColor::Emerald => (
+                (26u8, 46u8, 38u8),
+                (24u8, 152u8, 92u8),
+                (56u8, 218u8, 154u8),
+                (110u8, 231u8, 183u8),
+                (32u8, 92u8, 72u8),
+            ),
+        },
+        WaveformTheme::Emerald => (
+            (26u8, 46u8, 38u8),
+            (24u8, 152u8, 92u8),
+            (56u8, 218u8, 154u8),
+            (110u8, 231u8, 183u8),
+            (32u8, 92u8, 72u8),
+        ),
+    };
+
     // Subtle horizontal zero-crossing baseline (starts cleanly at t = 00:00)
     let zero_x = ms_to_x(0).max(0);
     for x in zero_x..width as i32 {
-        set_px(pixels, x, mid_y, 26, 46, 38);
+        set_px(pixels, x, mid_y, wf_base.0, wf_base.1, wf_base.2);
     }
     if (start_ms..=end_ms).contains(&0) {
         let ox = ms_to_x(0);
@@ -1080,10 +1149,10 @@ fn render_waveform_image(
         for y in wave_top..wave_bot {
             for dx in 0..d1 {
                 if bx1 > 0 && bx1 < width as i32 {
-                    set_px(pixels, bx1 + dx, y, 32, 92, 72);
+                    set_px(pixels, bx1 + dx, y, wf_edge.0, wf_edge.1, wf_edge.2);
                 }
                 if bx2 > 0 && bx2 < width as i32 {
-                    set_px(pixels, bx2 - dx, y, 32, 92, 72);
+                    set_px(pixels, bx2 - dx, y, wf_edge.0, wf_edge.1, wf_edge.2);
                 }
             }
         }
@@ -1171,31 +1240,31 @@ fn render_waveform_image(
                 let rms_neg = (norm_rms * half_h).min(neg_f).floor() as i32;
 
                 if pos_i > 0 || neg_i > 0 {
-                    // Outer signed Peak envelope (crisp Subtitle Edit emerald green)
+                    // Outer signed Peak envelope
                     for y in (mid_y - pos_i)..=(mid_y + neg_i) {
-                        set_px(pixels, x, y, 24, 152, 92);
+                        set_px(pixels, x, y, wf_peak.0, wf_peak.1, wf_peak.2);
                     }
                     // Inner luminous RMS energy body
                     for y in (mid_y - rms_pos)..=(mid_y + rms_neg) {
-                        set_px(pixels, x, y, 56, 218, 154);
+                        set_px(pixels, x, y, wf_rms.0, wf_rms.1, wf_rms.2);
                     }
                     // Crisp anti-aliased sub-pixel peak crest highlights (zero jagged stair-steps)
                     if pos_i > 0 {
-                        set_px(pixels, x, mid_y - pos_i, 110, 231, 183);
+                        set_px(pixels, x, mid_y - pos_i, wf_crest.0, wf_crest.1, wf_crest.2);
                         if pos_aa > 16 {
-                            blend_px(pixels, x, mid_y - pos_i - 1, 110, 231, 183, pos_aa);
+                            blend_px(pixels, x, mid_y - pos_i - 1, wf_crest.0, wf_crest.1, wf_crest.2, pos_aa);
                         }
                     }
                     if neg_i > 0 {
-                        set_px(pixels, x, mid_y + neg_i, 110, 231, 183);
+                        set_px(pixels, x, mid_y + neg_i, wf_crest.0, wf_crest.1, wf_crest.2);
                         if neg_aa > 16 {
-                            blend_px(pixels, x, mid_y + neg_i + 1, 110, 231, 183, neg_aa);
+                            blend_px(pixels, x, mid_y + neg_i + 1, wf_crest.0, wf_crest.1, wf_crest.2, neg_aa);
                         }
                     }
                 } else if pos_aa > 24 || neg_aa > 24 {
                     // Sub-pixel quiet-floor detail preserves subtle breath/whisper transients
                     let a = pos_aa.max(neg_aa);
-                    blend_px(pixels, x, mid_y, 52, 211, 153, a);
+                    blend_px(pixels, x, mid_y, wf_rms.0, wf_rms.1, wf_rms.2, a);
                 }
             }
         }
@@ -2212,7 +2281,16 @@ fn request_browse_scroll_to_active(ui: &AppWindow, state: &mut UiState) {
     let mut y_px = if is_modern { 4.0f32 } else { 0.0f32 };
     let mut desktop_y_px = if is_modern { 8.0f32 } else { 0.0f32 };
     let scale = state.settings.ui_scale.factor();
-    let row_gap = if is_modern { 6.0f32 } else { 0.0f32 };
+    let density = state.settings.list_density;
+    let row_gap = if is_modern {
+        match density {
+            ListDensity::Compact => 4.0f32,
+            ListDensity::Balanced => 6.0f32,
+            ListDensity::Comfortable => 8.0f32,
+        }
+    } else {
+        0.0f32
+    };
     for row_idx in 0..cues_model.row_count() {
         let Some(row) = cues_model.row_data(row_idx) else {
             continue;
@@ -2222,18 +2300,42 @@ fn request_browse_scroll_to_active(ui: &AppWindow, state: &mut UiState) {
             break;
         }
         let base_h = if is_modern {
-            if row.ref_text.is_empty() { 66.0 } else { 86.0 }
-        } else if row.ref_text.is_empty() {
-            64.0
+            match (density, row.ref_text.is_empty()) {
+                (ListDensity::Compact, true) => 56.0,
+                (ListDensity::Compact, false) => 74.0,
+                (ListDensity::Balanced, true) => 66.0,
+                (ListDensity::Balanced, false) => 86.0,
+                (ListDensity::Comfortable, true) => 78.0,
+                (ListDensity::Comfortable, false) => 98.0,
+            }
         } else {
-            82.0
+            match (density, row.ref_text.is_empty()) {
+                (ListDensity::Compact, true) => 54.0,
+                (ListDensity::Compact, false) => 72.0,
+                (ListDensity::Balanced, true) => 64.0,
+                (ListDensity::Balanced, false) => 82.0,
+                (ListDensity::Comfortable, true) => 74.0,
+                (ListDensity::Comfortable, false) => 94.0,
+            }
         };
         let desk_base_h = if is_modern {
-            if row.ref_text.is_empty() { 62.0 } else { 80.0 }
-        } else if row.ref_text.is_empty() {
-            60.0
+            match (density, row.ref_text.is_empty()) {
+                (ListDensity::Compact, true) => 52.0,
+                (ListDensity::Compact, false) => 70.0,
+                (ListDensity::Balanced, true) => 62.0,
+                (ListDensity::Balanced, false) => 80.0,
+                (ListDensity::Comfortable, true) => 74.0,
+                (ListDensity::Comfortable, false) => 92.0,
+            }
         } else {
-            78.0
+            match (density, row.ref_text.is_empty()) {
+                (ListDensity::Compact, true) => 50.0,
+                (ListDensity::Compact, false) => 68.0,
+                (ListDensity::Balanced, true) => 60.0,
+                (ListDensity::Balanced, false) => 78.0,
+                (ListDensity::Comfortable, true) => 70.0,
+                (ListDensity::Comfortable, false) => 90.0,
+            }
         };
         let extra_h = if row.line_count > 1 { 22.0 } else { 0.0 };
         y_px += (base_h + extra_h) * scale + row_gap;
@@ -3014,7 +3116,15 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
     ui.set_ui_style(state.settings.ui_style.to_int());
     ui.set_accent_preset(state.settings.accent_color.to_int());
     ui.set_theme_mode(state.settings.theme_mode.to_int());
+    ui.set_corner_style(state.settings.corner_style.to_int());
     ui.set_ui_scale_preset(state.settings.ui_scale.to_int());
+    ui.set_list_density(state.settings.list_density.to_int());
+    ui.set_video_stage_size(state.settings.video_stage_size.to_int());
+    ui.set_compact_wf_size(state.settings.compact_wf_size.to_int());
+    ui.set_waveform_theme(state.settings.waveform_theme.to_int());
+    ui.set_overlay_size_preset(state.settings.overlay_size.to_int());
+    ui.set_overlay_font_scale(state.settings.overlay_size.factor());
+    ui.set_overlay_bg_style(state.settings.overlay_bg_style.to_int());
     ui.set_nav_bar_top(state.settings.nav_bar_top);
     ui.set_waveform_above_video(state.settings.waveform_above_video);
     ui.set_swap_bar_sides(state.settings.swap_bar_sides);
@@ -3023,6 +3133,7 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
     tokens.set_is_modern(state.settings.ui_style == UiStyle::Modern);
     tokens.set_theme_mode(state.settings.theme_mode.to_int());
     tokens.set_accent_preset(state.settings.accent_color.to_int());
+    tokens.set_corner_style(state.settings.corner_style.to_int());
     tokens.set_is_light(state.settings.theme_mode == ThemeMode::SoftLight);
     tokens.set_ui_scale(state.settings.ui_scale.factor());
     STILL_FRAME_WIDTH.store(
@@ -9182,10 +9293,6 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             let mut s = st.borrow_mut();
             let style = UiStyle::from_int(style_idx);
             s.settings.ui_style = style;
-            // Classic style exposes Dark & SoftLight; gracefully coerce Dim -> Dark on switch back
-            if style == UiStyle::Classic && s.settings.theme_mode == ThemeMode::Dim {
-                s.settings.theme_mode = ThemeMode::Dark;
-            }
             save_settings(&s.settings);
             let is_fa = s.settings.ui_persian;
             if let Some(u) = uw.upgrade() {
@@ -9223,6 +9330,8 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                     AccentColor::Indigo => if is_fa { "رنگ تأکید: نیلی" } else { "Accent color: Indigo" },
                     AccentColor::Cyan => if is_fa { "رنگ تأکید: آبی یخی" } else { "Accent color: Cyan" },
                     AccentColor::Amber => if is_fa { "رنگ تأکید: کهربایی" } else { "Accent color: Amber" },
+                    AccentColor::Rose => if is_fa { "رنگ تأکید: رز" } else { "Accent color: Rose" },
+                    AccentColor::Graphite => if is_fa { "رنگ تأکید: تک‌رنگ گرافیتی" } else { "Accent color: Graphite Mono" },
                 };
                 show_toast(&u, msg, TOAST_OK);
             }
@@ -9233,10 +9342,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         let uw = ui_weak.clone();
         ui.on_set_theme_mode(move |mode_idx| {
             let mut s = st.borrow_mut();
-            let mut mode = ThemeMode::from_int(mode_idx);
-            if mode == ThemeMode::Dim && s.settings.ui_style != UiStyle::Modern {
-                mode = ThemeMode::Dark;
-            }
+            let mode = ThemeMode::from_int(mode_idx);
             s.settings.theme_mode = mode;
             save_settings(&s.settings);
             let is_fa = s.settings.ui_persian;
@@ -9249,9 +9355,32 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                     ThemeMode::Dim => {
                         if is_fa { "تم ذغالی نرم فعال شد" } else { "Dim Charcoal theme enabled" }
                     }
+                    ThemeMode::Amoled => {
+                        if is_fa { "تم مشکی خالص OLED فعال شد" } else { "AMOLED Pure Black enabled" }
+                    }
                     ThemeMode::Dark => {
                         if is_fa { "تم تیره پیش‌فرض فعال شد" } else { "Dark theme enabled" }
                     }
+                };
+                show_toast(&u, msg, TOAST_OK);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_set_corner_style(move |corner_idx| {
+            let mut s = st.borrow_mut();
+            let style = CornerStyle::from_int(corner_idx);
+            s.settings.corner_style = style;
+            save_settings(&s.settings);
+            let is_fa = s.settings.ui_persian;
+            if let Some(u) = uw.upgrade() {
+                sync_to_window(&u, &s);
+                let msg = match style {
+                    CornerStyle::Sharp => if is_fa { "شکل گوشه‌ها: تیز و فنی" } else { "Corners: Sharp" },
+                    CornerStyle::Soft => if is_fa { "شکل گوشه‌ها: نرم و گرد" } else { "Corners: Soft" },
+                    CornerStyle::Default => if is_fa { "شکل گوشه‌ها: پیش‌فرض" } else { "Corners: Default" },
                 };
                 show_toast(&u, msg, TOAST_OK);
             }
@@ -9268,6 +9397,9 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             let is_fa = s.settings.ui_persian;
             if let Some(u) = uw.upgrade() {
                 sync_to_window(&u, &s);
+                if u.get_in_editor() {
+                    request_browse_scroll_to_active(&u, &mut s);
+                }
                 let msg = match preset {
                     UiScalePreset::Normal => {
                         if is_fa { "اندازه رابط کاربری: معمولی (1.0×)" } else { "UI size: Normal (1.0×)" }
@@ -9280,6 +9412,132 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                     }
                 };
                 show_toast(&u, msg, TOAST_OK);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_set_list_density(move |density_idx| {
+            let mut s = st.borrow_mut();
+            let density = ListDensity::from_int(density_idx);
+            s.settings.list_density = density;
+            save_settings(&s.settings);
+            let is_fa = s.settings.ui_persian;
+            if let Some(u) = uw.upgrade() {
+                sync_to_window(&u, &s);
+                if u.get_in_editor() {
+                    request_browse_scroll_to_active(&u, &mut s);
+                }
+                let msg = match density {
+                    ListDensity::Compact => if is_fa { "تراکم لیست: فشرده" } else { "List density: Compact" },
+                    ListDensity::Balanced => if is_fa { "تراکم لیست: متعادل" } else { "List density: Balanced" },
+                    ListDensity::Comfortable => if is_fa { "تراکم لیست: راحت" } else { "List density: Cozy" },
+                };
+                show_toast(&u, msg, TOAST_INFO);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_set_video_stage_size(move |sz_idx| {
+            let mut s = st.borrow_mut();
+            let sz = StageSizePreset::from_int(sz_idx);
+            s.settings.video_stage_size = sz;
+            save_settings(&s.settings);
+            let is_fa = s.settings.ui_persian;
+            if let Some(u) = uw.upgrade() {
+                sync_to_window(&u, &s);
+                let msg = match sz {
+                    StageSizePreset::Compact => if is_fa { "ارتفاع ویدیو: کوچک" } else { "Video height: Compact" },
+                    StageSizePreset::Default => if is_fa { "ارتفاع ویدیو: پیش‌فرض" } else { "Video height: Default" },
+                    StageSizePreset::Large => if is_fa { "ارتفاع ویدیو: بزرگ" } else { "Video height: Large" },
+                };
+                show_toast(&u, msg, TOAST_INFO);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_set_compact_wf_size(move |sz_idx| {
+            let mut s = st.borrow_mut();
+            let sz = StageSizePreset::from_int(sz_idx);
+            s.settings.compact_wf_size = sz;
+            save_settings(&s.settings);
+            let is_fa = s.settings.ui_persian;
+            if let Some(u) = uw.upgrade() {
+                sync_to_window(&u, &s);
+                let msg = match sz {
+                    StageSizePreset::Compact => if is_fa { "ارتفاع ویوفورم مرور: باریک" } else { "Browse waveform: Slim" },
+                    StageSizePreset::Default => if is_fa { "ارتفاع ویوفورم مرور: پیش‌فرض" } else { "Browse waveform: Default" },
+                    StageSizePreset::Large => if is_fa { "ارتفاع ویوفورم مرور: بلند" } else { "Browse waveform: Tall" },
+                };
+                show_toast(&u, msg, TOAST_INFO);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_set_waveform_theme(move |wf_idx| {
+            let mut s = st.borrow_mut();
+            let theme = WaveformTheme::from_int(wf_idx);
+            s.settings.waveform_theme = theme;
+            save_settings(&s.settings);
+            let is_fa = s.settings.ui_persian;
+            if let Some(u) = uw.upgrade() {
+                sync_to_window(&u, &s);
+                let msg = match theme {
+                    WaveformTheme::Emerald => if is_fa { "رنگ موج صدا: زمردی" } else { "Waveform color: Emerald" },
+                    WaveformTheme::Accent => if is_fa { "رنگ موج صدا: هم‌رنگ تم" } else { "Waveform color: Match Accent" },
+                    WaveformTheme::Ocean => if is_fa { "رنگ موج صدا: اقیانوسی" } else { "Waveform color: Ocean" },
+                    WaveformTheme::Amber => if is_fa { "رنگ موج صدا: کهربایی" } else { "Waveform color: Amber" },
+                };
+                show_toast(&u, msg, TOAST_OK);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_set_overlay_size_preset(move |ov_idx| {
+            let mut s = st.borrow_mut();
+            let sz = OverlaySizePreset::from_int(ov_idx);
+            s.settings.overlay_size = sz;
+            save_settings(&s.settings);
+            let is_fa = s.settings.ui_persian;
+            if let Some(u) = uw.upgrade() {
+                sync_to_window(&u, &s);
+                let msg = match sz {
+                    OverlaySizePreset::Small => if is_fa { "اندازه زیرنویس روی ویدیو: کوچک" } else { "Overlay text: Small" },
+                    OverlaySizePreset::Medium => if is_fa { "اندازه زیرنویس روی ویدیو: متوسط" } else { "Overlay text: Medium" },
+                    OverlaySizePreset::Large => if is_fa { "اندازه زیرنویس روی ویدیو: بزرگ" } else { "Overlay text: Large" },
+                    OverlaySizePreset::ExtraLarge => if is_fa { "اندازه زیرنویس روی ویدیو: خیلی بزرگ" } else { "Overlay text: Extra Large" },
+                };
+                show_toast(&u, msg, TOAST_INFO);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_set_overlay_bg_style(move |bg_idx| {
+            let mut s = st.borrow_mut();
+            let bg = OverlayBgStyle::from_int(bg_idx);
+            s.settings.overlay_bg_style = bg;
+            save_settings(&s.settings);
+            let is_fa = s.settings.ui_persian;
+            if let Some(u) = uw.upgrade() {
+                sync_to_window(&u, &s);
+                let msg = match bg {
+                    OverlayBgStyle::DarkBox => if is_fa { "کادر زیرنویس: تیره استاندارد" } else { "Overlay box: Dark" },
+                    OverlayBgStyle::SubtleTint => if is_fa { "کادر زیرنویس: نیمه‌شفاف" } else { "Overlay box: Subtle" },
+                    OverlayBgStyle::SolidBlack => if is_fa { "کادر زیرنویس: مشکی کامل" } else { "Overlay box: Solid Black" },
+                    OverlayBgStyle::CleanOutline => if is_fa { "کادر زیرنویس: شفاف با حاشیه" } else { "Overlay box: Clean" },
+                };
+                show_toast(&u, msg, TOAST_INFO);
             }
         });
     }
@@ -9350,7 +9608,14 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             s.settings.ui_style = UiStyle::Classic;
             s.settings.accent_color = AccentColor::Emerald;
             s.settings.theme_mode = ThemeMode::Dark;
+            s.settings.corner_style = CornerStyle::Default;
             s.settings.ui_scale = UiScalePreset::Normal;
+            s.settings.list_density = ListDensity::Balanced;
+            s.settings.video_stage_size = StageSizePreset::Default;
+            s.settings.compact_wf_size = StageSizePreset::Default;
+            s.settings.waveform_theme = WaveformTheme::Emerald;
+            s.settings.overlay_size = OverlaySizePreset::Medium;
+            s.settings.overlay_bg_style = OverlayBgStyle::DarkBox;
             s.settings.nav_bar_top = false;
             s.settings.waveform_above_video = false;
             s.settings.swap_bar_sides = false;
@@ -9359,6 +9624,9 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             let is_fa = s.settings.ui_persian;
             if let Some(u) = uw.upgrade() {
                 sync_to_window(&u, &s);
+                if u.get_in_editor() {
+                    request_browse_scroll_to_active(&u, &mut s);
+                }
                 show_toast(
                     &u,
                     if is_fa {
