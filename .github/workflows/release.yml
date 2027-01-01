@@ -691,7 +691,7 @@ jobs:
           } elseif ("${{ github.ref }}".StartsWith("refs/tags/")) {
             $TAG = "${{ github.ref_name }}"
           } else {
-            $TAG = "V0.2.1"
+            $TAG = "V0.2.2"
           }
           $env:SUBS_APP_VERSION = $TAG
           cargo build --release -p sub_app_ui --bin subs-editor --target x86_64-pc-windows-msvc

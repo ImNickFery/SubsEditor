@@ -6,10 +6,10 @@
     Powered by Rust <code>1.101.0</code> (Edition 2024) · Slint <code>1.19.1</code> · FFmpeg <code>9.1</code> · <code>SE-Core v0.1.3</code>
   </p>
   <p>
-    <strong>🌐 English</strong> &nbsp;·&nbsp; <a href="README.fa.md">فارسی (Persian)</a> &nbsp;·&nbsp; <a href="https://github.com/ImNickFery/SubsEditor/releases/latest">⬇️ Latest Release (V0.2.1)</a>
+    <strong>🌐 English</strong> &nbsp;·&nbsp; <a href="README.fa.md">فارسی (Persian)</a> &nbsp;·&nbsp; <a href="https://github.com/ImNickFery/SubsEditor/releases/latest">⬇️ Latest Release (V0.2.2)</a>
   </p>
   <p>
-    <a href="https://github.com/ImNickFery/SubsEditor/releases/latest"><img src="https://img.shields.io/badge/Release-V0.2.1-10b981?style=flat&labelColor=1e293b" alt="Release V0.2.1" /></a>
+    <a href="https://github.com/ImNickFery/SubsEditor/releases/latest"><img src="https://img.shields.io/badge/Release-V0.2.2-10b981?style=flat&labelColor=1e293b" alt="Release V0.2.2" /></a>
     <img src="https://img.shields.io/badge/Rust-1.101.0-f97316?style=flat&labelColor=1e293b&logo=rust&logoColor=white" alt="Rust 1.101.0" />
     <img src="https://img.shields.io/badge/UI-Slint%201.19.1-3b82f6?style=flat&labelColor=1e293b" alt="Slint 1.19.1" />
     <img src="https://img.shields.io/badge/FFmpeg-9.1-22c55e?style=flat&labelColor=1e293b&logo=ffmpeg&logoColor=white" alt="FFmpeg 9.1" />
@@ -29,19 +29,20 @@ From continuous video & audio playback, HiDPI Subtitle Edit–style emerald wave
 
 ---
 
-## 📱 Download & Install (Android)
+## 💻📱 Download & Install (Windows & Android)
 
-Grab the latest signed APK from [**GitHub Releases**](https://github.com/ImNickFery/SubsEditor/releases):
+Grab the latest release from [**GitHub Releases**](https://github.com/ImNickFery/SubsEditor/releases):
 
-| APK File | CPU Architecture | Best For |
+| Release File | Platform / Architecture | Best For |
 |---|---|---|
-| **`SubsEditor-V0.2.1-android-universal.apk`** | All 4 ABIs (`arm64-v8a` + `armeabi-v7a` + `x86_64` + `x86`) | **Not sure which CPU you have?** Works on every Android device |
-| **`SubsEditor-V0.2.1-android-arm64-v8a.apk`** | 64-bit ARM (`arm64-v8a`) | Modern Android phones &amp; tablets *(smallest &amp; fastest)* |
-| **`SubsEditor-V0.2.1-android-armeabi-v7a.apk`** | 32-bit ARM (`armeabi-v7a`) | Older 32-bit Android phones |
-| **`SubsEditor-V0.2.1-android-x86_64.apk`** | 64-bit x86 (`x86_64`) | Android emulators (MuMuPlayer, WSA) &amp; x86_64 Chromebooks |
-| **`SubsEditor-V0.2.1-android-x86.apk`** | 32-bit x86 (`x86`) | 32-bit Android emulators &amp; Intel tablets |
+| **`SubsEditor-V0.2.2-windows-x86_64.zip`** | Windows 10 / 11 (64-bit Portable) | **`SubsEditor.exe` + bundled `ffmpeg.exe`** — native WASAPI audio, native Windows Explorer dialogs &amp; full Subtitle Edit toolset |
+| **`SubsEditor-V0.2.2-android-universal.apk`** | Android — All 4 ABIs (`arm64-v8a` + `armeabi-v7a` + `x86_64` + `x86`) | **Not sure which CPU you have?** Works on every Android device |
+| **`SubsEditor-V0.2.2-android-arm64-v8a.apk`** | Android — 64-bit ARM (`arm64-v8a`) | Modern Android phones &amp; tablets *(smallest &amp; fastest)* |
+| **`SubsEditor-V0.2.2-android-armeabi-v7a.apk`** | Android — 32-bit ARM (`armeabi-v7a`) | Older 32-bit Android phones |
+| **`SubsEditor-V0.2.2-android-x86_64.apk`** | Android — 64-bit x86 (`x86_64`) | Android emulators (MuMuPlayer, WSA) &amp; x86_64 Chromebooks |
+| **`SubsEditor-V0.2.2-android-x86.apk`** | Android — 32-bit x86 (`x86`) | 32-bit Android emulators &amp; Intel tablets |
 
-> 💡 **Tip:** Future updates (`V0.2.1`, `V0.3.0`, …) are detected automatically and installed **directly inside the app** from the Home update banner or `Settings → Updates` (with cached APK reuse and native Android 10–15 system installer dialog).
+> 💡 **Tip:** Future Android updates (`V0.2.2`, `V0.3.0`, …) are detected automatically and installed **directly inside the app** from the Home update banner or `Settings → Updates` (with cached APK reuse and native Android 10–15 system installer dialog).
 
 ---
 
@@ -49,6 +50,7 @@ Grab the latest signed APK from [**GitHub Releases**](https://github.com/ImNickF
 
 | Area | Highlights |
 |---|---|
+| 💻 **Windows &amp; Desktop Pro Studio** | Synchronized native **WASAPI / CoreAudio / ALSA** audio playback (`cpal 0.18`) locked to video &amp; waveform with Volume/Mute &amp; pitch-preserving `atempo` (`0.5×–5×`), native OS file/folder pickers (`rfd 0.18`), Desktop Command Ribbon, sticky cue table with inline `All / Empty / QC` filter &amp; double-click seek/play, **Fix Common Errors** (20 rules + Dry-Run preview), **Persian ZWNJ &amp; Orthography Studio**, **Multi-File Batch Convert**, **Two-Point / Visual Sync**, **ASSA Resolution Resampler**, **Statistics Dashboard**, 8 export codecs (`SRT/ASS/VTT/TTML/EBU-STL/SBV/JSON/TXT`), and full Subtitle Edit keyboard shortcuts (`Ctrl+S/O/F/H/G/Z/Y/M/B/Space`, `Ctrl+Shift+F/T/B`, `Alt+↑/↓`, `F9–F12`). |
 | 🎨 **Dual Isolated UIs &amp; Deep Customization** | Instant lossless switching in `Settings → Look` between **Classic Studio** *(default, compact graphite)* and the 100% isolated **Modern Floating Studio** (floating capsule dock with specular rims, adaptive bottom sheets &amp; 3-step tracks). Both UIs support **4 Surface Themes** (**Dark / Dim Charcoal / AMOLED Pure Black / Soft Light**), **6 WCAG-calibrated Studio Accents** (**Emerald / Indigo / Cyan / Amber / Rose / Graphite**), **Corner Roundness** (`Sharp / Default / Soft`), **UI Scale** (`1.0× / 1.12× / 1.24×`), **Subtitle List Density** (`Compact / Balanced / Cozy`), **Video &amp; Waveform Height**, **4 Audio Waveform Palettes**, **Live Video Subtitle Overlay Size &amp; Backdrop Box**, and 4 layout swaps. |
 | 🎨 **Rich HTML &amp; ASS Styling Studio** | Tag-shielded translation editor (clean Persian text with lossless preservation of `<font color>`, `<i>`, `<b>`, `<u>`, `{\an1..9}`, `\pos`, and `\fad`/`\blur`/`\clip` ASS FX), live 9-grid video overlay supporting simultaneous top/bottom cues, `Auto-Inherit Ref Style`, **ASS `[V4+ Styles]` Studio** with live 16:9 cinema-monitor previews, Smart Bulk Styling recipes (`Lyrics ♪`, `Signs [...]`, `Repair Broken Tags`, `Sync from Ref`), and cross-format export (`SRT ↔ ASS ↔ VTT` + TV-safe `Strip Styles`). |
 | 📈 **HiDPI Centered-Playhead Waveform** | Dynamic 1:1 square-pixel HiDPI rendering (zero vertical stretching on tall 20:9 phones), **fixed center coral playhead (`00:45.621`) with smooth 1:1 touch waveform panning**, auto-gained emerald Peak + RMS audio envelope, **full-height normal cue blocks with local 2-lane splitting only for actual overlapping cues**, whole-cue body dragging (`MoveCue`) &amp; edge resizing with magnetic snapping, bottom Speech **VAD** strip, and inline **`- 1.0x +`** zoom (`0.5x–8.0x`). |
