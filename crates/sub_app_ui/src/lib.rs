@@ -9188,10 +9188,9 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             }
             save_settings(&s.settings);
             let is_fa = s.settings.ui_persian;
-            let in_editor = s.in_editor;
             if let Some(u) = uw.upgrade() {
                 sync_to_window(&u, &s);
-                if in_editor {
+                if u.get_in_editor() {
                     request_browse_scroll_to_active(&u, &mut s);
                 }
                 show_toast(
