@@ -1686,7 +1686,7 @@ export component SettingsSheet inherits Rectangle {
                                             if root.show-ref-on-video && root.ref-video-on-top: HorizontalLayout {
                                                 alignment: center;
                                                 Rectangle {
-                                                    max-width: parent.width;
+                                                    min-width: 0px;
                                                     height: Math.min(34px, ov-ref-top.preferred-height + 8px);
                                                     border-radius: Tokens.radius-xs;
                                                     background: root.overlay-bg-style == 1
@@ -1700,6 +1700,7 @@ export component SettingsSheet inherits Rectangle {
                                                     HorizontalLayout {
                                                         padding-left: 10px; padding-right: 10px;
                                                         ov-ref-top := Text {
+                                                            min-width: 0px;
                                                             text: "Original subtitle line (Reference)";
                                                             font-size: Math.max(9.5px, 13px * root.overlay-preview-scale * 0.86);
                                                             color: #dbeafe;
@@ -1714,7 +1715,7 @@ export component SettingsSheet inherits Rectangle {
                                             HorizontalLayout {
                                                 alignment: center;
                                                 Rectangle {
-                                                    max-width: parent.width;
+                                                    min-width: 0px;
                                                     height: Math.min(44px, ov-prev-txt.preferred-height + 10px);
                                                     border-radius: Tokens.radius-xs;
                                                     background: root.overlay-bg-style == 1
@@ -1728,6 +1729,7 @@ export component SettingsSheet inherits Rectangle {
                                                     HorizontalLayout {
                                                         padding-left: 12px; padding-right: 12px;
                                                         ov-prev-txt := Text {
+                                                            min-width: 0px;
                                                             text: root.is-persian ? "نمونه نمایش زیرنویس روی ویدیو" : "Sample live subtitle preview";
                                                             font-family: root.active-font-family;
                                                             font-size: 13px * root.overlay-preview-scale;
@@ -1743,7 +1745,7 @@ export component SettingsSheet inherits Rectangle {
                                             if root.show-ref-on-video && !root.ref-video-on-top: HorizontalLayout {
                                                 alignment: center;
                                                 Rectangle {
-                                                    max-width: parent.width;
+                                                    min-width: 0px;
                                                     height: Math.min(34px, ov-ref-bot.preferred-height + 8px);
                                                     border-radius: Tokens.radius-xs;
                                                     background: root.overlay-bg-style == 1
@@ -1757,6 +1759,7 @@ export component SettingsSheet inherits Rectangle {
                                                     HorizontalLayout {
                                                         padding-left: 10px; padding-right: 10px;
                                                         ov-ref-bot := Text {
+                                                            min-width: 0px;
                                                             text: "Original subtitle line (Reference)";
                                                             font-size: Math.max(9.5px, 13px * root.overlay-preview-scale * 0.86);
                                                             color: #dbeafe;
