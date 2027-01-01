@@ -52,7 +52,8 @@ CloseApplications=yes
 RestartApplications=no
 VersionInfoVersion={#MyAppVersion}.0
 VersionInfoProductName=Subs Editor
-VersionInfoProductVersion={#MyAppTag}
+VersionInfoProductVersion={#MyAppVersion}.0
+VersionInfoProductTextVersion={#MyAppTag}
 VersionInfoDescription=Subs Editor Installer (with bundled FFmpeg)
 
 [Languages]
