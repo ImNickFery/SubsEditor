@@ -1764,14 +1764,16 @@ export component ModernEditorScreen inherits Rectangle {
                     }
 
                     Rectangle {
+                        horizontal-stretch: 0;
+                        width: m-follow-row.preferred-width;
                         height: Math.max(30px, 30px * Math.min(1.14, Tokens.fs));
                         border-radius: self.height / 2;
                         background: root.follow-timeline ? Tokens.accent-soft : ModernTokens.surface;
                         border-width: 1px;
                         border-color: root.follow-timeline ? Tokens.accent-border : Tokens.border-hairline;
                         animate background { duration: 150ms; }
-                        HorizontalLayout {
-                            padding-left: 9px; padding-right: 9px; spacing: 4px;
+                        m-follow-row := HorizontalLayout {
+                            padding-left: 10px; padding-right: 10px; spacing: 4px;
                             LinkIcon {
                                 width: 11px; height: 11px;
                                 y: (parent.height - self.height) / 2;
