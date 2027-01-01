@@ -1673,35 +1673,31 @@ export component SettingsSheet inherits Rectangle {
                                         border-color: #ffffff1c;
                                         clip: true;
 
-                                        HorizontalLayout {
-                                            alignment: center;
-                                            padding: 8px;
-                                            Rectangle {
-                                                y: (parent.height - self.height) / 2;
-                                                max-width: parent.width - 16px;
-                                                height: ov-prev-txt.preferred-height + 10px;
-                                                border-radius: Tokens.radius-xs;
-                                                background: root.overlay-bg-style == 1
-                                                    ? #00000078
-                                                    : (root.overlay-bg-style == 2
-                                                        ? #000000f4
-                                                        : (root.overlay-bg-style == 3 ? #00000038 : #000000cc));
-                                                border-width: root.overlay-bg-style == 3 ? 1px : 0px;
-                                                border-color: #ffffff2e;
-                                                clip: true;
-                                                HorizontalLayout {
-                                                    padding-left: 12px; padding-right: 12px;
-                                                    padding-top: 5px; padding-bottom: 5px;
-                                                    ov-prev-txt := Text {
-                                                        text: root.is-persian ? "نمونه نمایش زیرنویس روی ویدیو" : "Sample live subtitle preview";
-                                                        font-family: root.active-font-family;
-                                                        font-size: 13px * root.overlay-preview-scale;
-                                                        color: #ffffff;
-                                                        horizontal-alignment: center;
-                                                        vertical-alignment: center;
-                                                        overflow: elide;
-                                                    }
-                                                }
+                                        Rectangle {
+                                            width: Math.min(parent.width - 20px, ov-prev-txt.preferred-width + 24px);
+                                            height: Math.min(parent.height - 12px, ov-prev-txt.preferred-height + 10px);
+                                            x: (parent.width - self.width) / 2;
+                                            y: (parent.height - self.height) / 2;
+                                            border-radius: Tokens.radius-xs;
+                                            background: root.overlay-bg-style == 1
+                                                ? #00000078
+                                                : (root.overlay-bg-style == 2
+                                                    ? #000000f4
+                                                    : (root.overlay-bg-style == 3 ? #00000038 : #000000cc));
+                                            border-width: root.overlay-bg-style == 3 ? 1px : 0px;
+                                            border-color: #ffffff2e;
+                                            clip: true;
+                                            ov-prev-txt := Text {
+                                                x: 12px;
+                                                width: parent.width - 24px;
+                                                height: parent.height;
+                                                text: root.is-persian ? "نمونه نمایش زیرنویس روی ویدیو" : "Sample live subtitle preview";
+                                                font-family: root.active-font-family;
+                                                font-size: 13px * root.overlay-preview-scale;
+                                                color: #ffffff;
+                                                horizontal-alignment: center;
+                                                vertical-alignment: center;
+                                                overflow: elide;
                                             }
                                         }
                                     }
