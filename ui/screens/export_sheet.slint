@@ -16,7 +16,7 @@ export component ExportSheet inherits Rectangle {
     in property <string> disk-sub-path-display: "";
     in property <string> disk-sub-meta: "";
     in property <bool> has-unsaved-changes: false;
-    in property <int> format-idx: 0;   // 0=SRT, 1=ASS, 2=VTT, 3=TXT
+    in property <int> format-idx: 0;   // 0=SRT, 1=ASS, 2=VTT, 3=TXT, 4=TTML, 5=EBU-STL, 6=SBV, 7=JSON
     in property <int> encoding-idx: 0; // 0=UTF-8, 1=UTF-8 BOM, 2=Windows-1256
     in property <int> rtl-mode-idx: 0; // 0=Clean, 1=RLM, 2=RLE+PDF
     in property <bool> strip-styles: false;
@@ -234,19 +234,37 @@ export component ExportSheet inherits Rectangle {
                         Rectangle { horizontal-stretch: 1; height: 1px; y: 8px; background: Tokens.border-hairline; }
                     }
 
-                    // Format
+                    // Format (8 broadcast & web codecs across 2 crisp rows)
                     Text { text: root.is-persian ? "فرمت خروجی" : "Format"; font-family: root.ui-font-family; font-size: 12px; color: Tokens.text-muted; horizontal-alignment: root.is-persian ? right : left; }
                     HorizontalLayout {
                         spacing: 6px;
                         for lbl[i] in ["SRT", "ASS", "VTT", "TXT"]: Rectangle {
-                            height: 40px; horizontal-stretch: 1;
+                            height: 38px; horizontal-stretch: 1;
                             border-radius: Tokens.radius-md;
                             background: root.format-idx == i ? Tokens.bg-active : Tokens.bg-base;
                             border-width: 1px;
                             border-color: root.format-idx == i ? Tokens.focus-ring : Tokens.border-hairline;
                             animate background, border-color { duration: 180ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                            Text { text: lbl; font-size: 13px; font-weight: root.format-idx == i ? 600 : 400; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; }
+                            Text { text: lbl; font-size: 12.5px; font-weight: root.format-idx == i ? 600 : 400; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; }
                             TouchArea { clicked => { root.set-format(i); } }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        for item in [
+                            { lbl: "TTML", idx: 4 },
+                            { lbl: "EBU-STL", idx: 5 },
+                            { lbl: "SBV", idx: 6 },
+                            { lbl: "JSON", idx: 7 }
+                        ]: Rectangle {
+                            height: 34px; horizontal-stretch: 1;
+                            border-radius: Tokens.radius-md;
+                            background: root.format-idx == item.idx ? Tokens.bg-active : Tokens.bg-base;
+                            border-width: 1px;
+                            border-color: root.format-idx == item.idx ? Tokens.focus-ring : Tokens.border-hairline;
+                            animate background, border-color { duration: 180ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                            Text { text: item.lbl; font-size: 11.5px; font-weight: root.format-idx == item.idx ? 600 : 400; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
+                            TouchArea { clicked => { root.set-format(item.idx); } }
                         }
                     }
 

@@ -7,10 +7,21 @@
 //! live QC/CPS telemetry, glossary consistency, snapshots, and TalkBack semantics.
 
 pub mod recent;
+pub mod se_tools;
 pub mod search_engine;
 pub mod settings;
 pub mod styling;
 pub mod updater;
+
+pub use se_tools::{
+    BatchConvertRequest, FixPreviewRow, FixPreviewSummary, PersianStudioConfig, SE_FIX_RULES,
+    SeFixRuleDef, SubtitleStats, apply_bridge_gaps, apply_change_casing, apply_duration_limits,
+    apply_fix_common_errors, apply_merge_rollup, apply_merge_short_lines, apply_persian_studio,
+    apply_remove_formatting, apply_remove_hi, apply_remove_interjections, apply_resample_ass,
+    apply_sort_cues, apply_split_long_lines, apply_two_point_sync, apply_unbreak_lines,
+    compute_subtitle_stats, current_ass_play_res, fix_rule_preset_flags,
+    preview_fix_common_errors, preview_persian_studio, run_batch_convert,
+};
 
 pub use recent::{
     MAX_RECENT_PROJECTS, RecentProject, decode_recent_projects, encode_recent_projects,
@@ -555,6 +566,11 @@ impl AppController {
         Ok(String::from_utf8_lossy(&bytes).into_owned())
     }
 
+    /// Exports the current document as raw bytes (supports both text and binary formats like EBU-STL/PAC).
+    pub fn export_bytes(&self, format_id: &str, opts: &SaveOptions) -> subcore::Result<Vec<u8>> {
+        self.registry.save_bytes(&self.subtitle, format_id, opts)
+    }
+
     /// Saves a named checkpoint snapshot of the active subtitle document.
     pub fn save_snapshot(&mut self, label: impl Into<String>) -> u64 {
         let id = self.next_snapshot_id;
@@ -942,6 +958,121 @@ impl AppController {
         self.history.checkpoint("Merge cues", &self.subtitle);
         self.subtitle = next;
         Ok(())
+    }
+
+    /// Moves the first word of line 2 up to the end of line 1 (Subtitle Edit `MoveWordUp`).
+    pub fn move_word_up_cue(&mut self, index: usize) -> bool {
+        let Some(cue) = self.subtitle.cues.get(index) else {
+            return false;
+        };
+        let env = CueStyleEnvelope::extract(cue, &self.subtitle);
+        let next = if !env.is_multi_span {
+            env.compose(&subcore::tools::move_word_up(&env.clean_text))
+        } else {
+            subcore::tools::move_word_up(&cue.text)
+        };
+        if next != cue.text {
+            self.history.checkpoint("Move word up", &self.subtitle);
+            self.subtitle.cues[index].text = next;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Moves the last word of line 1 down to the start of line 2 (Subtitle Edit `MoveWordDown`).
+    pub fn move_word_down_cue(&mut self, index: usize) -> bool {
+        let Some(cue) = self.subtitle.cues.get(index) else {
+            return false;
+        };
+        let env = CueStyleEnvelope::extract(cue, &self.subtitle);
+        let next = if !env.is_multi_span {
+            env.compose(&subcore::tools::move_word_down(&env.clean_text))
+        } else {
+            subcore::tools::move_word_down(&cue.text)
+        };
+        if next != cue.text {
+            self.history.checkpoint("Move word down", &self.subtitle);
+            self.subtitle.cues[index].text = next;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Inserts a new 2-second cue immediately before `index` (or at `0..2s` if empty).
+    pub fn insert_cue_before(&mut self, index: usize) -> u64 {
+        self.history.checkpoint("Insert cue before", &self.subtitle);
+        let (start_ms, end_ms) = if let Some(cur) = self.subtitle.cues.get(index) {
+            let cur_s = cur.start.as_millis_rounded();
+            let prev_e = index
+                .checked_sub(1)
+                .and_then(|pi| self.subtitle.cues.get(pi))
+                .map(|p| p.end.as_millis_rounded())
+                .unwrap_or(0);
+            let gap = cur_s - prev_e;
+            if gap >= 500 {
+                let s = (prev_e + 40).max(0);
+                let e = (cur_s - 40).max(s + 300).min(s + 2000);
+                (s, e)
+            } else {
+                let s = (cur_s - 1500).max(0);
+                (s, (cur_s - 40).max(s + 400))
+            }
+        } else {
+            (0, 2000)
+        };
+        let id = self.subtitle.push_cue(
+            Timestamp::from_millis(start_ms),
+            Timestamp::from_millis(end_ms),
+            "",
+        );
+        self.subtitle.sort_by_time();
+        id
+    }
+
+    /// Inserts a new 2-second cue immediately after `index` (or at `0..2s` if empty).
+    pub fn insert_cue_after(&mut self, index: usize) -> u64 {
+        self.history.checkpoint("Insert cue after", &self.subtitle);
+        let (start_ms, end_ms) = if let Some(cur) = self.subtitle.cues.get(index) {
+            let cur_e = cur.end.as_millis_rounded();
+            let next_s = self
+                .subtitle
+                .cues
+                .get(index + 1)
+                .map(|n| n.start.as_millis_rounded());
+            let s = cur_e + 40;
+            let e = match next_s {
+                Some(ns) if ns > s + 350 => (ns - 40).min(s + 2000),
+                _ => s + 2000,
+            };
+            (s, e)
+        } else {
+            (0, 2000)
+        };
+        let id = self.subtitle.push_cue(
+            Timestamp::from_millis(start_ms),
+            Timestamp::from_millis(end_ms),
+            "",
+        );
+        self.subtitle.sort_by_time();
+        id
+    }
+
+    /// Duplicates cue `index` right after it in one undoable transaction.
+    pub fn duplicate_cue(&mut self, index: usize) -> Option<u64> {
+        let cur = self.subtitle.cues.get(index)?.clone();
+        self.history.checkpoint("Duplicate cue", &self.subtitle);
+        let dur_ms = cur.duration().as_millis_rounded().max(500);
+        let s = cur.end.as_millis_rounded() + 40;
+        let e = s + dur_ms;
+        let id = self.subtitle.push_cue(
+            Timestamp::from_millis(s),
+            Timestamp::from_millis(e),
+            cur.text,
+        );
+        self.subtitle.sort_by_time();
+        Some(id)
     }
 
     /// Applies all configured glossary rules in a single undoable transaction.

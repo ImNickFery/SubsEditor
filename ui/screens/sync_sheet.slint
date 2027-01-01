@@ -10,6 +10,10 @@ export component SyncSheet inherits Rectangle {
     in property <bool> lock-timing: false;
     in property <int> shift-scope: 0; // 0=All, 1=From active to end, 2=Active only
     in-out property <string> custom-ms: "500";
+    in-out property <string> pt1-orig: "00:00:01,000";
+    in-out property <string> pt1-target: "00:00:01,000";
+    in-out property <string> pt2-orig: "00:10:00,000";
+    in-out property <string> pt2-target: "00:10:00,000";
     in property <string> sync-status: "";
     in property <bool> sync-is-error: false;
     in property <int> cue-count: 0;
@@ -20,6 +24,8 @@ export component SyncSheet inherits Rectangle {
     callback apply-shift(int);
     callback apply-custom-shift(string, bool); // (ms_str, forward)
     callback convert-fps(int); // 0=23.976->25, 1=25->23.976, 2=23.976->24, 3=24->23.976, 4=25->29.97, 5=29.97->25
+    callback capture-point-sync(int); // 0=pt1-orig(active cue), 1=pt1-target(playhead), 2=pt2-orig(active cue), 3=pt2-target(playhead)
+    callback apply-point-sync(string, string, string, string);
     callback fix-overlaps();
     callback merge-next();
     callback delete-active();
@@ -352,6 +358,172 @@ export component SyncSheet inherits Rectangle {
                             opacity: root.actions-disabled ? 0.42 : 1.0; clip: true;
                             Text { text: "29.97 → 25"; font-size: 11px; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
                             TouchArea { enabled: !root.actions-disabled; clicked => { root.convert-fps(5); } }
+                        }
+                    }
+
+                    Rectangle { height: 1px; background: Tokens.border-hairline; }
+
+                    // Section 2.5: Two-Point / Visual Sync (Subtitle Edit Point Sync)
+                    Text {
+                        text: root.is-persian ? "سینک دو نقطه‌ای (Point / Visual Sync)" : "Two-Point / Visual Sync (Drift + Offset)";
+                        font-family: root.ui-font-family;
+                        font-size: 12px;
+                        font-weight: 500;
+                        color: Tokens.text-secondary;
+                        horizontal-alignment: root.is-persian ? right : left;
+                    }
+                    Text {
+                        text: root.is-persian
+                            ? "زمان شروع یک خط نزدیک اول و یک خط نزدیک آخر را با زمان واقعی ویدیو تطبیق دهید."
+                            : "Match one early cue and one late cue against real video timestamps to fix offset + drift.";
+                        font-family: root.ui-font-family;
+                        font-size: 10.5px;
+                        color: Tokens.text-muted;
+                        wrap: word-wrap;
+                        horizontal-alignment: root.is-persian ? right : left;
+                    }
+
+                    // Point 1 Row
+                    Rectangle {
+                        border-radius: Tokens.radius-md;
+                        background: Tokens.bg-base;
+                        border-width: 1px;
+                        border-color: Tokens.border-hairline;
+                        height: pt1-col.preferred-height;
+                        pt1-col := VerticalLayout {
+                            padding: 8px;
+                            spacing: 6px;
+                            HorizontalLayout {
+                                spacing: 6px;
+                                Text {
+                                    text: root.is-persian ? "نقطه ۱ (ابتدا)" : "Sync Point 1 (Start)";
+                                    font-family: root.ui-font-family;
+                                    font-size: 11px;
+                                    font-weight: 600;
+                                    color: Tokens.accent-text;
+                                    horizontal-stretch: 1;
+                                    vertical-alignment: center;
+                                    horizontal-alignment: root.is-persian ? right : left;
+                                }
+                                Rectangle {
+                                    height: 24px; width: 82px; border-radius: Tokens.radius-xs;
+                                    background: Tokens.bg-raised; border-width: 1px; border-color: Tokens.border-hairline;
+                                    Text { text: root.is-persian ? "خط فعلی" : "Use Cue"; font-family: root.ui-font-family; font-size: 10px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
+                                    TouchArea { clicked => { root.capture-point-sync(0); } }
+                                }
+                                Rectangle {
+                                    height: 24px; width: 92px; border-radius: Tokens.radius-xs;
+                                    background: Tokens.accent-soft; border-width: 1px; border-color: Tokens.accent-border;
+                                    Text { text: root.is-persian ? "زمان پلی‌هد" : "Use Playhead"; font-family: root.ui-font-family; font-size: 10px; color: Tokens.accent-text; horizontal-alignment: center; vertical-alignment: center; }
+                                    TouchArea { clicked => { root.capture-point-sync(1); } }
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 6px;
+                                Rectangle {
+                                    horizontal-stretch: 1; min-width: 0px; height: 34px;
+                                    border-radius: Tokens.radius-xs; background: Tokens.bg-card;
+                                    border-width: 1px; border-color: Tokens.border-strong; clip: true;
+                                    TextInput {
+                                        x: 8px; width: parent.width - 16px; height: parent.height;
+                                        text <=> root.pt1-orig; font-size: 12px; color: Tokens.text-secondary;
+                                        single-line: true; vertical-alignment: center;
+                                    }
+                                }
+                                Text { text: "→"; font-size: 12px; color: Tokens.text-muted; vertical-alignment: center; }
+                                Rectangle {
+                                    horizontal-stretch: 1; min-width: 0px; height: 34px;
+                                    border-radius: Tokens.radius-xs; background: Tokens.bg-card;
+                                    border-width: 1px; border-color: Tokens.accent-border; clip: true;
+                                    TextInput {
+                                        x: 8px; width: parent.width - 16px; height: parent.height;
+                                        text <=> root.pt1-target; font-size: 12px; color: Tokens.text-primary;
+                                        single-line: true; vertical-alignment: center;
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Point 2 Row
+                    Rectangle {
+                        border-radius: Tokens.radius-md;
+                        background: Tokens.bg-base;
+                        border-width: 1px;
+                        border-color: Tokens.border-hairline;
+                        height: pt2-col.preferred-height;
+                        pt2-col := VerticalLayout {
+                            padding: 8px;
+                            spacing: 6px;
+                            HorizontalLayout {
+                                spacing: 6px;
+                                Text {
+                                    text: root.is-persian ? "نقطه ۲ (انتها)" : "Sync Point 2 (End)";
+                                    font-family: root.ui-font-family;
+                                    font-size: 11px;
+                                    font-weight: 600;
+                                    color: Tokens.accent-text;
+                                    horizontal-stretch: 1;
+                                    vertical-alignment: center;
+                                    horizontal-alignment: root.is-persian ? right : left;
+                                }
+                                Rectangle {
+                                    height: 24px; width: 82px; border-radius: Tokens.radius-xs;
+                                    background: Tokens.bg-raised; border-width: 1px; border-color: Tokens.border-hairline;
+                                    Text { text: root.is-persian ? "خط فعلی" : "Use Cue"; font-family: root.ui-font-family; font-size: 10px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
+                                    TouchArea { clicked => { root.capture-point-sync(2); } }
+                                }
+                                Rectangle {
+                                    height: 24px; width: 92px; border-radius: Tokens.radius-xs;
+                                    background: Tokens.accent-soft; border-width: 1px; border-color: Tokens.accent-border;
+                                    Text { text: root.is-persian ? "زمان پلی‌هد" : "Use Playhead"; font-family: root.ui-font-family; font-size: 10px; color: Tokens.accent-text; horizontal-alignment: center; vertical-alignment: center; }
+                                    TouchArea { clicked => { root.capture-point-sync(3); } }
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 6px;
+                                Rectangle {
+                                    horizontal-stretch: 1; min-width: 0px; height: 34px;
+                                    border-radius: Tokens.radius-xs; background: Tokens.bg-card;
+                                    border-width: 1px; border-color: Tokens.border-strong; clip: true;
+                                    TextInput {
+                                        x: 8px; width: parent.width - 16px; height: parent.height;
+                                        text <=> root.pt2-orig; font-size: 12px; color: Tokens.text-secondary;
+                                        single-line: true; vertical-alignment: center;
+                                    }
+                                }
+                                Text { text: "→"; font-size: 12px; color: Tokens.text-muted; vertical-alignment: center; }
+                                Rectangle {
+                                    horizontal-stretch: 1; min-width: 0px; height: 34px;
+                                    border-radius: Tokens.radius-xs; background: Tokens.bg-card;
+                                    border-width: 1px; border-color: Tokens.accent-border; clip: true;
+                                    TextInput {
+                                        x: 8px; width: parent.width - 16px; height: parent.height;
+                                        text <=> root.pt2-target; font-size: 12px; color: Tokens.text-primary;
+                                        single-line: true; vertical-alignment: center;
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        height: 38px;
+                        border-radius: Tokens.radius-md;
+                        background: pt-apply-ta.pressed ? Tokens.bg-active : Tokens.accent-action;
+                        opacity: root.actions-disabled ? 0.42 : 1.0;
+                        Text {
+                            text: root.is-persian ? "اعمال سینک دو نقطه‌ای" : "Apply Two-Point Sync";
+                            font-family: root.ui-font-family;
+                            font-size: 12.5px;
+                            font-weight: 600;
+                            color: Tokens.on-accent;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        pt-apply-ta := TouchArea {
+                            enabled: !root.actions-disabled;
+                            clicked => { root.apply-point-sync(root.pt1-orig, root.pt1-target, root.pt2-orig, root.pt2-target); }
                         }
                     }
 

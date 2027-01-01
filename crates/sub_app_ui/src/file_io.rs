@@ -32,6 +32,12 @@ pub enum BrowsePurpose {
     TxtToolInputSub,
     /// Pick a destination folder for the Home Subtitle-to-TXT output file.
     TxtToolOutputFolder,
+    /// Pick subtitle file(s) for Batch Convert.
+    BatchInputSub,
+    /// Pick an input folder for Batch Convert.
+    BatchInputFolder,
+    /// Pick an output folder for Batch Convert.
+    BatchOutputFolder,
 }
 
 impl BrowsePurpose {
@@ -39,7 +45,11 @@ impl BrowsePurpose {
     pub fn is_folder_mode(self) -> bool {
         matches!(
             self,
-            Self::ExportFolder | Self::VideoToolOutputFolder | Self::TxtToolOutputFolder
+            Self::ExportFolder
+                | Self::VideoToolOutputFolder
+                | Self::TxtToolOutputFolder
+                | Self::BatchInputFolder
+                | Self::BatchOutputFolder
         )
     }
 }
@@ -98,11 +108,97 @@ pub fn quick_folders() -> Vec<(String, PathBuf)> {
             }
             out.push(("Home".to_string(), h));
         }
+        #[cfg(target_os = "windows")]
+        {
+            for letter in b'C'..=b'Z' {
+                let drv = format!("{}:\\", letter as char);
+                let p = PathBuf::from(&drv);
+                if p.exists() {
+                    out.push((format!("{}:", letter as char), p));
+                }
+            }
+        }
     }
     if out.is_empty() {
         out.push(("Root".to_string(), PathBuf::from("/")));
     }
     out
+}
+
+/// Opens a native OS file-open dialog on Windows/macOS (`rfd`).
+/// Returns `Some(Some(path))` if picked, `Some(None)` if user canceled, or `None` when native dialogs are unavailable.
+pub fn pick_native_file(title: &str, purpose: BrowsePurpose, start_dir: &Path) -> Option<Option<PathBuf>> {
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    {
+        let mut dlg = rfd::FileDialog::new().set_title(title);
+        if start_dir.is_dir() {
+            dlg = dlg.set_directory(start_dir);
+        }
+        dlg = match purpose {
+            BrowsePurpose::Video | BrowsePurpose::VideoToolInputVideo => dlg.add_filter(
+                "Video Files",
+                &["mp4", "mkv", "avi", "mov", "webm", "ts", "m4v", "flv"],
+            ),
+            BrowsePurpose::ReferenceSub
+            | BrowsePurpose::TranslatedSub
+            | BrowsePurpose::VideoToolInputSub
+            | BrowsePurpose::TxtToolInputSub
+            | BrowsePurpose::BatchInputSub => dlg.add_filter(
+                "Subtitle Files",
+                &[
+                    "srt", "ass", "ssa", "vtt", "sbv", "sub", "ttml", "dfxp", "xml", "smi",
+                    "sami", "lrc", "scc", "stl", "pac", "890", "srv3", "itt", "edl", "json",
+                ],
+            ),
+            _ => dlg,
+        };
+        Some(dlg.pick_file())
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        let _ = (title, purpose, start_dir);
+        None
+    }
+}
+
+/// Opens a native OS multi-file picker on Windows/macOS (ideal for Batch Convert).
+pub fn pick_native_subtitle_files(title: &str, start_dir: &Path) -> Option<Option<Vec<PathBuf>>> {
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    {
+        let mut dlg = rfd::FileDialog::new().set_title(title).add_filter(
+            "Subtitle Files",
+            &[
+                "srt", "ass", "ssa", "vtt", "sbv", "sub", "ttml", "dfxp", "xml", "smi", "sami",
+                "lrc", "scc", "stl", "pac", "890", "srv3", "itt", "edl", "json",
+            ],
+        );
+        if start_dir.is_dir() {
+            dlg = dlg.set_directory(start_dir);
+        }
+        Some(dlg.pick_files())
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        let _ = (title, start_dir);
+        None
+    }
+}
+
+/// Opens a native OS folder picker on Windows/macOS (`rfd`).
+pub fn pick_native_folder(title: &str, start_dir: &Path) -> Option<Option<PathBuf>> {
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    {
+        let mut dlg = rfd::FileDialog::new().set_title(title);
+        if start_dir.is_dir() {
+            dlg = dlg.set_directory(start_dir);
+        }
+        Some(dlg.pick_folder())
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        let _ = (title, start_dir);
+        None
+    }
 }
 
 /// Default initial folder when opening the file browser.
@@ -140,6 +236,7 @@ fn is_sub_ext(ext: &str) -> bool {
             | "srv3"
             | "itt"
             | "edl"
+            | "json"
     )
 }
 
@@ -191,10 +288,13 @@ pub fn list_directory(dir: &Path, purpose: BrowsePurpose) -> Result<Vec<DirEntry
                 BrowsePurpose::ReferenceSub
                 | BrowsePurpose::TranslatedSub
                 | BrowsePurpose::VideoToolInputSub
-                | BrowsePurpose::TxtToolInputSub => is_sub_ext(&ext),
+                | BrowsePurpose::TxtToolInputSub
+                | BrowsePurpose::BatchInputSub => is_sub_ext(&ext),
                 BrowsePurpose::ExportFolder
                 | BrowsePurpose::VideoToolOutputFolder
-                | BrowsePurpose::TxtToolOutputFolder => false,
+                | BrowsePurpose::TxtToolOutputFolder
+                | BrowsePurpose::BatchInputFolder
+                | BrowsePurpose::BatchOutputFolder => false,
             };
             if keep {
                 files.push(DirEntryItem {
@@ -402,10 +502,13 @@ fn matches_purpose(path: &Path, is_dir: bool, purpose: BrowsePurpose) -> bool {
         BrowsePurpose::ReferenceSub
         | BrowsePurpose::TranslatedSub
         | BrowsePurpose::VideoToolInputSub
-        | BrowsePurpose::TxtToolInputSub => is_sub_ext(&ext),
+        | BrowsePurpose::TxtToolInputSub
+        | BrowsePurpose::BatchInputSub => is_sub_ext(&ext),
         BrowsePurpose::ExportFolder
         | BrowsePurpose::VideoToolOutputFolder
-        | BrowsePurpose::TxtToolOutputFolder => false,
+        | BrowsePurpose::TxtToolOutputFolder
+        | BrowsePurpose::BatchInputFolder
+        | BrowsePurpose::BatchOutputFolder => false,
     }
 }
 
@@ -907,6 +1010,10 @@ pub fn export_subtitle_file(
         1 => ("ass", "ass"),
         2 => ("vtt", "vtt"),
         3 => ("txt", "txt"),
+        4 => ("ttml", "ttml"),
+        5 => ("ebu-stl", "stl"),
+        6 => ("sbv", "sbv"),
+        7 => ("json", "json"),
         _ => ("srt", "srt"),
     };
     let encoding = match encoding_idx {
@@ -925,7 +1032,9 @@ pub fn export_subtitle_file(
         clean_name = format!("translated.{ext}");
     } else {
         let lower = clean_name.to_ascii_lowercase();
-        for old_ext in [".srt", ".ass", ".ssa", ".vtt", ".sbv", ".sub", ".txt"] {
+        for old_ext in [
+            ".srt", ".ass", ".ssa", ".vtt", ".sbv", ".sub", ".txt", ".ttml", ".stl", ".json", ".xml",
+        ] {
             if lower.ends_with(old_ext) {
                 let keep = clean_name.len().saturating_sub(old_ext.len());
                 clean_name.truncate(keep);

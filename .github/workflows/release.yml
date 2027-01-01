@@ -38,7 +38,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Install Linux GUI system dependencies for Slint
+      - name: Install Linux GUI & audio system dependencies for Slint + cpal
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
@@ -46,7 +46,8 @@ jobs:
             libfontconfig1-dev libfreetype6-dev \
             libxkbcommon-dev libxkbcommon-x11-dev \
             libwayland-dev libx11-dev libxcb-shape0-dev libxcb-xfixes0-dev \
-            libgl1-mesa-dev libegl1-mesa-dev libdbus-1-dev libudev-dev
+            libgl1-mesa-dev libegl1-mesa-dev libdbus-1-dev libudev-dev \
+            libasound2-dev
 
       - name: Install Rust 1.101.0
         run: |
@@ -68,6 +69,34 @@ jobs:
 
       - name: Run vendored core tests (subcore + subbitmap)
         run: cargo test --manifest-path vendor/subs-editor-core/Cargo.toml --workspace --all-targets
+
+  # ── Stage 1A-Win: Windows Desktop Clippy & Build Verification ──────────────
+  ci-verify-windows:
+    name: Stage 1 · Verify Windows Desktop (Clippy + Tests)
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install Rust 1.101.0
+        run: |
+          rustup toolchain install 1.101.0 --profile minimal --component clippy
+          rustup default 1.101.0
+          rustc --version
+          cargo --version
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: verify-windows
+
+      - name: Strict Clippy check (Windows workspace)
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Run Windows unit tests
+        run: cargo test --workspace --all-targets
 
   # ── Stage 1B: Download FFmpeg 9.1 Source Once for All Matrix Targets ───────
   fetch-ffmpeg:
@@ -608,7 +637,80 @@ jobs:
           name: android-universal
           path: ${{ steps.ver.outputs.universal_name }}
 
-  # ── Stage 2B: Desktop Binaries (On-demand via workflow_dispatch) ───────────
+  # ── Stage 2B: Windows x86_64 Portable Release Package (Always on tags or dispatch) ──
+  build-windows:
+    name: Stage 2 · Windows x86_64 Portable Bundle
+    if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+    needs: [ci-verify, ci-verify-windows]
+    runs-on: windows-latest
+    timeout-minutes: 35
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install Rust 1.101.0
+        run: |
+          rustup toolchain install 1.101.0 --profile minimal
+          rustup default 1.101.0
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: desktop-windows-x86_64
+
+      - name: Cache Windows FFmpeg sidecar binary
+        id: win-ff-cache
+        uses: actions/cache@v6
+        with:
+          path: win-ffmpeg/ffmpeg.exe
+          key: win-ffmpeg-essentials-v1
+
+      - name: Fetch Windows FFmpeg sidecar (ffmpeg.exe)
+        if: steps.win-ff-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force -Path win-ffmpeg | Out-Null
+          $zipPath = "$env:TEMP\ffmpeg-win64.zip"
+          Invoke-WebRequest -Uri "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip" -OutFile $zipPath
+          $extDir = "$env:TEMP\ffmpeg-win64-ext"
+          Expand-Archive -Path $zipPath -DestinationPath $extDir -Force
+          $ff = Get-ChildItem -Path $extDir -Recurse -Filter "ffmpeg.exe" | Select-Object -First 1
+          if (-not $ff) { throw "ffmpeg.exe not found inside archive" }
+          Copy-Item $ff.FullName "win-ffmpeg\ffmpeg.exe" -Force
+          Get-Item "win-ffmpeg\ffmpeg.exe"
+
+      - name: Build SubsEditor.exe & package Windows portable ZIP
+        id: pkg
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ("${{ github.event_name }}" -eq "workflow_dispatch" -and "${{ inputs.tag }}" -ne "") {
+            $TAG = "${{ inputs.tag }}"
+          } elseif ("${{ github.ref }}".StartsWith("refs/tags/")) {
+            $TAG = "${{ github.ref_name }}"
+          } else {
+            $TAG = "V0.2.1"
+          }
+          $env:SUBS_APP_VERSION = $TAG
+          cargo build --release -p sub_app_ui --bin subs-editor --target x86_64-pc-windows-msvc
+          $bundleDir = "SubsEditor-$TAG-windows-x86_64"
+          New-Item -ItemType Directory -Force -Path $bundleDir | Out-Null
+          Copy-Item "target\x86_64-pc-windows-msvc\release\subs-editor.exe" "$bundleDir\SubsEditor.exe" -Force
+          Copy-Item "win-ffmpeg\ffmpeg.exe" "$bundleDir\ffmpeg.exe" -Force
+          $zipName = "SubsEditor-$TAG-windows-x86_64.zip"
+          Compress-Archive -Path "$bundleDir\*" -DestinationPath $zipName -Force
+          Get-Item $zipName
+          "zip_name=$zipName" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Upload Windows Portable ZIP artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-windows-x86_64
+          path: ${{ steps.pkg.outputs.zip_name }}
+
+  # ── Stage 2C: Linux / macOS Desktop Binaries (On-demand via workflow_dispatch) ─
   build-desktop:
     name: Stage 2 · Desktop (${{ matrix.label }})
     if: github.event_name == 'workflow_dispatch' && inputs.build_desktop == true
@@ -624,11 +726,6 @@ jobs:
             out_suffix: linux-x86_64
             os: ubuntu-26.04
             ext: ""
-          - label: Windows x86_64
-            target: x86_64-pc-windows-msvc
-            out_suffix: windows-x86_64
-            os: windows-latest
-            ext: ".exe"
           - label: macOS arm64
             target: aarch64-apple-darwin
             out_suffix: macos-arm64
@@ -644,7 +741,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Install Linux GUI deps
+      - name: Install Linux GUI & audio deps
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
@@ -653,7 +750,8 @@ jobs:
             libfontconfig1-dev libfreetype6-dev \
             libxkbcommon-dev libxkbcommon-x11-dev \
             libwayland-dev libx11-dev libxcb-shape0-dev libxcb-xfixes0-dev \
-            libgl1-mesa-dev libegl1-mesa-dev libdbus-1-dev libudev-dev
+            libgl1-mesa-dev libegl1-mesa-dev libdbus-1-dev libudev-dev \
+            libasound2-dev
 
       - name: Install Rust 1.101.0 + ${{ matrix.target }}
         run: |
@@ -683,8 +781,8 @@ jobs:
   # ── Stage 4: Publish GitHub Release (tags v*/V* or manual dispatch only) ───
   publish-release:
     name: Stage 4 · Publish GitHub Release
-    needs: [build-android, build-universal, build-desktop]
-    if: always() && (startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/V') || github.event_name == 'workflow_dispatch') && needs.build-android.result == 'success' && needs.build-universal.result == 'success'
+    needs: [build-android, build-universal, build-windows, build-desktop]
+    if: always() && (startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/V') || github.event_name == 'workflow_dispatch') && needs.build-android.result == 'success' && needs.build-universal.result == 'success' && needs.build-windows.result == 'success'
     runs-on: ubuntu-latest
 
     steps:
@@ -755,6 +853,11 @@ jobs:
           files: release-assets/*
           body: |
             ## 🎬 Subs Editor `${{ steps.meta.outputs.tag }}` — 100% Pure Rust + Slint
+
+            ### 💻 Desktop Edition (Windows Portable)
+            | File | Platform | Includes |
+            |---|---|---|
+            | **`SubsEditor-${{ steps.meta.outputs.tag }}-windows-x86_64.zip`** | Windows 10 / 11 (64-bit) | `SubsEditor.exe` + bundled `ffmpeg.exe` + native WASAPI audio + native Windows Explorer dialogs + full Subtitle Edit toolset (Fix Common Errors, Persian ZWNJ Studio, Point Sync, Batch Convert, Statistics, ASSA Resampler) |
 
             ### 📱 Which Android APK should I download?
             | File | Architecture | Recommended For |

@@ -193,6 +193,7 @@ export struct CueRowData {
     number: int,
     start-tc: string,
     end-tc: string,
+    dur-text: string,
     cps-text: string,
     text: string,
     line-count: int,
@@ -371,4 +372,45 @@ export struct DeleteCueRowData {
     is-rtl: bool,
     font-family: string,
     selected: bool,
+}
+
+export struct FixRuleItemData {
+    index: int,
+    label: string,
+    enabled: bool,
+}
+
+export struct FixPreviewItemData {
+    cue-number: int,
+    rule-label: string,
+    before: string,
+    after: string,
+}
+
+export struct BatchFileItemData {
+    file-name: string,
+    detail: string,
+    status: int, // 0=ok, 1=skipped, 2=failed
+    status-label: string,
+}
+
+export struct SubtitleStatsData {
+    total-cues: int,
+    total-lines: int,
+    total-words: int,
+    total-chars: int,
+    empty-cues: int,
+    overlap-count: int,
+    avg-cps: string,
+    max-cps: string,
+    avg-dur: string,
+    min-dur: string,
+    max-dur: string,
+    total-span: string,
+    max-cpl: int,
+    qc-errors: int,
+    qc-warnings: int,
+    ass-res: string,
+    format-label: string,
+    encoding-label: string,
 }

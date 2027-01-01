@@ -11,7 +11,7 @@ import "./fonts/Ravi-Regular.ttf";
 import "./fonts/Ravi-Bold.ttf";
 import "./fonts/FarKhodkar-Regular.ttf";
 
-import { Tokens, CueRowData, ProjectItemData, QcIssueItemData, FontOptionData, DirEntryData, ShortcutData, TxtRangeChipData, SubTrackData, SearchHitData, AttachedSubData, RulerTickData, WaveformBlockLabel, OverlaySpanData, OverlayLineData, OverlayCueData, AssStyleItemData, GuideLessonData, GuideChapterData, DeleteCueRowData } from "tokens.slint";
+import { Tokens, CueRowData, ProjectItemData, QcIssueItemData, FontOptionData, DirEntryData, ShortcutData, TxtRangeChipData, SubTrackData, SearchHitData, AttachedSubData, RulerTickData, WaveformBlockLabel, OverlaySpanData, OverlayLineData, OverlayCueData, AssStyleItemData, GuideLessonData, GuideChapterData, DeleteCueRowData, FixRuleItemData, FixPreviewItemData, BatchFileItemData, SubtitleStatsData } from "tokens.slint";
 import { ProjectHubScreen } from "screens/project_hub.slint";
 import { EditorScreen } from "screens/editor.slint";
 import { ModernProjectHubScreen } from "modern/modern_hub.slint";
@@ -30,8 +30,11 @@ import { AboutSheet } from "screens/about_sheet.slint";
 import { SpeedPickerSheet } from "screens/speed_sheet.slint";
 import { TxtToolSheet } from "screens/txt_tool_sheet.slint";
 import { DeleteCuesSheet } from "screens/delete_cues_sheet.slint";
+import { FixErrorsSheet } from "screens/fix_errors_sheet.slint";
+import { SeToolsSheet } from "screens/se_tools_sheet.slint";
+import { BatchConvertSheet } from "screens/batch_convert_sheet.slint";
 
-export { Tokens, CueRowData, ProjectItemData, QcIssueItemData, FontOptionData, DirEntryData, ShortcutData, TxtRangeChipData, SubTrackData, SearchHitData, AttachedSubData, RulerTickData, WaveformBlockLabel, OverlaySpanData, OverlayLineData, OverlayCueData, AssStyleItemData, GuideLessonData, GuideChapterData, DeleteCueRowData }
+export { Tokens, CueRowData, ProjectItemData, QcIssueItemData, FontOptionData, DirEntryData, ShortcutData, TxtRangeChipData, SubTrackData, SearchHitData, AttachedSubData, RulerTickData, WaveformBlockLabel, OverlaySpanData, OverlayLineData, OverlayCueData, AssStyleItemData, GuideLessonData, GuideChapterData, DeleteCueRowData, FixRuleItemData, FixPreviewItemData, BatchFileItemData, SubtitleStatsData }
 
 export component AppWindow inherits Window {
     title: "Subs Editor";
@@ -69,6 +72,9 @@ export component AppWindow inherits Window {
     in-out property <bool> txt-tool-open: false;
     in-out property <bool> video-tools-open: false;
     in-out property <bool> styles-open: false;
+    in-out property <bool> fix-errors-open: false;
+    in-out property <bool> se-tools-open: false;
+    in-out property <bool> batch-convert-open: false;
     in-out property <bool> guide-open: false;
     in-out property <bool> about-open: false;
 
@@ -91,6 +97,9 @@ export component AppWindow inherits Window {
     changed txt-tool-open => { root-focus.focus(); }
     changed video-tools-open => { root-focus.focus(); }
     changed styles-open => { root-focus.focus(); }
+    changed fix-errors-open => { root-focus.focus(); }
+    changed se-tools-open => { root-focus.focus(); }
+    changed batch-convert-open => { root-focus.focus(); }
     changed guide-open => { root-focus.focus(); }
     changed about-open => { root-focus.focus(); }
     in property <[GuideChapterData]> guide-chapters;
@@ -274,9 +283,58 @@ export component AppWindow inherits Window {
     // Sync & Shift state
     in property <int> shift-scope: 0;
     in-out property <string> custom-shift-ms: "500";
+    in-out property <string> sync-pt1-orig: "00:00:01,000";
+    in-out property <string> sync-pt1-target: "00:00:01,000";
+    in-out property <string> sync-pt2-orig: "00:10:00,000";
+    in-out property <string> sync-pt2-target: "00:10:00,000";
     in property <string> sync-status: "";
     in property <bool> sync-is-error: false;
     in property <int> total-cue-count: 0;
+
+    // Fix Common Errors & Persian ZWNJ Studio state
+    in-out property <int> fix-errors-tab: 0;
+    in property <[FixRuleItemData]> fix-rules;
+    in property <[FixPreviewItemData]> fix-preview-rows;
+    in property <int> fix-preview-total: 0;
+    in property <string> fix-status-msg: "";
+    in property <bool> fix-status-ok: false;
+    in property <bool> fa-opt-letters: true;
+    in property <bool> fa-opt-prefixes: true;
+    in property <bool> fa-opt-joined-mi: true;
+    in property <bool> fa-opt-suffixes: true;
+    in property <bool> fa-opt-compounds: true;
+    in property <bool> fa-opt-punct: true;
+    in property <bool> fa-opt-spacing: true;
+    in property <bool> fa-opt-guillemets: false;
+    in property <bool> fa-opt-kashida: true;
+    in property <int> fa-opt-ezafe-mode: 0;
+    in property <int> fa-opt-digit-mode: 0;
+
+    // Subtitle Edit Pro Tools & Statistics state
+    in-out property <int> se-tools-tab: 0;
+    in property <string> se-tools-status: "";
+    in property <bool> se-tools-ok: false;
+    in property <SubtitleStatsData> sub-stats;
+
+    // Batch Convert state
+    in property <[string]> batch-inputs;
+    in property <string> batch-output-dir: "";
+    in-out property <int> batch-target-format-idx: 0;
+    in-out property <int> batch-encoding-idx: 0;
+    in-out property <string> batch-suffix: "";
+    in-out property <string> batch-shift-ms: "0";
+    in-out property <bool> batch-recursive: true;
+    in-out property <bool> batch-overwrite: false;
+    in-out property <bool> batch-pipe-fix-common: true;
+    in-out property <bool> batch-pipe-persian: false;
+    in-out property <bool> batch-pipe-remove-hi: false;
+    in-out property <bool> batch-pipe-remove-fmt: false;
+    in-out property <bool> batch-pipe-merge-rollup: false;
+    in-out property <bool> batch-pipe-fix-durations: false;
+    in property <bool> batch-is-running: false;
+    in property <string> batch-summary-text: "";
+    in property <bool> batch-summary-ok: false;
+    in property <[BatchFileItemData]> batch-results;
 
     // Video Tools (Remux, Multi-Softsub & Combined) state
     in property <int> vt-mode: 0;
@@ -375,6 +433,8 @@ export component AppWindow inherits Window {
     in property <image> video-frame-image;
     in property <bool> has-video-frame: false;
     in property <bool> is-playing: false;
+    in property <int> audio-volume-pct: 100;
+    in property <bool> audio-muted: false;
     in property <string> playback-speed-label: "1.0x";
     in property <int> playback-speed-idx: 2;
     in property <string> playhead-tc: "00:00.000";
@@ -456,9 +516,61 @@ export component AppWindow inherits Window {
     callback sync-apply-shift(int);
     callback sync-apply-custom-shift(string, bool);
     callback sync-convert-fps(int);
+    callback sync-capture-point(int);
+    callback sync-apply-two-point(string, string, string, string);
     callback sync-fix-overlaps();
     callback sync-merge-next();
     callback sync-delete-active();
+
+    // Subtitle Edit Powerhouse Callbacks (Fix Errors, Persian Studio, Tools, Batch Convert, Desktop Audio & Cue Ops)
+    callback open-fix-errors(int);
+    callback close-fix-errors();
+    callback fix-set-tab(int);
+    callback fix-toggle-rule(int);
+    callback fix-apply-rule-preset(int);
+    callback fix-preview-common();
+    callback fix-apply-common();
+    callback fix-apply-persian-preset(int);
+    callback fix-toggle-fa-opt(int);
+    callback fix-set-fa-ezafe(int);
+    callback fix-set-fa-digits(int);
+    callback fix-preview-persian();
+    callback fix-apply-persian();
+    callback fix-jump-to-cue-number(int);
+
+    callback open-se-tools(int);
+    callback close-se-tools();
+    callback se-tools-set-tab(int);
+    callback se-tools-duration-limits(string, string, string);
+    callback se-tools-bridge-gaps(string, string);
+    callback se-tools-remove-hi(bool, bool, bool, bool, bool, bool);
+    callback se-tools-merge-short(string, string, bool);
+    callback se-tools-merge-rollup();
+    callback se-tools-split-long(string);
+    callback se-tools-unbreak(string);
+    callback se-tools-remove-interjections();
+    callback se-tools-change-casing(int);
+    callback se-tools-remove-formatting(int);
+    callback se-tools-sort-cues(int, bool);
+    callback se-tools-resample-ass(string, string);
+
+    callback open-batch-convert();
+    callback close-batch-convert();
+    callback batch-add-files();
+    callback batch-add-folder();
+    callback batch-clear-inputs();
+    callback batch-pick-output-dir();
+    callback batch-clear-output-dir();
+    callback batch-run(bool);
+
+    callback toggle-mute();
+    callback step-volume(int);
+    callback move-word-up();
+    callback move-word-down();
+    callback merge-next-cue();
+    callback insert-cue-before();
+    callback duplicate-active-cue();
+    callback delete-active-cue();
     callback open-search();
     callback close-search();
     callback search-query-changed(string, string);
@@ -603,6 +715,7 @@ export component AppWindow inherits Window {
         property <bool> has-modal-open: root.browser-open || root.txt-tool-open || root.speed-picker-open
             || root.goto-open || root.guide-open || root.settings-open || root.about-open
             || root.video-tools-open || root.search-open || root.sync-open || root.styles-open
+            || root.fix-errors-open || root.se-tools-open || root.batch-convert-open
             || root.delete-cues-open || root.export-open || root.import-open
             || root.editor-drawer-open || root.editor-qc-open;
 
@@ -615,13 +728,91 @@ export component AppWindow inherits Window {
                 root-focus.back-consumed = false;
                 return reject;
             }
-            if (ev.modifiers.control && (ev.text == "g" || ev.text == "G") && root.in-editor && !root-focus.has-modal-open && root.total-cue-count > 0) {
-                root.open-goto();
-                return accept;
-            }
-            if (ev.modifiers.control && (ev.text == "s" || ev.text == "S") && root.in-editor && !root-focus.has-modal-open) {
-                root.save-in-place();
-                return accept;
+            if (!root-focus.has-modal-open) {
+                // Global / Hub + Editor shortcuts
+                if (ev.modifiers.control && ev.modifiers.shift && (ev.text == "b" || ev.text == "B")) {
+                    root.open-batch-convert();
+                    return accept;
+                }
+                if (ev.modifiers.control && (ev.text == "o" || ev.text == "O")) {
+                    root.open-import();
+                    return accept;
+                }
+                // Editor-only Desktop Subtitle Edit shortcuts
+                if (root.in-editor) {
+                    if (ev.modifiers.control && ev.modifiers.shift && (ev.text == "s" || ev.text == "S")) {
+                        root.open-export();
+                        return accept;
+                    }
+                    if (ev.modifiers.control && (ev.text == "s" || ev.text == "S")) {
+                        root.save-in-place();
+                        return accept;
+                    }
+                    if (ev.modifiers.control && ev.modifiers.shift && (ev.text == "f" || ev.text == "F")) {
+                        root.open-fix-errors(0);
+                        return accept;
+                    }
+                    if (ev.modifiers.control && ev.modifiers.shift && (ev.text == "t" || ev.text == "T")) {
+                        root.open-se-tools(0);
+                        return accept;
+                    }
+                    if (ev.modifiers.control && (ev.text == "f" || ev.text == "F" || ev.text == "h" || ev.text == "H")) {
+                        root.open-search();
+                        return accept;
+                    }
+                    if (ev.modifiers.control && (ev.text == "g" || ev.text == "G") && root.total-cue-count > 0) {
+                        root.open-goto();
+                        return accept;
+                    }
+                    if (ev.modifiers.control && ev.modifiers.shift && (ev.text == "z" || ev.text == "Z")) {
+                        root.redo();
+                        return accept;
+                    }
+                    if (ev.modifiers.control && (ev.text == "y" || ev.text == "Y")) {
+                        root.redo();
+                        return accept;
+                    }
+                    if (ev.modifiers.control && (ev.text == "z" || ev.text == "Z")) {
+                        root.undo();
+                        return accept;
+                    }
+                    if (ev.modifiers.control && (ev.text == "m" || ev.text == "M") && !root.lock-timing) {
+                        root.merge-next-cue();
+                        return accept;
+                    }
+                    if (ev.modifiers.control && (ev.text == "b" || ev.text == "B")) {
+                        root.auto-balance();
+                        return accept;
+                    }
+                    if (ev.modifiers.control && (ev.text == Key.Space || ev.text == " ")) {
+                        root.toggle-play();
+                        return accept;
+                    }
+                    if (ev.modifiers.alt && ev.text == Key.UpArrow) {
+                        root.prev-cue();
+                        return accept;
+                    }
+                    if (ev.modifiers.alt && ev.text == Key.DownArrow) {
+                        root.next-cue();
+                        return accept;
+                    }
+                    if (ev.text == Key.F9 && !root.lock-timing) {
+                        root.set-start-playhead();
+                        return accept;
+                    }
+                    if (ev.text == Key.F10 && !root.lock-timing) {
+                        root.set-end-playhead();
+                        return accept;
+                    }
+                    if (ev.text == Key.F11 && !root.lock-timing) {
+                        root.mark-spot-toggle();
+                        return accept;
+                    }
+                    if (ev.text == Key.F12) {
+                        root.play-active-cue();
+                        return accept;
+                    }
+                }
             }
             return reject;
         }
@@ -664,6 +855,15 @@ export component AppWindow inherits Window {
 
                 property <float> styles-anim: root.styles-open ? 1.0 : 0.0;
                 animate styles-anim { duration: 340ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
+
+                property <float> fix-errors-anim: root.fix-errors-open ? 1.0 : 0.0;
+                animate fix-errors-anim { duration: 320ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
+
+                property <float> se-tools-anim: root.se-tools-open ? 1.0 : 0.0;
+                animate se-tools-anim { duration: 320ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
+
+                property <float> batch-convert-anim: root.batch-convert-open ? 1.0 : 0.0;
+                animate batch-convert-anim { duration: 320ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
 
                 property <float> sync-anim: root.sync-open ? 1.0 : 0.0;
                 animate sync-anim { duration: 340ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
@@ -725,6 +925,7 @@ export component AppWindow inherits Window {
                     open-import => { root.open-import(); }
                     open-video-tools => { root.open-video-tools(); }
                     open-txt-tool => { root.open-txt-tool(); }
+                    open-batch-convert => { root.open-batch-convert(); }
                     toggle-language => { root.toggle-language(); }
                     open-settings => { root.open-settings(); }
                     download-install-update => { root.download-install-update(); }
@@ -760,6 +961,7 @@ export component AppWindow inherits Window {
                     open-import => { root.open-import(); }
                     open-video-tools => { root.open-video-tools(); }
                     open-txt-tool => { root.open-txt-tool(); }
+                    open-batch-convert => { root.open-batch-convert(); }
                     toggle-language => { root.toggle-language(); }
                     open-settings => { root.open-settings(); }
                     download-install-update => { root.download-install-update(); }
@@ -868,6 +1070,8 @@ export component AppWindow inherits Window {
                 online-wf-enabled: root.online-wf-enabled;
                 online-wf-loading: root.online-wf-loading;
                 is-playing: root.is-playing;
+                audio-volume-pct: root.audio-volume-pct;
+                audio-muted: root.audio-muted;
                 playback-speed-label: root.playback-speed-label;
                 playhead-tc: root.playhead-tc;
                 playhead-ratio: root.playhead-ratio;
@@ -897,6 +1101,17 @@ export component AppWindow inherits Window {
                 open-sync => { root.open-sync(); }
                 open-search => { root.open-search(); }
                 open-goto => { root.open-goto(); }
+                open-fix-errors(tab) => { root.open-fix-errors(tab); }
+                open-se-tools(tab) => { root.open-se-tools(tab); }
+                open-batch-convert => { root.open-batch-convert(); }
+                toggle-mute => { root.toggle-mute(); }
+                step-volume(d) => { root.step-volume(d); }
+                move-word-up => { root.move-word-up(); }
+                move-word-down => { root.move-word-down(); }
+                merge-next-cue => { root.merge-next-cue(); }
+                insert-cue-before => { root.insert-cue-before(); }
+                duplicate-active-cue => { root.duplicate-active-cue(); }
+                delete-active-cue => { root.delete-active-cue(); }
                 nudge-start(ms) => { root.nudge-start(ms); }
                 nudge-end(ms) => { root.nudge-end(ms); }
                 set-start-playhead => { root.set-start-playhead(); }
@@ -1046,6 +1261,8 @@ export component AppWindow inherits Window {
                 online-wf-enabled: root.online-wf-enabled;
                 online-wf-loading: root.online-wf-loading;
                 is-playing: root.is-playing;
+                audio-volume-pct: root.audio-volume-pct;
+                audio-muted: root.audio-muted;
                 playback-speed-label: root.playback-speed-label;
                 playhead-tc: root.playhead-tc;
                 playhead-ratio: root.playhead-ratio;
@@ -1075,6 +1292,17 @@ export component AppWindow inherits Window {
                 open-sync => { root.open-sync(); }
                 open-search => { root.open-search(); }
                 open-goto => { root.open-goto(); }
+                open-fix-errors(tab) => { root.open-fix-errors(tab); }
+                open-se-tools(tab) => { root.open-se-tools(tab); }
+                open-batch-convert => { root.open-batch-convert(); }
+                toggle-mute => { root.toggle-mute(); }
+                step-volume(d) => { root.step-volume(d); }
+                move-word-up => { root.move-word-up(); }
+                move-word-down => { root.move-word-down(); }
+                merge-next-cue => { root.merge-next-cue(); }
+                insert-cue-before => { root.insert-cue-before(); }
+                duplicate-active-cue => { root.duplicate-active-cue(); }
+                delete-active-cue => { root.delete-active-cue(); }
                 nudge-start(ms) => { root.nudge-start(ms); }
                 nudge-end(ms) => { root.nudge-end(ms); }
                 set-start-playhead => { root.set-start-playhead(); }
@@ -1274,6 +1502,10 @@ export component AppWindow inherits Window {
                 lock-timing: root.lock-timing;
                 shift-scope: root.shift-scope;
                 custom-ms <=> root.custom-shift-ms;
+                pt1-orig <=> root.sync-pt1-orig;
+                pt1-target <=> root.sync-pt1-target;
+                pt2-orig <=> root.sync-pt2-orig;
+                pt2-target <=> root.sync-pt2-target;
                 sync-status: root.sync-status;
                 sync-is-error: root.sync-is-error;
                 cue-count: root.total-cue-count;
@@ -1282,6 +1514,8 @@ export component AppWindow inherits Window {
                 apply-shift(ms) => { root.sync-apply-shift(ms); }
                 apply-custom-shift(s, fwd) => { root.sync-apply-custom-shift(s, fwd); }
                 convert-fps(idx) => { root.sync-convert-fps(idx); }
+                capture-point-sync(slot) => { root.sync-capture-point(slot); }
+                apply-point-sync(o1, t1, o2, t2) => { root.sync-apply-two-point(o1, t1, o2, t2); }
                 fix-overlaps => { root.sync-fix-overlaps(); }
                 merge-next => { root.sync-merge-next(); }
                 delete-active => { root.sync-delete-active(); }
@@ -1525,6 +1759,101 @@ export component AppWindow inherits Window {
                 copy-txt => { root.txt-tool-copy(); }
                 pick-output-folder => { root.txt-tool-pick-output-folder(); }
                 save-txt => { root.txt-tool-save(); }
+            }
+
+            if root.fix-errors-open || stage.fix-errors-anim > 0.005: FixErrorsSheet {
+                width: 100%; height: 100%;
+                anim-progress: stage.fix-errors-anim;
+                is-persian: root.is-persian;
+                ui-font-family: root.ui-font-family;
+                sub-font-family: root.active-font-family;
+                active-tab <=> root.fix-errors-tab;
+                rules: root.fix-rules;
+                preview-rows: root.fix-preview-rows;
+                preview-total: root.fix-preview-total;
+                status-msg: root.fix-status-msg;
+                status-ok: root.fix-status-ok;
+                fa-letters: root.fa-opt-letters;
+                fa-prefixes: root.fa-opt-prefixes;
+                fa-joined-mi: root.fa-opt-joined-mi;
+                fa-suffixes: root.fa-opt-suffixes;
+                fa-compounds: root.fa-opt-compounds;
+                fa-punct: root.fa-opt-punct;
+                fa-spacing: root.fa-opt-spacing;
+                fa-guillemets: root.fa-opt-guillemets;
+                fa-kashida: root.fa-opt-kashida;
+                fa-ezafe-mode: root.fa-opt-ezafe-mode;
+                fa-digit-mode: root.fa-opt-digit-mode;
+                close => { root.close-fix-errors(); }
+                set-tab(t) => { root.fix-set-tab(t); }
+                toggle-rule(i) => { root.fix-toggle-rule(i); }
+                apply-rule-preset(p) => { root.fix-apply-rule-preset(p); }
+                preview-common => { root.fix-preview-common(); }
+                apply-common => { root.fix-apply-common(); }
+                apply-persian-preset(p) => { root.fix-apply-persian-preset(p); }
+                toggle-fa-opt(i) => { root.fix-toggle-fa-opt(i); }
+                set-fa-ezafe(m) => { root.fix-set-fa-ezafe(m); }
+                set-fa-digits(m) => { root.fix-set-fa-digits(m); }
+                preview-persian => { root.fix-preview-persian(); }
+                apply-persian => { root.fix-apply-persian(); }
+                jump-to-cue-number(n) => { root.fix-jump-to-cue-number(n); }
+            }
+
+            if root.se-tools-open || stage.se-tools-anim > 0.005: SeToolsSheet {
+                width: 100%; height: 100%;
+                anim-progress: stage.se-tools-anim;
+                is-persian: root.is-persian;
+                ui-font-family: root.ui-font-family;
+                active-tab <=> root.se-tools-tab;
+                status-msg: root.se-tools-status;
+                status-ok: root.se-tools-ok;
+                stats: root.sub-stats;
+                close => { root.close-se-tools(); }
+                set-tab(t) => { root.se-tools-set-tab(t); }
+                run-duration-limits(mn, mx, g) => { root.se-tools-duration-limits(mn, mx, g); }
+                run-bridge-gaps(mx, tg) => { root.se-tools-bridge-gaps(mx, tg); }
+                run-remove-hi(b, p, m, s, u, ij) => { root.se-tools-remove-hi(b, p, m, s, u, ij); }
+                run-merge-short(g, c, ct) => { root.se-tools-merge-short(g, c, ct); }
+                run-merge-rollup => { root.se-tools-merge-rollup(); }
+                run-split-long(c) => { root.se-tools-split-long(c); }
+                run-unbreak(l) => { root.se-tools-unbreak(l); }
+                run-remove-interjections => { root.se-tools-remove-interjections(); }
+                run-change-casing(m) => { root.se-tools-change-casing(m); }
+                run-remove-formatting(m) => { root.se-tools-remove-formatting(m); }
+                run-sort-cues(k, d) => { root.se-tools-sort-cues(k, d); }
+                run-resample-ass(w, h) => { root.se-tools-resample-ass(w, h); }
+            }
+
+            if root.batch-convert-open || stage.batch-convert-anim > 0.005: BatchConvertSheet {
+                width: 100%; height: 100%;
+                anim-progress: stage.batch-convert-anim;
+                is-persian: root.is-persian;
+                ui-font-family: root.ui-font-family;
+                input-paths: root.batch-inputs;
+                output-dir: root.batch-output-dir;
+                target-format-idx <=> root.batch-target-format-idx;
+                encoding-idx <=> root.batch-encoding-idx;
+                filename-suffix <=> root.batch-suffix;
+                shift-ms <=> root.batch-shift-ms;
+                recursive <=> root.batch-recursive;
+                overwrite <=> root.batch-overwrite;
+                pipe-fix-common <=> root.batch-pipe-fix-common;
+                pipe-persian <=> root.batch-pipe-persian;
+                pipe-remove-hi <=> root.batch-pipe-remove-hi;
+                pipe-remove-fmt <=> root.batch-pipe-remove-fmt;
+                pipe-merge-rollup <=> root.batch-pipe-merge-rollup;
+                pipe-fix-durations <=> root.batch-pipe-fix-durations;
+                is-running: root.batch-is-running;
+                summary-text: root.batch-summary-text;
+                summary-ok: root.batch-summary-ok;
+                results: root.batch-results;
+                close => { root.close-batch-convert(); }
+                add-files => { root.batch-add-files(); }
+                add-folder => { root.batch-add-folder(); }
+                clear-inputs => { root.batch-clear-inputs(); }
+                pick-output-dir => { root.batch-pick-output-dir(); }
+                clear-output-dir => { root.batch-clear-output-dir(); }
+                run-batch(dry) => { root.batch-run(dry); }
             }
 
             // Highest z-order modal: FileBrowserSheet floats above Import, Export, VideoTools & TxtTool
