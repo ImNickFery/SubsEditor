@@ -449,6 +449,8 @@ component ModernTranslateRefBlock inherits Rectangle {
     in property <bool> is-persian: false;
     in property <string> ui-font-family: "";
     in property <string> active-ref: "";
+    in property <string> active-ref-font-family: "";
+    in property <bool> active-ref-is-rtl: false;
     in property <bool> auto-inherit-ref-style: true;
 
     callback toggle-auto-inherit-ref-style();
@@ -559,8 +561,10 @@ component ModernTranslateRefBlock inherits Rectangle {
             }
             Text {
                 text: root.active-ref;
+                font-family: root.active-ref-font-family;
                 font-size: 13.5px * Tokens.fs;
                 color: Tokens.text-primary;
+                horizontal-alignment: root.active-ref-is-rtl ? right : left;
                 wrap: word-wrap;
             }
         }
@@ -603,7 +607,7 @@ export component ModernEditorScreen inherits Rectangle {
     in property <bool> has-unsaved-changes: false;
     in property <bool> has-disk-sub-path: false;
     in property <bool> rtl-player-punct-preview: false;
-    in property <string> current-version: "V0.2.3";
+    in property <string> current-version: "V0.2.4";
     in property <int> list-density: 1; // 0=Compact, 1=Balanced, 2=Comfortable
     in property <int> video-stage-size: 1; // 0=Compact, 1=Default, 2=Large
     in property <int> compact-wf-size: 1; // 0=Compact, 1=Default, 2=Large
@@ -659,6 +663,8 @@ export component ModernEditorScreen inherits Rectangle {
     in property <string> active-player-preview: "";
     in property <string> active-ref: "";
     in property <string> active-ref-single-line: "";
+    in property <string> active-ref-font-family: "";
+    in property <bool> active-ref-is-rtl: false;
     in property <bool> active-has-color: false;
     in property <color> active-color: #ededed;
     in property <string> active-color-hex: "";
@@ -1246,6 +1252,8 @@ export component ModernEditorScreen inherits Rectangle {
                 active-text <=> root.active-text;
                 active-player-preview: root.active-player-preview;
                 active-ref-single-line: root.active-ref-single-line;
+                active-ref-font-family: root.active-ref-font-family;
+                active-ref-is-rtl: root.active-ref-is-rtl;
                 active-has-color: root.active-has-color;
                 active-color: root.active-color;
                 active-color-hex: root.active-color-hex;
@@ -1711,18 +1719,19 @@ export component ModernEditorScreen inherits Rectangle {
                                         }
                                         if c.ref-text != "": Text {
                                             text: c.ref-text;
+                                            font-family: c.ref-font-family;
                                             font-size: 11px * Tokens.fs;
                                             color: Tokens.text-secondary;
                                             overflow: elide;
-                                            horizontal-alignment: left;
+                                            horizontal-alignment: c.ref-is-rtl ? right : left;
                                         }
                                         Text {
                                             text: c.text != "" ? c.text : (root.is-persian ? "— در انتظار ترجمه —" : "— awaiting translation —");
                                             font-family: c.text != "" ? c.font-family : root.ui-font-family;
-                                            font-italic: c.text != "" && c.is-italic;
-                                            font-weight: (c.text != "" && c.is-bold) ? 700 : 400;
+                                            font-italic: c.is-drawing || (c.text != "" && c.is-italic);
+                                            font-weight: (!c.is-drawing && c.text != "" && c.is-bold) ? 700 : 400;
                                             font-size: (root.list-density == 2 ? 14px : (root.list-density == 0 ? 12.5px : 13px)) * Tokens.fs;
-                                            color: c.text != "" ? (c.has-color ? c.text-color : Tokens.text-primary) : Tokens.text-muted;
+                                            color: c.is-drawing ? Tokens.text-muted : (c.text != "" ? (c.has-color ? c.text-color : Tokens.text-primary) : Tokens.text-muted);
                                             overflow: elide;
                                             horizontal-alignment: c.text != "" ? (c.is-rtl ? right : left) : (root.is-persian ? right : left);
                                         }
@@ -1870,7 +1879,8 @@ export component ModernEditorScreen inherits Rectangle {
                     // 2. Bilingual Reference Card (above editor)
                     if !root.ref-below-editor: ModernTranslateRefBlock {
                         is-persian: root.is-persian; ui-font-family: root.ui-font-family;
-                        active-ref: root.active-ref; auto-inherit-ref-style: root.auto-inherit-ref-style;
+                        active-ref: root.active-ref; active-ref-font-family: root.active-ref-font-family;
+                        active-ref-is-rtl: root.active-ref-is-rtl; auto-inherit-ref-style: root.auto-inherit-ref-style;
                         toggle-auto-inherit-ref-style => { root.toggle-auto-inherit-ref-style(); }
                         copy-ref-to-active => { root.copy-ref-to-active(); }
                         open-import => { root.open-import(); }
@@ -2131,7 +2141,8 @@ export component ModernEditorScreen inherits Rectangle {
 
                     if root.ref-below-editor: ModernTranslateRefBlock {
                         is-persian: root.is-persian; ui-font-family: root.ui-font-family;
-                        active-ref: root.active-ref; auto-inherit-ref-style: root.auto-inherit-ref-style;
+                        active-ref: root.active-ref; active-ref-font-family: root.active-ref-font-family;
+                        active-ref-is-rtl: root.active-ref-is-rtl; auto-inherit-ref-style: root.auto-inherit-ref-style;
                         toggle-auto-inherit-ref-style => { root.toggle-auto-inherit-ref-style(); }
                         copy-ref-to-active => { root.copy-ref-to-active(); }
                         open-import => { root.open-import(); }
@@ -2243,13 +2254,13 @@ export component ModernEditorScreen inherits Rectangle {
                                     }
                                     Text {
                                         text: root.active-preview-line != "" ? root.active-preview-line : (root.active-ref-single-line != "" ? root.active-ref-single-line : "—");
-                                        font-family: root.active-preview-line != "" ? root.active-font-family : root.ui-font-family;
+                                        font-family: root.active-preview-line != "" ? root.active-font-family : (root.active-ref-single-line != "" ? root.active-ref-font-family : root.ui-font-family);
                                         font-italic: root.active-preview-line != "" && root.active-is-italic;
                                         font-weight: (root.active-preview-line != "" && root.active-is-bold) ? 700 : 400;
                                         font-size: 12px * Math.min(1.12, Tokens.fs);
                                         color: root.active-preview-line != "" ? (root.active-has-color ? root.active-color : Tokens.text-primary) : Tokens.text-muted;
                                         overflow: elide;
-                                        horizontal-alignment: root.active-preview-line != "" ? (root.active-is-rtl ? right : left) : (root.is-persian ? right : left);
+                                        horizontal-alignment: root.active-preview-line != "" ? (root.active-is-rtl ? right : left) : (root.active-ref-single-line != "" ? (root.active-ref-is-rtl ? right : left) : (root.is-persian ? right : left));
                                     }
                                 }
                                 TouchArea { clicked => { root.select-mobile-tab(1); } }

@@ -198,8 +198,11 @@ export struct CueRowData {
     text: string,
     line-count: int,
     ref-text: string,
+    ref-font-family: string,
+    ref-is-rtl: bool,
     font-family: string,
     is-rtl: bool,
+    is-drawing: bool,
     severity: int, // 0=ok, 1=info, 2=warn, 3=err
     selected: bool,
     align: int,

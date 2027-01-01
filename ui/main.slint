@@ -391,6 +391,8 @@ export component AppWindow inherits Window {
     in property <string> active-preview-line: "";
     in property <string> active-ref: "";
     in property <string> active-ref-single-line: "";
+    in property <string> active-ref-font-family: "";
+    in property <bool> active-ref-is-rtl: false;
     in property <bool> active-has-color: false;
     in property <color> active-color: #ededed;
     in property <string> active-color-hex: "";
@@ -1047,6 +1049,8 @@ export component AppWindow inherits Window {
                 active-player-preview: root.active-player-preview;
                 active-ref: root.active-ref;
                 active-ref-single-line: root.active-ref-single-line;
+                active-ref-font-family: root.active-ref-font-family;
+                active-ref-is-rtl: root.active-ref-is-rtl;
                 active-has-color: root.active-has-color;
                 active-color: root.active-color;
                 active-color-hex: root.active-color-hex;
@@ -1255,6 +1259,8 @@ export component AppWindow inherits Window {
                 active-player-preview: root.active-player-preview;
                 active-ref: root.active-ref;
                 active-ref-single-line: root.active-ref-single-line;
+                active-ref-font-family: root.active-ref-font-family;
+                active-ref-is-rtl: root.active-ref-is-rtl;
                 active-has-color: root.active-has-color;
                 active-color: root.active-color;
                 active-color-hex: root.active-color-hex;

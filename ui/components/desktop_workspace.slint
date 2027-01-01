@@ -393,18 +393,19 @@ component DesktopCueListPane inherits Rectangle {
                         }
                         if c.ref-text != "": Text {
                             text: c.ref-text;
+                            font-family: c.ref-font-family;
                             font-size: 11px * Tokens.fs;
                             color: Tokens.text-secondary;
                             overflow: elide;
-                            horizontal-alignment: left;
+                            horizontal-alignment: c.ref-is-rtl ? right : left;
                         }
                         Text {
                             text: c.text != "" ? c.text : (root.is-persian ? "— در انتظار ترجمه —" : "— awaiting translation —");
                             font-family: c.text != "" ? c.font-family : root.ui-font-family;
-                            font-italic: c.text != "" && c.is-italic;
-                            font-weight: (c.text != "" && c.is-bold) ? 700 : 400;
+                            font-italic: c.is-drawing || (c.text != "" && c.is-italic);
+                            font-weight: (!c.is-drawing && c.text != "" && c.is-bold) ? 700 : 400;
                             font-size: (root.list-density == 2 ? 14.5px : (root.list-density == 0 ? 12.5px : 13.5px)) * Tokens.fs;
-                            color: c.text != "" ? (c.has-color ? c.text-color : Tokens.text-primary) : Tokens.text-muted;
+                            color: c.is-drawing ? Tokens.text-muted : (c.text != "" ? (c.has-color ? c.text-color : Tokens.text-primary) : Tokens.text-muted);
                             overflow: elide;
                             horizontal-alignment: c.text != "" ? (c.is-rtl ? right : left) : (root.is-persian ? right : left);
                         }
@@ -694,6 +695,8 @@ component DesktopEditorPane inherits Rectangle {
     in-out property <string> active-text: "";
     in property <string> active-player-preview: "";
     in property <string> active-ref-single-line: "";
+    in property <string> active-ref-font-family: "";
+    in property <bool> active-ref-is-rtl: false;
     in property <bool> active-has-color: false;
     in property <color> active-color: #ededed;
     in property <string> active-color-hex: "";
@@ -774,8 +777,12 @@ component DesktopEditorPane inherits Rectangle {
                 padding-right: 10px;
                 Text {
                     text: root.active-ref-single-line;
+                    font-family: root.active-ref-font-family;
                     font-size: 11.5px;
                     color: Tokens.is-modern ? Tokens.text-primary : Tokens.text-secondary;
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    horizontal-alignment: root.active-ref-is-rtl ? right : left;
                     vertical-alignment: center;
                     overflow: elide;
                 }
@@ -1050,6 +1057,8 @@ component DesktopPaneSlot inherits Rectangle {
     in-out property <string> active-text: "";
     in property <string> active-player-preview: "";
     in property <string> active-ref-single-line: "";
+    in property <string> active-ref-font-family: "";
+    in property <bool> active-ref-is-rtl: false;
     in property <bool> active-has-color: false;
     in property <color> active-color: #ededed;
     in property <string> active-color-hex: "";
@@ -1235,6 +1244,8 @@ component DesktopPaneSlot inherits Rectangle {
             active-text <=> root.active-text;
             active-player-preview: root.active-player-preview;
             active-ref-single-line: root.active-ref-single-line;
+            active-ref-font-family: root.active-ref-font-family;
+            active-ref-is-rtl: root.active-ref-is-rtl;
             active-has-color: root.active-has-color;
             active-color: root.active-color;
             active-color-hex: root.active-color-hex;
@@ -1474,6 +1485,8 @@ export component DesktopWorkspace inherits Rectangle {
     in-out property <string> active-text: "";
     in property <string> active-player-preview: "";
     in property <string> active-ref-single-line: "";
+    in property <string> active-ref-font-family: "";
+    in property <bool> active-ref-is-rtl: false;
     in property <bool> active-has-color: false;
     in property <color> active-color: #ededed;
     in property <string> active-color-hex: "";
@@ -1792,6 +1805,7 @@ export component DesktopWorkspace inherits Rectangle {
                 rtl-player-punct-preview: root.rtl-player-punct-preview; spotting-armed: root.spotting-armed;
                 active-cue-id: root.active-cue-id; active-text <=> root.active-text;
                 active-player-preview: root.active-player-preview; active-ref-single-line: root.active-ref-single-line;
+                active-ref-font-family: root.active-ref-font-family; active-ref-is-rtl: root.active-ref-is-rtl;
                 active-has-color: root.active-has-color; active-color: root.active-color; active-color-hex: root.active-color-hex;
                 active-is-italic: root.active-is-italic; active-is-bold: root.active-is-bold;
                 active-align: root.active-align; active-align-label: root.active-align-label;
@@ -1882,6 +1896,7 @@ export component DesktopWorkspace inherits Rectangle {
                 rtl-player-punct-preview: root.rtl-player-punct-preview; spotting-armed: root.spotting-armed;
                 active-cue-id: root.active-cue-id; active-text <=> root.active-text;
                 active-player-preview: root.active-player-preview; active-ref-single-line: root.active-ref-single-line;
+                active-ref-font-family: root.active-ref-font-family; active-ref-is-rtl: root.active-ref-is-rtl;
                 active-has-color: root.active-has-color; active-color: root.active-color; active-color-hex: root.active-color-hex;
                 active-is-italic: root.active-is-italic; active-is-bold: root.active-is-bold;
                 active-align: root.active-align; active-align-label: root.active-align-label;
@@ -1972,6 +1987,7 @@ export component DesktopWorkspace inherits Rectangle {
                 rtl-player-punct-preview: root.rtl-player-punct-preview; spotting-armed: root.spotting-armed;
                 active-cue-id: root.active-cue-id; active-text <=> root.active-text;
                 active-player-preview: root.active-player-preview; active-ref-single-line: root.active-ref-single-line;
+                active-ref-font-family: root.active-ref-font-family; active-ref-is-rtl: root.active-ref-is-rtl;
                 active-has-color: root.active-has-color; active-color: root.active-color; active-color-hex: root.active-color-hex;
                 active-is-italic: root.active-is-italic; active-is-bold: root.active-is-bold;
                 active-align: root.active-align; active-align-label: root.active-align-label;
@@ -2062,6 +2078,7 @@ export component DesktopWorkspace inherits Rectangle {
                 rtl-player-punct-preview: root.rtl-player-punct-preview; spotting-armed: root.spotting-armed;
                 active-cue-id: root.active-cue-id; active-text <=> root.active-text;
                 active-player-preview: root.active-player-preview; active-ref-single-line: root.active-ref-single-line;
+                active-ref-font-family: root.active-ref-font-family; active-ref-is-rtl: root.active-ref-is-rtl;
                 active-has-color: root.active-has-color; active-color: root.active-color; active-color-hex: root.active-color-hex;
                 active-is-italic: root.active-is-italic; active-is-bold: root.active-is-bold;
                 active-align: root.active-align; active-align-label: root.active-align-label;

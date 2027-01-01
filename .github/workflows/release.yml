@@ -691,7 +691,7 @@ jobs:
           } elseif ("${{ github.ref }}".StartsWith("refs/tags/")) {
             $TAG = "${{ github.ref_name }}"
           } else {
-            $TAG = "V0.2.3"
+            $TAG = "V0.2.4"
           }
           $VER_RAW = $TAG -replace '^[vV]', ''
           $VER_CORE = ($VER_RAW -split '[-+]')[0]

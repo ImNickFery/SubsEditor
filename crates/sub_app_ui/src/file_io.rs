@@ -829,6 +829,7 @@ pub fn align_reference_texts(target: &Subtitle, reference: &Subtitle) -> Vec<Str
             reference
                 .cues
                 .iter()
+                .filter(|rc| !sub_app_core::is_ass_drawing_only_cue(&rc.text))
                 .filter_map(|rc| {
                     let rs = rc.start.as_millis_rounded();
                     let re = rc.end.as_millis_rounded();
@@ -836,7 +837,10 @@ pub fn align_reference_texts(target: &Subtitle, reference: &Subtitle) -> Vec<Str
                     (ov > 0).then_some((ov, rc.text.as_str()))
                 })
                 .max_by_key(|(ov, _)| *ov)
-                .map(|(_, t)| t.replace("\\N", "\n").replace("\\n", "\n"))
+                .map(|(_, t)| {
+                    let (vis, _) = sub_app_core::strip_ass_drawing_segments(t);
+                    vis.replace("\\N", "\n").replace("\\n", "\n")
+                })
                 .unwrap_or_default()
         })
         .collect()
@@ -875,7 +879,11 @@ pub fn format_subtitle_range_as_txt(
     let slice = &subtitle.cues[(from - 1)..to];
     let mut blocks: Vec<String> = Vec::with_capacity(slice.len());
     for cue in slice {
-        let stripped = strip_tags(&cue.text).replace("\\N", "\n").replace("\\n", "\n");
+        if sub_app_core::is_ass_drawing_only_cue(&cue.text) {
+            continue;
+        }
+        let (visible_raw, _) = sub_app_core::strip_ass_drawing_segments(&cue.text);
+        let stripped = strip_tags(&visible_raw).replace("\\N", "\n").replace("\\n", "\n");
         let clean = apply_bidi_mode(stripped.trim(), bidi);
         if include_timecodes {
             let start = fmt_txt_timecode(cue.start.as_millis_rounded());

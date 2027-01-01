@@ -34,9 +34,9 @@ pub use search_engine::{
 pub use settings::{
     AccentColor, AppSettings, CornerStyle, FontChoice, LATIN_FONTS, ListDensity, OverlayBgStyle,
     OverlaySizePreset, PERSIAN_FONTS, PlaybackQuality, StageSizePreset, TextDirection, ThemeMode,
-    UiScalePreset, UiStyle, WaveformTheme, contains_rtl_script, detect_bidi_direction,
-    format_subtitle_display_bidi, is_bidi_neutral_boundary_char, split_bidi_neutral_boundaries,
-    wrap_bidi_text,
+    UiScalePreset, UiStyle, WaveformTheme, contains_arabic_persian_script, contains_rtl_script,
+    detect_bidi_direction, format_subtitle_display_bidi, is_bidi_neutral_boundary_char,
+    split_bidi_neutral_boundaries, wrap_bidi_text,
 };
 pub use styling::{
     BulkStylePattern, BulkStyleSpec, CueRowStyleSummary, CueStyleEnvelope, CueVisualStyle,
@@ -44,11 +44,12 @@ pub use styling::{
     StyleFlag, apply_bulk_style, clear_all_cue_styles, clear_cue_inline_styles,
     compute_rich_video_overlay_at, count_broken_tag_cues, count_bulk_matches,
     count_cues_using_style, cue_prefers_ass, delete_ass_style, detect_unbalanced_html_tags,
-    ensure_default_ass_style, extract_inheritable_ref_style, prepare_subtitle_for_export,
-    preset_ass_style, readable_dark_ui_color, readable_light_ui_color, readable_ui_color_for_theme,
-    repair_all_broken_tags, repair_cue_tags, resolve_base_style, set_cue_alignment,
-    set_cue_alignment_with_base, set_cue_inline_color, summarize_cue_row_style,
-    sync_styles_from_reference, toggle_cue_style_flag, upsert_ass_style,
+    ensure_default_ass_style, extract_inheritable_ref_style, is_ass_drawing_only_cue,
+    prepare_subtitle_for_export, preset_ass_style, readable_dark_ui_color,
+    readable_light_ui_color, readable_ui_color_for_theme, repair_all_broken_tags, repair_cue_tags,
+    resolve_base_style, set_cue_alignment, set_cue_alignment_with_base, set_cue_inline_color,
+    strip_ass_drawing_segments, summarize_cue_row_style, sync_styles_from_reference,
+    toggle_cue_style_flag, upsert_ass_style,
 };
 pub use sub_media;
 pub use subbitmap;
@@ -323,7 +324,8 @@ pub fn compute_video_overlay_at(sub: &Subtitle, playhead_ms: i64) -> VideoOverla
         if !active {
             continue;
         }
-        let normalized = cue.text.replace("\\N", "\n").replace("\\n", "\n");
+        let (visible_raw, _) = strip_ass_drawing_segments(&cue.text);
+        let normalized = visible_raw.replace("\\N", "\n").replace("\\n", "\n");
         let clean = strip_tags(&normalized).trim().to_string();
         if clean.is_empty() {
             continue;
@@ -371,7 +373,19 @@ pub fn compute_cue_telemetry(
     prev_cue: Option<&Cue>,
     profile: &QcProfile,
 ) -> CueTelemetry {
-    let clean = strip_tags(&cue.text);
+    let duration_ms = cue.duration().as_millis_rounded().max(1);
+    if is_ass_drawing_only_cue(&cue.text) {
+        return CueTelemetry {
+            cps: 0.0,
+            max_cpl: 0,
+            line_count: 0,
+            duration_ms,
+            vu_percent: 0.0,
+            gap_from_prev: None,
+        };
+    }
+    let (visible_raw, _) = strip_ass_drawing_segments(&cue.text);
+    let clean = strip_tags(&visible_raw);
     let lines: Vec<&str> = clean.lines().collect();
     let line_count = lines.len().max(1);
     let max_cpl = lines
@@ -380,20 +394,21 @@ pub fn compute_cue_telemetry(
         .max()
         .unwrap_or(0);
     let total_chars: usize = lines.iter().map(|l| visible_char_count(l)).sum();
-    let duration_ms = cue.duration().as_millis_rounded().max(1);
     let cps = (total_chars as f64) / ((duration_ms as f64) / 1000.0);
     let vu_percent = ((cps / (profile.max_cps * 1.3)) * 100.0).clamp(0.0, 100.0) as f32;
 
-    let gap_from_prev = prev_cue.map(|p| {
-        let gap_ms = (cue.start - p.end).as_millis_rounded();
-        if gap_ms < 0 {
-            GapKind::Overlap(gap_ms)
-        } else if gap_ms < profile.min_gap_ms {
-            GapKind::ShortGap(gap_ms)
-        } else {
-            GapKind::Healthy(gap_ms)
-        }
-    });
+    let gap_from_prev = prev_cue
+        .filter(|p| !is_ass_drawing_only_cue(&p.text))
+        .map(|p| {
+            let gap_ms = (cue.start - p.end).as_millis_rounded();
+            if gap_ms < 0 {
+                GapKind::Overlap(gap_ms)
+            } else if gap_ms < profile.min_gap_ms {
+                GapKind::ShortGap(gap_ms)
+            } else {
+                GapKind::Healthy(gap_ms)
+            }
+        });
 
     CueTelemetry {
         cps,
@@ -403,6 +418,35 @@ pub fn compute_cue_telemetry(
         vu_percent,
         gap_from_prev,
     }
+}
+
+/// Runs [`check_qc`] while excluding pure ASS vector drawing cues (`{\p1}`..`{\pN}`)
+/// so vector boxes/shapes never produce false CPS, CPL, duration, or overlap errors on themselves
+/// or on the spoken dialogue cues sharing their timestamps. All returned `cue_number`s remain
+/// exact 1-based indices into `sub.cues`.
+pub fn check_qc_ignoring_ass_drawings(sub: &Subtitle, profile: &QcProfile) -> QcReport {
+    if !sub.cues.iter().any(|c| is_ass_drawing_only_cue(&c.text)) {
+        return check_qc(sub, profile);
+    }
+    let mut filtered = Subtitle {
+        cues: Vec::with_capacity(sub.cues.len()),
+        ..Subtitle::new()
+    };
+    let mut orig_numbers: Vec<usize> = Vec::with_capacity(sub.cues.len());
+    for (idx, cue) in sub.cues.iter().enumerate() {
+        if is_ass_drawing_only_cue(&cue.text) {
+            continue;
+        }
+        orig_numbers.push(idx + 1);
+        filtered.cues.push(cue.clone());
+    }
+    let mut report = check_qc(&filtered, profile);
+    for issue in &mut report.issues {
+        if let Some(&orig) = orig_numbers.get(issue.cue_number.saturating_sub(1)) {
+            issue.cue_number = orig;
+        }
+    }
+    report
 }
 
 /// User glossary mapping enforcing consistent Persian spelling & character names.
@@ -736,16 +780,26 @@ impl AppController {
         true
     }
 
-    /// Fixes overlapping consecutive cues by trimming the earlier cue's end time to respect `min_gap_ms`.
+    /// Fixes overlapping consecutive spoken cues by trimming the earlier cue's end time to respect
+    /// `min_gap_ms` (pure ASS vector drawing cues are left untouched so background boxes stay aligned).
     pub fn fix_overlaps(&mut self) -> usize {
         if self.subtitle.cues.len() < 2 {
             return 0;
         }
         let min_gap = self.qc_profile.min_gap_ms.max(0);
         let mut next = self.subtitle.clone();
+        let spoken_indices: Vec<usize> = next
+            .cues
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| !is_ass_drawing_only_cue(&c.text))
+            .map(|(i, _)| i)
+            .collect();
         let mut fixed = 0usize;
-        for i in 0..(next.cues.len() - 1) {
-            let next_start = next.cues[i + 1].start.as_millis_rounded();
+        for pair in spoken_indices.windows(2) {
+            let i = pair[0];
+            let j = pair[1];
+            let next_start = next.cues[j].start.as_millis_rounded();
             let cur_start = next.cues[i].start.as_millis_rounded();
             let cur_end = next.cues[i].end.as_millis_rounded();
             let max_allowed = next_start - min_gap;
@@ -1111,9 +1165,9 @@ impl AppController {
         id
     }
 
-    /// Runs the active QC linter over the whole document.
+    /// Runs the active QC linter over the whole document (ignoring pure ASS vector drawing shapes).
     pub fn run_qc(&self) -> QcReport {
-        check_qc(&self.subtitle, &self.qc_profile)
+        check_qc_ignoring_ass_drawings(&self.subtitle, &self.qc_profile)
     }
 
     /// Steps back one transaction, returning its label if available.
@@ -1225,10 +1279,11 @@ pub fn resolve_goto_target(raw: &str, cues: &[Cue]) -> Option<usize> {
     Some(line_num.saturating_sub(1).min(cues.len() - 1))
 }
 
-/// Finds the 0-based index of the first untranslated (blank) cue, if any exists.
+/// Finds the 0-based index of the first untranslated (blank) cue, if any exists
+/// (ignoring pure ASS vector drawing cues).
 pub fn find_first_untranslated_cue(cues: &[Cue]) -> Option<usize> {
     cues.iter()
-        .position(|c| c.plain_text().trim().is_empty())
+        .position(|c| !is_ass_drawing_only_cue(&c.text) && c.plain_text().trim().is_empty())
 }
 
 #[cfg(test)]
@@ -1436,5 +1491,42 @@ mod tests {
         assert_eq!(ctrl.subtitle.cues.len(), 3);
         assert!(ctrl.undo().is_some());
         assert_eq!(ctrl.subtitle.cues.len(), 6);
+    }
+
+    #[test]
+    fn qc_and_telemetry_ignore_ass_vector_drawing_boxes_without_false_overlaps() {
+        let mut ctrl = AppController::new();
+        ctrl.subtitle.push_cue(
+            Timestamp::from_millis(1000),
+            Timestamp::from_millis(2600),
+            "{\\an7\\p1}m 22 0 l 498 0 b 510.2 0 520 9.8 520 22 l 520 84 b 520 96.2 510.2 106 498 106",
+        );
+        ctrl.subtitle.push_cue(
+            Timestamp::from_millis(1000),
+            Timestamp::from_millis(2600),
+            "انفجار رو می‌بینی.",
+        );
+        ctrl.subtitle.push_cue(
+            Timestamp::from_millis(3000),
+            Timestamp::from_millis(5000),
+            "{\\an7\\p1}m 0 0 l 200 0 l 200 80 l 0 80",
+        );
+        ctrl.subtitle.push_cue(
+            Timestamp::from_millis(3000),
+            Timestamp::from_millis(3400),
+            "خیلی کوتاه",
+        );
+
+        let tel0 = compute_cue_telemetry(&ctrl.subtitle.cues[0], None, &ctrl.qc_profile);
+        assert_eq!(tel0.cps, 0.0);
+        assert_eq!(tel0.max_cpl, 0);
+        assert_eq!(tel0.vu_percent, 0.0);
+
+        let qc = ctrl.run_qc();
+        // Zero issues on drawing cues (#1, #3) and zero false overlap on #2!
+        assert!(qc.issues.iter().all(|i| i.cue_number != 1 && i.cue_number != 3));
+        assert!(qc.issues.iter().all(|i| i.code != "qc.overlap"));
+        // Real issue on #4 (400ms < 833ms min duration) is remapped accurately to cue_number == 4
+        assert!(qc.issues.iter().any(|i| i.cue_number == 4 && i.code == "qc.short_duration"));
     }
 }

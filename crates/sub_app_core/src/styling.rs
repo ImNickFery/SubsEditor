@@ -78,7 +78,7 @@ impl CueVisualStyle {
 /// Clean tag-shielded representation of a single cue for Visual Mode vs Raw `</>` editing.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct CueStyleEnvelope {
-    /// Pure visible text (`\N` normalized to `\n`, zero HTML/ASS markup noise).
+    /// Pure visible text (`\N` normalized to `\n`, zero HTML/ASS markup or `\p1` vector path noise).
     pub clean_text: String,
     /// Inline cue-level styling overrides.
     pub style: CueVisualStyle,
@@ -88,6 +88,16 @@ pub struct CueStyleEnvelope {
     pub has_broken_tags: bool,
     /// `true` when updates should serialize as ASS override syntax rather than SRT HTML.
     pub prefers_ass: bool,
+    /// Highest non-zero ASS vector drawing scale (`\p1`, `\p2`, `\p4`...) present in this cue, if any.
+    pub drawing_scale: Option<u8>,
+}
+
+impl CueStyleEnvelope {
+    /// Returns `true` when this cue consists solely of ASS vector drawing commands (`{\p1}...`)
+    /// with no spoken dialogue text (e.g. rounded background boxes, signs, or vector logos).
+    pub fn is_drawing_only(&self) -> bool {
+        self.drawing_scale.is_some() && self.clean_text.trim().is_empty()
+    }
 }
 
 /// Resolved visual properties for displaying a cue cleanly in Browse / Desktop tables.
@@ -109,10 +119,14 @@ pub struct CueRowStyleSummary {
     pub underline: bool,
     /// Resolved 9-grid alignment (`1..=9`, default `2`).
     pub alignment: u8,
-    /// Compact badge label (e.g. `"↑"`, `"Sign"`, `"FX"`, `"Multi"`), empty for plain cues.
+    /// Compact badge label (e.g. `"↑"`, `"Sign"`, `"Draw"`, `"FX"`, `"Multi"`), empty for plain cues.
     pub style_badge: String,
     /// `true` when unbalanced HTML tags were detected.
     pub has_broken_tags: bool,
+    /// `true` when this cue is a pure ASS vector drawing shape (`{\p1}`..`{\pN}`).
+    pub is_drawing: bool,
+    /// Highest ASS vector drawing scale (`\p1`..`\pN`) when `is_drawing` is true.
+    pub drawing_scale: Option<u8>,
 }
 
 /// One styled text run inside a live video overlay line.
@@ -179,6 +193,100 @@ pub struct RichVideoOverlay {
     pub cues: Vec<RichOverlayCue>,
     /// Total count of active non-empty cues.
     pub active_count: usize,
+}
+
+/// Parses a single top-level ASS command for vector drawing mode (`\p1`, `\p2`, `\p4`, `\p0`, `\p`).
+/// Explicitly rejects `\pos(...)`, `\pbo...`, and `\pb...`.
+fn parse_ass_drawing_cmd(cmd: &str) -> Option<u8> {
+    let rest = cmd.strip_prefix('p')?;
+    let trimmed = rest.trim();
+    if trimmed.is_empty() {
+        return Some(0);
+    }
+    if !trimmed.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let n = trimmed.parse::<u32>().unwrap_or(1);
+    Some(n.min(255) as u8)
+}
+
+/// Scans an ASS `{...}` override block (without braces) for top-level `\p<n>` commands
+/// while ignoring nested commands inside parentheses such as `\t(...)`.
+fn update_drawing_scale_from_block(block: &str, drawing_scale: &mut u8, max_scale: &mut Option<u8>) {
+    let bytes = block.as_bytes();
+    let mut depth = 0i32;
+    let mut start: Option<usize> = None;
+    let mut handle_cmd = |cmd: &str| {
+        if let Some(scale) = parse_ass_drawing_cmd(cmd) {
+            *drawing_scale = scale;
+            if scale > 0 {
+                *max_scale = Some(max_scale.map_or(scale, |prev| prev.max(scale)));
+            }
+        }
+    };
+    for (idx, &b) in bytes.iter().enumerate() {
+        match b {
+            b'(' => depth += 1,
+            b')' => depth = (depth - 1).max(0),
+            b'\\' if depth == 0 => {
+                if let Some(s) = start {
+                    handle_cmd(block[s..idx].trim());
+                }
+                start = Some(idx + 1);
+            }
+            _ => {}
+        }
+    }
+    if let Some(s) = start {
+        handle_cmd(block[s..].trim());
+    }
+}
+
+/// Strips ASS vector drawing segments (`{\p1}m 22 0 l ...` until `{\p0}` or end-of-cue)
+/// from `raw`, returning `(visible_text_with_non_drawing_tags, max_drawing_scale)`.
+///
+/// Leaves `\pos(...)`, `\pbo`, and normal cues completely untouched.
+pub fn strip_ass_drawing_segments(raw: &str) -> (String, Option<u8>) {
+    if !raw.contains("\\p") {
+        return (raw.to_string(), None);
+    }
+    let mut out = String::with_capacity(raw.len());
+    let mut drawing_scale = 0u8;
+    let mut max_scale: Option<u8> = None;
+    let bytes = raw.as_bytes();
+    let mut i = 0;
+
+    while i < bytes.len() {
+        if bytes[i] == b'{'
+            && let Some(rel_end) = raw[i..].find('}')
+        {
+            let inner = &raw[i + 1..i + rel_end];
+            if inner.starts_with('\\') {
+                update_drawing_scale_from_block(inner, &mut drawing_scale, &mut max_scale);
+                if drawing_scale == 0 {
+                    out.push_str(&raw[i..=i + rel_end]);
+                }
+                i += rel_end + 1;
+                continue;
+            }
+        }
+        let ch = raw[i..].chars().next().unwrap();
+        if drawing_scale == 0 {
+            out.push(ch);
+        }
+        i += ch.len_utf8();
+    }
+    (out, max_scale)
+}
+
+/// Returns `true` when `raw` is a pure ASS vector drawing cue (`{\p1}`..`{\pN}`) with no spoken text
+/// (e.g. background boxes, vector signs, or logos drawn with `m x y l ... b ...` path commands).
+pub fn is_ass_drawing_only_cue(raw: &str) -> bool {
+    if !raw.contains("\\p") {
+        return false;
+    }
+    let (visible, scale) = strip_ass_drawing_segments(raw);
+    scale.is_some() && RichText::parse(&visible).to_plain_text().trim().is_empty()
 }
 
 /// Detects whether `raw` uses ASS inline style overrides (`{\i1}`, `{\c&H...}`, `{\b1}`, `{\fn...}`)
@@ -321,8 +429,18 @@ fn is_default_white(c: Color) -> bool {
 impl CueStyleEnvelope {
     /// Extracts clean text and cue-level inline style envelope from `cue`.
     pub fn extract(cue: &Cue, sub: &Subtitle) -> Self {
-        let rt = RichText::parse(&cue.text);
-        let visible_spans: Vec<&Span> = rt
+        let (visible_raw, drawing_scale) = strip_ass_drawing_segments(&cue.text);
+        let rt_visible = RichText::parse(&visible_raw);
+        let clean_text = rt_visible.to_plain_text();
+        let is_drawing_only = drawing_scale.is_some() && clean_text.trim().is_empty();
+        // For pure ASS drawing cues, parse metadata (alignment, color, position, FX) from the full raw
+        // cue so inspector chips remain accurate, while keeping `clean_text` empty (no raw coordinates).
+        let rt_meta = if is_drawing_only {
+            RichText::parse(&cue.text)
+        } else {
+            rt_visible
+        };
+        let visible_spans: Vec<&Span> = rt_meta
             .spans
             .iter()
             .filter(|s| !s.text.trim().is_empty())
@@ -332,10 +450,11 @@ impl CueStyleEnvelope {
             .first()
             .map(|s| s.style.clone())
             .unwrap_or_default();
-        let is_multi_span = visible_spans
-            .iter()
-            .skip(1)
-            .any(|s| s.style != first_style);
+        let is_multi_span = !is_drawing_only
+            && visible_spans
+                .iter()
+                .skip(1)
+                .any(|s| s.style != first_style);
 
         let ass_style_name = cue
             .style
@@ -344,7 +463,6 @@ impl CueStyleEnvelope {
             .filter(|n| !n.is_empty() && !n.eq_ignore_ascii_case("default"))
             .map(ToString::to_string);
 
-        let clean_text = rt.to_plain_text();
         let style = CueVisualStyle {
             italic: first_style.italic,
             bold: first_style.bold,
@@ -353,9 +471,9 @@ impl CueStyleEnvelope {
             color: first_style.color,
             font_name: first_style.font_name,
             font_size: first_style.font_size,
-            alignment: rt.alignment,
-            position: rt.position,
-            extra_ass_tags: rt.extra_ass_tags,
+            alignment: rt_meta.alignment,
+            position: rt_meta.position,
+            extra_ass_tags: rt_meta.extra_ass_tags,
             ass_style_name,
         };
 
@@ -363,8 +481,9 @@ impl CueStyleEnvelope {
             clean_text,
             style,
             is_multi_span,
-            has_broken_tags: detect_unbalanced_html_tags(&cue.text),
+            has_broken_tags: !is_drawing_only && detect_unbalanced_html_tags(&cue.text),
             prefers_ass: cue_prefers_ass(&cue.text, sub),
+            drawing_scale,
         }
     }
 
@@ -437,9 +556,13 @@ pub fn summarize_cue_row_style(cue: &Cue, sub: &Subtitle) -> CueRowStyleSummary 
         .or_else(|| base.map(|b| b.alignment))
         .unwrap_or(2);
 
+    let is_drawing = env.is_drawing_only();
     let mut badges: Vec<String> = Vec::new();
     if let Some(ref st_name) = env.style.ass_style_name {
         badges.push(st_name.clone());
+    }
+    if is_drawing {
+        badges.push("Draw".into());
     }
     match alignment {
         7 => badges.push("↖7".into()),
@@ -452,7 +575,7 @@ pub fn summarize_cue_row_style(cue: &Cue, sub: &Subtitle) -> CueRowStyleSummary 
         3 => badges.push("↘3".into()),
         _ => {}
     }
-    if env.style.has_ass_fx() {
+    if env.style.has_ass_fx() && !is_drawing {
         badges.push("FX".into());
     }
     if env.is_multi_span {
@@ -483,6 +606,8 @@ pub fn summarize_cue_row_style(cue: &Cue, sub: &Subtitle) -> CueRowStyleSummary 
         alignment,
         style_badge: badges.join(" · "),
         has_broken_tags: env.has_broken_tags,
+        is_drawing,
+        drawing_scale: env.drawing_scale,
     }
 }
 
@@ -607,7 +732,10 @@ pub fn compute_rich_video_overlay_at(sub: &Subtitle, playhead_ms: i64) -> RichVi
         if playhead_ms < cs || (ce > cs && playhead_ms >= ce) || (ce == cs && playhead_ms != cs) {
             continue;
         }
-        let rt = RichText::parse(&cue.text);
+        // Strip ASS vector drawing commands (`{\p1}m 22 0 l ...`) so background shapes never
+        // render as raw coordinate gibberish over the video preview.
+        let (visible_raw, _) = strip_ass_drawing_segments(&cue.text);
+        let rt = RichText::parse(&visible_raw);
         let plain_text = rt.to_plain_text().trim().to_string();
         if plain_text.is_empty() {
             continue;
@@ -732,6 +860,9 @@ impl BulkStylePattern {
     /// Returns `true` when `cue` matches this pattern.
     pub fn matches(&self, cue: &Cue, sub: &Subtitle) -> bool {
         let env = CueStyleEnvelope::extract(cue, sub);
+        if env.is_drawing_only() {
+            return false;
+        }
         let trimmed = env.clean_text.trim();
         if trimmed.is_empty() {
             return false;
@@ -1009,9 +1140,13 @@ pub fn repair_all_broken_tags(sub: &mut Subtitle) -> usize {
 }
 
 /// Strips all inline styles across every cue in `sub` (and resets ASS `Style` to `None`).
+/// Preserves pure ASS vector drawing cues untouched so background shapes aren't corrupted into plain text.
 pub fn clear_all_cue_styles(sub: &mut Subtitle) -> usize {
     let mut cleared = 0usize;
     for cue in &mut sub.cues {
+        if is_ass_drawing_only_cue(&cue.text) {
+            continue;
+        }
         let plain = clear_cue_inline_styles(&cue.text);
         let style_reset = cue
             .style
@@ -1076,7 +1211,7 @@ pub fn sync_styles_from_reference(target: &mut Subtitle, reference: &Subtitle) -
     probe_doc.source_format = target.source_format.clone();
 
     for tc in &mut target.cues {
-        if tc.text.trim().is_empty() {
+        if tc.text.trim().is_empty() || is_ass_drawing_only_cue(&tc.text) {
             continue;
         }
         let ts = tc.start.as_millis_rounded();
@@ -1084,6 +1219,7 @@ pub fn sync_styles_from_reference(target: &mut Subtitle, reference: &Subtitle) -
         let best_ref = reference
             .cues
             .iter()
+            .filter(|rc| !is_ass_drawing_only_cue(&rc.text))
             .filter_map(|rc| {
                 let rs = rc.start.as_millis_rounded();
                 let re = rc.end.as_millis_rounded();
@@ -1109,6 +1245,7 @@ pub fn sync_styles_from_reference(target: &mut Subtitle, reference: &Subtitle) -
             is_multi_span: false,
             has_broken_tags: false,
             prefers_ass: is_ass_doc,
+            drawing_scale: None,
         };
         let composed = new_env.compose(&cur_env.clean_text);
         let mut cue_changed = false;
@@ -1150,8 +1287,10 @@ pub fn prepare_subtitle_for_export(
     let mut out = source.clone();
 
     if strip_styles {
+        out.cues.retain(|c| !is_ass_drawing_only_cue(&c.text));
         for cue in &mut out.cues {
-            cue.text = clear_cue_inline_styles(&cue.text);
+            let (visible, _) = strip_ass_drawing_segments(&cue.text);
+            cue.text = clear_cue_inline_styles(&visible);
             cue.style = None;
         }
         out.styles.clear();
@@ -1162,24 +1301,32 @@ pub fn prepare_subtitle_for_export(
         "ass" | "ssa" => {
             ensure_default_ass_style(&mut out, default_font);
             for cue in &mut out.cues {
+                if is_ass_drawing_only_cue(&cue.text) {
+                    continue;
+                }
                 if cue.text.contains('<') && cue.text.contains('>') {
                     cue.text = RichText::parse(&cue.text).to_ass_text();
                 }
             }
         }
         "vtt" => {
+            out.cues.retain(|c| !is_ass_drawing_only_cue(&c.text));
             for cue in &mut out.cues {
-                if cue.text.contains("{\\") || cue.text.contains('<') {
-                    cue.text = RichText::parse(&cue.text).to_vtt_text();
+                let (visible, _) = strip_ass_drawing_segments(&cue.text);
+                if visible.contains("{\\") || visible.contains('<') || visible != cue.text {
+                    cue.text = RichText::parse(&visible).to_vtt_text();
                 }
             }
         }
         "srt" => {
-            // Exporting to SRT: convert ASS overrides & fold non-Default ASS StyleDef properties into SRT HTML
+            // Exporting to SRT: drop pure ASS vector drawing shapes (`{\p1}m ...`) which SRT cannot render,
+            // and fold non-Default ASS StyleDef properties into SRT HTML.
+            out.cues.retain(|c| !is_ass_drawing_only_cue(&c.text));
             let base_styles = out.styles.clone();
             for cue in &mut out.cues {
-                let mut rt = RichText::parse(&cue.text);
-                let has_ass_tags = cue.text.contains("{\\") || cue.text.contains("\\N");
+                let (visible, _) = strip_ass_drawing_segments(&cue.text);
+                let mut rt = RichText::parse(&visible);
+                let has_ass_tags = visible.contains("{\\") || visible.contains("\\N") || visible != cue.text;
                 let named_style = cue
                     .style
                     .as_deref()
@@ -1417,5 +1564,62 @@ mod tests {
         assert_eq!(row.line_count, 2);
         assert_eq!(row.multiline_text, "خط دوم\nسطر دوم");
         assert_eq!(row.clean_text, "خط دوم / سطر دوم");
+    }
+
+    #[test]
+    fn ass_vector_drawing_cues_are_detected_hidden_on_video_and_dropped_on_srt_export() {
+        let mut sub = Subtitle::new();
+        sub.source_format = Some("ass".into());
+        let box_raw = "{\\an7\\pos(120,900)\\c&H444444&\\p1}m 22 0 l 498 0 b 510.2 0 520 9.8 520 22 l 520 84";
+        sub.push_cue(Timestamp::from_millis(1000), Timestamp::from_millis(3000), box_raw);
+        sub.cues[0].style = Some("Box".into());
+        sub.push_cue(
+            Timestamp::from_millis(1000),
+            Timestamp::from_millis(3000),
+            "{\\an5\\pos(380,940)}انفجار رو می‌بینی.",
+        );
+        sub.push_cue(
+            Timestamp::from_millis(3500),
+            Timestamp::from_millis(5000),
+            "{\\p1}m 0 0 l 12 0 12 12{\\p0\\c&H66E0FF&}متن همراه شکل",
+        );
+
+        assert!(is_ass_drawing_only_cue(box_raw));
+        // `\pos(...)` must NEVER be mistaken for `\p<n>`
+        assert!(!is_ass_drawing_only_cue(&sub.cues[1].text));
+        // Mixed drawing + text cue keeps the visible text and strips the path commands
+        assert!(!is_ass_drawing_only_cue(&sub.cues[2].text));
+        let (vis2, sc2) = strip_ass_drawing_segments(&sub.cues[2].text);
+        assert_eq!(sc2, Some(1));
+        assert_eq!(RichText::parse(&vis2).to_plain_text(), "متن همراه شکل");
+
+        // Row summary flags pure drawing cue cleanly with `Draw` badge and empty raw coords
+        let row0 = summarize_cue_row_style(&sub.cues[0], &sub);
+        assert!(row0.is_drawing);
+        assert_eq!(row0.drawing_scale, Some(1));
+        assert!(row0.clean_text.is_empty());
+        assert!(row0.style_badge.contains("Box"));
+        assert!(row0.style_badge.contains("Draw"));
+
+        // Video overlay at 1500ms renders ONLY the spoken dialogue (never raw `m 22 0 l ...`!)
+        let ov = compute_rich_video_overlay_at(&sub, 1500);
+        assert_eq!(ov.active_count, 1);
+        assert_eq!(ov.cues[0].plain_text, "انفجار رو می‌بینی.");
+
+        // Mixed cue overlay at 4000ms renders ONLY "متن همراه شکل"
+        let ov2 = compute_rich_video_overlay_at(&sub, 4000);
+        assert_eq!(ov2.active_count, 1);
+        assert_eq!(ov2.cues[0].plain_text, "متن همراه شکل");
+
+        // Exporting to ASS keeps the vector drawing cue intact; exporting to SRT drops it cleanly
+        let ass_out = prepare_subtitle_for_export(&sub, "ass", false, "Vazirmatn");
+        assert_eq!(ass_out.cues.len(), 3);
+        assert_eq!(ass_out.cues[0].text, box_raw);
+
+        let srt_out = prepare_subtitle_for_export(&sub, "srt", false, "Vazirmatn");
+        assert_eq!(srt_out.cues.len(), 2);
+        assert!(srt_out.cues.iter().all(|c| !c.text.contains("m 22 0")));
+        assert!(srt_out.cues[1].text.contains("متن همراه شکل"));
+        assert!(!srt_out.cues[1].text.contains("m 0 0"));
     }
 }

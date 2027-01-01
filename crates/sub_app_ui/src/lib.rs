@@ -3,6 +3,7 @@
 //! Runs identically on **Android** (`android_main` via `backend-android-activity-06`),
 //! **Windows**, **macOS**, and **Linux** using Rust 1.101.0, Slint 1.19.1, and FFmpeg 9.1.
 
+mod android_fonts;
 mod android_hw_video;
 mod android_intent;
 mod file_io;
@@ -52,13 +53,15 @@ use sub_app_core::{
     apply_split_long_lines, apply_two_point_sync, apply_unbreak_lines, clear_all_cue_styles,
     clear_cue_inline_styles, compute_cue_telemetry, compute_rich_video_overlay_at,
     compute_subtitle_stats, count_broken_tag_cues, count_bulk_matches, count_cues_using_style,
-    cue_prefers_ass, delete_ass_style, ensure_default_ass_style, extract_inheritable_ref_style,
-    find_first_untranslated_cue, fix_rule_preset_flags, format_subtitle_display_bidi,
+    contains_arabic_persian_script, cue_prefers_ass, delete_ass_style, detect_bidi_direction,
+    ensure_default_ass_style, extract_inheritable_ref_style, find_first_untranslated_cue,
+    fix_rule_preset_flags, format_subtitle_display_bidi, is_ass_drawing_only_cue,
     normalize_numerals, preset_ass_style, preview_fix_common_errors, preview_persian_studio,
     readable_ui_color_for_theme, repair_all_broken_tags, repair_cue_tags, resolve_base_style,
     resolve_goto_target, run_batch_convert, set_cue_alignment_with_base, set_cue_inline_color,
-    split_bidi_neutral_boundaries, stable_autosave_filename_with_ext, summarize_cue_row_style,
-    sync_styles_from_reference, toggle_cue_style_flag, upsert_ass_style, upsert_recent_project,
+    split_bidi_neutral_boundaries, stable_autosave_filename_with_ext, strip_ass_drawing_segments,
+    summarize_cue_row_style, sync_styles_from_reference, toggle_cue_style_flag, upsert_ass_style,
+    upsert_recent_project,
 };
 use sub_media::{VadSegment, WaveformMipmap};
 use subcore::encoding::Encoding;
@@ -1705,6 +1708,7 @@ fn find_aligned_ref_cue<'a>(
     ref_sub
         .cues
         .iter()
+        .filter(|rc| !is_ass_drawing_only_cue(&rc.text))
         .filter_map(|rc| {
             let rs = rc.start.as_millis_rounded();
             let re = rc.end.as_millis_rounded();
@@ -1713,6 +1717,87 @@ fn find_aligned_ref_cue<'a>(
         })
         .max_by_key(|(ov, _)| *ov)
         .map(|(_, rc)| rc)
+}
+
+/// Clean human-readable placeholder shown in Cue Lists and Context Cards for pure ASS vector
+/// drawing cues (`{\p1}m 22 0 l ...`), keeping raw Bezier coordinates intact in Raw `</>` mode.
+fn format_drawing_cue_placeholder(scale: Option<u8>, persian: bool) -> String {
+    let p = scale.unwrap_or(1);
+    if persian {
+        format!("◆ شکل برداری ASS (\\p{p})")
+    } else {
+        format!("◆ ASS Vector Drawing (\\p{p})")
+    }
+}
+
+/// Compact telemetry label shown in the editor header when a pure ASS vector drawing cue is active.
+fn format_drawing_cps_label(scale: Option<u8>, persian: bool) -> String {
+    let p = scale.unwrap_or(1);
+    if persian {
+        format!("شکل برداری ASS (\\p{p})")
+    } else {
+        format!("ASS Vector (\\p{p})")
+    }
+}
+
+/// Resolves BiDi direction and optimal font family for a bilingual reference subtitle string,
+/// independently of the translated track's direction override so Hebrew/Arabic refs align RTL
+/// and Chinese/Japanese/Korean/Hindi/Thai/English refs align LTR with native script fallback.
+fn resolve_reference_display(raw_ref: &str) -> (String, bool) {
+    let (visible, _) = strip_ass_drawing_segments(raw_ref);
+    let clean = subcore::richtext::strip_tags(&visible)
+        .replace("\\N", "\n")
+        .replace("\\n", "\n");
+    let is_rtl = detect_bidi_direction(&clean) == TextDirection::Rtl;
+    let display = format_subtitle_display_bidi(&clean, is_rtl, false);
+    (display, is_rtl)
+}
+
+fn resolve_reference_font<'a>(clean_ref: &str, settings: &'a AppSettings) -> &'a str {
+    if contains_arabic_persian_script(clean_ref) {
+        settings.sub_font_fa.as_str()
+    } else {
+        ""
+    }
+}
+
+fn format_neighbor_cue_preview(
+    cue: &subcore::model::Cue,
+    state: &UiState,
+    fallback_ref: Option<&str>,
+) -> String {
+    let player_preview = state.settings.rtl_player_punct_preview;
+    if is_ass_drawing_only_cue(&cue.text) {
+        let (_, scale) = strip_ass_drawing_segments(&cue.text);
+        return format_drawing_cue_placeholder(scale, state.settings.ui_persian);
+    }
+    if !cue.text.trim().is_empty() {
+        let (vis, _) = strip_ass_drawing_segments(&cue.text);
+        let raw = subcore::richtext::strip_tags(&vis)
+            .replace("\\N", " / ")
+            .replace('\n', " / ");
+        let rtl = state.settings.resolve_cue_rtl(&raw);
+        format_subtitle_display_bidi(&raw, rtl, player_preview)
+    } else if let Some(r) = fallback_ref {
+        let (vis, _) = strip_ass_drawing_segments(r);
+        let clean = subcore::richtext::strip_tags(&vis).replace('\n', " / ");
+        let rtl = detect_bidi_direction(&clean) == TextDirection::Rtl;
+        format_subtitle_display_bidi(&clean, rtl, false)
+    } else {
+        state
+            .ref_sub
+            .as_ref()
+            .and_then(|r| find_aligned_ref_cue(cue, r))
+            .map(|rc| {
+                let (vis, _) = strip_ass_drawing_segments(&rc.text);
+                let clean = subcore::richtext::strip_tags(&vis)
+                    .replace("\\N", " / ")
+                    .replace('\n', " / ");
+                let rtl = detect_bidi_direction(&clean) == TextDirection::Rtl;
+                format_subtitle_display_bidi(&clean, rtl, false)
+            })
+            .unwrap_or_default()
+    }
 }
 
 fn resolve_active_envelope(state: &UiState, cue: &subcore::model::Cue) -> CueStyleEnvelope {
@@ -1826,7 +1911,7 @@ fn sync_active_style_props(
         .alignment
         .or_else(|| base.map(|b| b.alignment))
         .unwrap_or(2);
-    let effective_raw = state.raw_markup_mode || env.is_multi_span;
+    let effective_raw = state.raw_markup_mode || env.is_multi_span || env.is_drawing_only();
 
     ui.set_active_has_color(has_color);
     ui.set_active_color(ui_color);
@@ -2133,13 +2218,23 @@ fn sync_active_cue_row_in_place(ui: &AppWindow, state: &UiState) {
     let tel = compute_cue_telemetry(cue, prev, &state.ctrl.qc_profile);
     let row_style = summarize_cue_row_style(cue, &state.ctrl.subtitle);
     let is_light = state.settings.theme_mode == ThemeMode::SoftLight;
-    let font_family = state.settings.resolve_cue_font(&row_style.clean_text);
-    let is_rtl = state.settings.resolve_cue_rtl(&row_style.clean_text);
-    let display_text = format_subtitle_display_bidi(
-        &row_style.multiline_text,
-        is_rtl,
-        state.settings.rtl_player_punct_preview,
-    );
+    let (font_family, is_rtl, display_text, cps_text) = if row_style.is_drawing {
+        (
+            state.settings.resolve_ui_font(),
+            state.settings.ui_persian,
+            format_drawing_cue_placeholder(row_style.drawing_scale, state.settings.ui_persian),
+            "Draw".to_string(),
+        )
+    } else {
+        let ff = state.settings.resolve_cue_font(&row_style.clean_text);
+        let rtl = state.settings.resolve_cue_rtl(&row_style.clean_text);
+        let disp = format_subtitle_display_bidi(
+            &row_style.multiline_text,
+            rtl,
+            state.settings.rtl_player_punct_preview,
+        );
+        (ff, rtl, disp, format!("{:.1}", tel.cps))
+    };
     let row_color = row_style
         .display_color
         .map(|c| readable_ui_color_for_theme(c, is_light))
@@ -2157,17 +2252,18 @@ fn sync_active_cue_row_in_place(ui: &AppWindow, state: &UiState) {
         "{:.1}s",
         (cue.duration().as_millis_rounded().max(0) as f64) / 1000.0
     ));
-    row.cps_text = SharedString::from(format!("{:.1}", tel.cps));
+    row.cps_text = SharedString::from(cps_text);
     row.text = SharedString::from(display_text);
     row.line_count = row_style.line_count as i32;
     row.font_family = SharedString::from(font_family);
     row.is_rtl = is_rtl;
+    row.is_drawing = row_style.is_drawing;
     row.align = row_style.alignment as i32;
-    row.has_color = row_style.display_color.is_some();
+    row.has_color = !row_style.is_drawing && row_style.display_color.is_some();
     row.text_color = row_color;
-    row.is_italic = row_style.italic;
-    row.is_bold = row_style.bold;
-    row.is_underline = row_style.underline;
+    row.is_italic = row_style.italic || row_style.is_drawing;
+    row.is_bold = !row_style.is_drawing && row_style.bold;
+    row.is_underline = !row_style.is_drawing && row_style.underline;
     row.style_badge = SharedString::from(row_style.style_badge);
     row.has_broken_tags = row_style.has_broken_tags;
     vec_model.set_row_data(row_idx, row);
@@ -2203,16 +2299,14 @@ fn sync_active_cue_fast(ui: &AppWindow, state: &UiState, prev_id: u64) {
             .get(&(idx + 1))
             .map(|&s| severity_to_int(s))
             .unwrap_or(0);
-        let ref_multi = state
+        let raw_ref = state
             .ref_sub
             .as_ref()
             .and_then(|r| find_aligned_ref_cue(cue, r))
-            .map(|c| {
-                subcore::richtext::strip_tags(&c.text)
-                    .replace("\\N", "\n")
-                    .replace("\\n", "\n")
-            })
-            .unwrap_or_default();
+            .map(|c| c.text.as_str())
+            .unwrap_or("");
+        let (ref_multi, ref_is_rtl) = resolve_reference_display(raw_ref);
+        let ref_font_family = resolve_reference_font(&ref_multi, &state.settings);
         let ref_single = matched_ref
             .unwrap_or_else(|| SharedString::from(ref_multi.replace('\n', " / ")));
         let start_tc = fmt_tc(cue.start.as_millis_rounded());
@@ -2220,8 +2314,13 @@ fn sync_active_cue_fast(ui: &AppWindow, state: &UiState, prev_id: u64) {
         let dur_sec =
             (cue.end.as_millis_rounded() - cue.start.as_millis_rounded()).max(0) as f64 / 1000.0;
         let env = resolve_active_envelope(state, cue);
-        let show_raw = state.raw_markup_mode || env.is_multi_span;
-        let is_rtl = state.settings.resolve_cue_rtl(&env.clean_text);
+        let is_drawing = env.is_drawing_only();
+        let show_raw = state.raw_markup_mode || env.is_multi_span || is_drawing;
+        let is_rtl = if is_drawing {
+            false
+        } else {
+            state.settings.resolve_cue_rtl(&env.clean_text)
+        };
         let player_preview = state.settings.rtl_player_punct_preview;
         sync_active_style_props(ui, state, cue, &env);
         ui.set_active_cue_id(cue.id as i32);
@@ -2230,21 +2329,29 @@ fn sync_active_cue_fast(ui: &AppWindow, state: &UiState, prev_id: u64) {
         } else {
             env.clean_text.as_str()
         }));
-        ui.set_active_preview_line(SharedString::from(format_subtitle_display_bidi(
-            &env.clean_text.replace('\n', " / "),
-            is_rtl,
-            player_preview,
-        )));
-        ui.set_active_player_preview(SharedString::from(if player_preview {
+        ui.set_active_preview_line(SharedString::from(if is_drawing {
+            format_drawing_cue_placeholder(env.drawing_scale, state.settings.ui_persian)
+        } else {
+            format_subtitle_display_bidi(
+                &env.clean_text.replace('\n', " / "),
+                is_rtl,
+                player_preview,
+            )
+        }));
+        ui.set_active_player_preview(SharedString::from(if player_preview && !is_drawing {
             format_subtitle_display_bidi(&env.clean_text, is_rtl, true)
         } else {
             String::new()
         }));
         ui.set_active_ref(SharedString::from(ref_multi.as_str()));
         ui.set_active_ref_single_line(ref_single);
-        ui.set_active_font_family(SharedString::from(
-            state.settings.resolve_cue_font(&env.clean_text),
-        ));
+        ui.set_active_ref_font_family(SharedString::from(ref_font_family));
+        ui.set_active_ref_is_rtl(ref_is_rtl);
+        ui.set_active_font_family(SharedString::from(if is_drawing {
+            ""
+        } else {
+            state.settings.resolve_cue_font(&env.clean_text)
+        }));
         ui.set_active_is_rtl(is_rtl);
         ui.set_active_start_tc(SharedString::from(start_tc.as_str()));
         ui.set_active_end_tc(SharedString::from(end_tc.as_str()));
@@ -2262,19 +2369,9 @@ fn sync_active_cue_fast(ui: &AppWindow, state: &UiState, prev_id: u64) {
                 idx,
                 fmt_tc(p.start.as_millis_rounded())
             )));
-            let p_txt = if !p.text.trim().is_empty() {
-                let raw = p.plain_text().replace('\n', " / ");
-                let p_rtl = state.settings.resolve_cue_rtl(&raw);
-                format_subtitle_display_bidi(&raw, p_rtl, player_preview)
-            } else {
-                state
-                    .ref_sub
-                    .as_ref()
-                    .and_then(|r| find_aligned_ref_cue(p, r))
-                    .map(|rc| subcore::richtext::strip_tags(&rc.text).replace('\n', " / "))
-                    .unwrap_or_default()
-            };
-            ui.set_prev_cue_text(SharedString::from(p_txt));
+            ui.set_prev_cue_text(SharedString::from(format_neighbor_cue_preview(
+                p, state, None,
+            )));
         } else {
             ui.set_has_prev_cue(false);
             ui.set_prev_cue_label(SharedString::from(""));
@@ -2287,38 +2384,42 @@ fn sync_active_cue_fast(ui: &AppWindow, state: &UiState, prev_id: u64) {
                 idx + 2,
                 fmt_tc(n.start.as_millis_rounded())
             )));
-            let n_txt = if !n.text.trim().is_empty() {
-                let raw = n.plain_text().replace('\n', " / ");
-                let n_rtl = state.settings.resolve_cue_rtl(&raw);
-                format_subtitle_display_bidi(&raw, n_rtl, player_preview)
-            } else {
-                state
-                    .ref_sub
-                    .as_ref()
-                    .and_then(|r| find_aligned_ref_cue(n, r))
-                    .map(|rc| subcore::richtext::strip_tags(&rc.text).replace('\n', " / "))
-                    .unwrap_or_default()
-            };
-            ui.set_next_cue_text(SharedString::from(n_txt));
+            ui.set_next_cue_text(SharedString::from(format_neighbor_cue_preview(
+                n, state, None,
+            )));
         } else {
             ui.set_has_next_cue(false);
             ui.set_next_cue_label(SharedString::from(""));
             ui.set_next_cue_text(SharedString::from(""));
         }
-        let (line_stats, line_over) = compute_line_stats(
-            &cue.plain_text(),
-            state.ctrl.qc_profile.max_cpl,
-            state.ctrl.qc_profile.max_lines,
-            state.settings.ui_persian,
-        );
-        ui.set_active_cps_label(SharedString::from(format!(
-            "CPS {:.1}/{:.0} · {}/{}",
-            tel.cps, state.ctrl.qc_profile.max_cps, tel.max_cpl, state.ctrl.qc_profile.max_cpl
-        )));
-        ui.set_active_line_stats(SharedString::from(line_stats));
-        ui.set_active_line_over(line_over);
-        ui.set_active_vu_percent(tel.vu_percent);
-        ui.set_active_severity(sev);
+        if is_drawing {
+            ui.set_active_cps_label(SharedString::from(format_drawing_cps_label(
+                env.drawing_scale,
+                state.settings.ui_persian,
+            )));
+            ui.set_active_line_stats(SharedString::from(""));
+            ui.set_active_line_over(false);
+            ui.set_active_vu_percent(0.0);
+            ui.set_active_severity(0);
+        } else {
+            let (line_stats, line_over) = compute_line_stats(
+                &env.clean_text,
+                state.ctrl.qc_profile.max_cpl,
+                state.ctrl.qc_profile.max_lines,
+                state.settings.ui_persian,
+            );
+            ui.set_active_cps_label(SharedString::from(format!(
+                "CPS {:.1}/{:.0} · {}/{}",
+                tel.cps,
+                state.ctrl.qc_profile.max_cps,
+                tel.max_cpl,
+                state.ctrl.qc_profile.max_cpl
+            )));
+            ui.set_active_line_stats(SharedString::from(line_stats));
+            ui.set_active_line_over(line_over);
+            ui.set_active_vu_percent(tel.vu_percent);
+            ui.set_active_severity(sev);
+        }
     }
     sync_waveform_fast(ui, state);
 }
@@ -2355,47 +2456,71 @@ fn sync_active_text_fast(ui: &AppWindow, state: &UiState) {
             None
         };
         let tel = compute_cue_telemetry(cue, prev, &state.ctrl.qc_profile);
-        let (line_stats, line_over) = compute_line_stats(
-            &cue.plain_text(),
-            state.ctrl.qc_profile.max_cpl,
-            state.ctrl.qc_profile.max_lines,
-            state.settings.ui_persian,
-        );
-        let live_sev = if tel.cps > state.ctrl.qc_profile.max_cps * 1.15 || line_over {
-            2
-        } else {
-            0
-        };
         let env = resolve_active_envelope(state, cue);
+        let is_drawing = env.is_drawing_only();
         sync_active_style_props(ui, state, cue, &env);
-        let is_rtl = state.settings.resolve_cue_rtl(&env.clean_text);
+        let is_rtl = if is_drawing {
+            false
+        } else {
+            state.settings.resolve_cue_rtl(&env.clean_text)
+        };
         let player_preview = state.settings.rtl_player_punct_preview;
         ui.set_can_undo(state.ctrl.history.can_undo());
         ui.set_can_redo(state.ctrl.history.can_redo());
         ui.set_has_unsaved_changes(state.project_dirty);
-        ui.set_active_preview_line(SharedString::from(format_subtitle_display_bidi(
-            &env.clean_text.replace('\n', " / "),
-            is_rtl,
-            player_preview,
-        )));
-        ui.set_active_player_preview(SharedString::from(if player_preview {
+        ui.set_active_preview_line(SharedString::from(if is_drawing {
+            format_drawing_cue_placeholder(env.drawing_scale, state.settings.ui_persian)
+        } else {
+            format_subtitle_display_bidi(
+                &env.clean_text.replace('\n', " / "),
+                is_rtl,
+                player_preview,
+            )
+        }));
+        ui.set_active_player_preview(SharedString::from(if player_preview && !is_drawing {
             format_subtitle_display_bidi(&env.clean_text, is_rtl, true)
         } else {
             String::new()
         }));
-        ui.set_active_font_family(SharedString::from(state.settings.resolve_cue_font(&env.clean_text)));
+        ui.set_active_font_family(SharedString::from(if is_drawing {
+            ""
+        } else {
+            state.settings.resolve_cue_font(&env.clean_text)
+        }));
         ui.set_active_is_rtl(is_rtl);
-        ui.set_active_cps_label(SharedString::from(format!(
-            "CPS {:.1}/{:.0} · {}/{}",
-            tel.cps,
-            state.ctrl.qc_profile.max_cps,
-            tel.max_cpl,
-            state.ctrl.qc_profile.max_cpl
-        )));
-        ui.set_active_line_stats(SharedString::from(line_stats));
-        ui.set_active_line_over(line_over);
-        ui.set_active_vu_percent(tel.vu_percent);
-        ui.set_active_severity(live_sev);
+        if is_drawing {
+            ui.set_active_cps_label(SharedString::from(format_drawing_cps_label(
+                env.drawing_scale,
+                state.settings.ui_persian,
+            )));
+            ui.set_active_line_stats(SharedString::from(""));
+            ui.set_active_line_over(false);
+            ui.set_active_vu_percent(0.0);
+            ui.set_active_severity(0);
+        } else {
+            let (line_stats, line_over) = compute_line_stats(
+                &env.clean_text,
+                state.ctrl.qc_profile.max_cpl,
+                state.ctrl.qc_profile.max_lines,
+                state.settings.ui_persian,
+            );
+            let live_sev = if tel.cps > state.ctrl.qc_profile.max_cps * 1.15 || line_over {
+                2
+            } else {
+                0
+            };
+            ui.set_active_cps_label(SharedString::from(format!(
+                "CPS {:.1}/{:.0} · {}/{}",
+                tel.cps,
+                state.ctrl.qc_profile.max_cps,
+                tel.max_cpl,
+                state.ctrl.qc_profile.max_cpl
+            )));
+            ui.set_active_line_stats(SharedString::from(line_stats));
+            ui.set_active_line_over(line_over);
+            ui.set_active_vu_percent(tel.vu_percent);
+            ui.set_active_severity(live_sev);
+        }
     }
     sync_active_cue_row_in_place(ui, state);
     sync_video_overlay(ui, state);
@@ -2453,16 +2578,26 @@ fn follow_timeline_to_playhead(ui: &AppWindow, state: &mut UiState, scroll_list:
         return;
     }
     let now_ms = state.playhead_ms;
+    let is_active_at = |c: &subcore::model::Cue| {
+        let cs = c.start.as_millis_rounded();
+        let ce = c.end.as_millis_rounded();
+        now_ms >= cs && (now_ms < ce || (ce == cs && now_ms == cs))
+    };
     let hit = state
         .ctrl
         .subtitle
         .cues
         .iter()
         .enumerate()
-        .find(|(_, c)| {
-            let cs = c.start.as_millis_rounded();
-            let ce = c.end.as_millis_rounded();
-            now_ms >= cs && (now_ms < ce || (ce == cs && now_ms == cs))
+        .find(|(_, c)| is_active_at(c) && !is_ass_drawing_only_cue(&c.text))
+        .or_else(|| {
+            state
+                .ctrl
+                .subtitle
+                .cues
+                .iter()
+                .enumerate()
+                .find(|(_, c)| is_active_at(c))
         })
         .map(|(idx, c)| (idx, c.id));
 
@@ -2494,39 +2629,48 @@ fn follow_timeline_to_playhead(ui: &AppWindow, state: &mut UiState, scroll_list:
         let dur_sec =
             (cue.end.as_millis_rounded() - cue.start.as_millis_rounded()).max(0) as f64 / 1000.0;
         let env = resolve_active_envelope(state, cue);
+        let is_drawing = env.is_drawing_only();
         sync_active_style_props(ui, state, cue, &env);
-        let ref_multi = state
+        let raw_ref = state
             .ref_sub
             .as_ref()
             .and_then(|r| find_aligned_ref_cue(cue, r))
-            .map(|c| {
-                subcore::richtext::strip_tags(&c.text)
-                    .replace("\\N", "\n")
-                    .replace("\\n", "\n")
-            })
-            .unwrap_or_default();
+            .map(|c| c.text.as_str())
+            .unwrap_or("");
+        let (ref_multi, ref_is_rtl) = resolve_reference_display(raw_ref);
+        let ref_font_family = resolve_reference_font(&ref_multi, &state.settings);
         let ref_single = matched_ref.unwrap_or_else(|| {
             SharedString::from(ref_multi.replace('\n', " / "))
         });
-        let is_rtl = state.settings.resolve_cue_rtl(&env.clean_text);
+        let is_rtl = if is_drawing {
+            false
+        } else {
+            state.settings.resolve_cue_rtl(&env.clean_text)
+        };
         let player_preview = state.settings.rtl_player_punct_preview;
         if is_desktop {
-            let show_raw = state.raw_markup_mode || env.is_multi_span;
+            let show_raw = state.raw_markup_mode || env.is_multi_span || is_drawing;
             ui.set_active_text(SharedString::from(if show_raw {
                 cue.text.as_str()
             } else {
                 env.clean_text.as_str()
             }));
             ui.set_active_ref(SharedString::from(ref_multi.as_str()));
-            let (line_stats, line_over) = compute_line_stats(
-                &cue.plain_text(),
-                state.ctrl.qc_profile.max_cpl,
-                state.ctrl.qc_profile.max_lines,
-                state.settings.ui_persian,
-            );
-            ui.set_active_line_stats(SharedString::from(line_stats));
-            ui.set_active_line_over(line_over);
-            ui.set_active_vu_percent(tel.vu_percent);
+            if is_drawing {
+                ui.set_active_line_stats(SharedString::from(""));
+                ui.set_active_line_over(false);
+                ui.set_active_vu_percent(0.0);
+            } else {
+                let (line_stats, line_over) = compute_line_stats(
+                    &env.clean_text,
+                    state.ctrl.qc_profile.max_cpl,
+                    state.ctrl.qc_profile.max_lines,
+                    state.settings.ui_persian,
+                );
+                ui.set_active_line_stats(SharedString::from(line_stats));
+                ui.set_active_line_over(line_over);
+                ui.set_active_vu_percent(tel.vu_percent);
+            }
             if let Some(p) = prev {
                 ui.set_has_prev_cue(true);
                 ui.set_prev_cue_label(SharedString::from(format!(
@@ -2534,19 +2678,9 @@ fn follow_timeline_to_playhead(ui: &AppWindow, state: &mut UiState, scroll_list:
                     idx,
                     fmt_tc(p.start.as_millis_rounded())
                 )));
-                let p_txt = if !p.text.trim().is_empty() {
-                    let raw = p.plain_text().replace('\n', " / ");
-                    let p_rtl = state.settings.resolve_cue_rtl(&raw);
-                    format_subtitle_display_bidi(&raw, p_rtl, player_preview)
-                } else {
-                    state
-                        .ref_sub
-                        .as_ref()
-                        .and_then(|r| find_aligned_ref_cue(p, r))
-                        .map(|rc| subcore::richtext::strip_tags(&rc.text).replace('\n', " / "))
-                        .unwrap_or_default()
-                };
-                ui.set_prev_cue_text(SharedString::from(p_txt));
+                ui.set_prev_cue_text(SharedString::from(format_neighbor_cue_preview(
+                    p, state, None,
+                )));
             } else {
                 ui.set_has_prev_cue(false);
                 ui.set_prev_cue_label(SharedString::from(""));
@@ -2559,39 +2693,37 @@ fn follow_timeline_to_playhead(ui: &AppWindow, state: &mut UiState, scroll_list:
                     idx + 2,
                     fmt_tc(n.start.as_millis_rounded())
                 )));
-                let n_txt = if !n.text.trim().is_empty() {
-                    let raw = n.plain_text().replace('\n', " / ");
-                    let n_rtl = state.settings.resolve_cue_rtl(&raw);
-                    format_subtitle_display_bidi(&raw, n_rtl, player_preview)
-                } else {
-                    state
-                        .ref_sub
-                        .as_ref()
-                        .and_then(|r| find_aligned_ref_cue(n, r))
-                        .map(|rc| subcore::richtext::strip_tags(&rc.text).replace('\n', " / "))
-                        .unwrap_or_default()
-                };
-                ui.set_next_cue_text(SharedString::from(n_txt));
+                ui.set_next_cue_text(SharedString::from(format_neighbor_cue_preview(
+                    n, state, None,
+                )));
             } else {
                 ui.set_has_next_cue(false);
                 ui.set_next_cue_label(SharedString::from(""));
                 ui.set_next_cue_text(SharedString::from(""));
             }
         }
-        ui.set_active_preview_line(SharedString::from(format_subtitle_display_bidi(
-            &env.clean_text.replace('\n', " / "),
-            is_rtl,
-            player_preview,
-        )));
-        ui.set_active_player_preview(SharedString::from(if player_preview {
+        ui.set_active_preview_line(SharedString::from(if is_drawing {
+            format_drawing_cue_placeholder(env.drawing_scale, state.settings.ui_persian)
+        } else {
+            format_subtitle_display_bidi(
+                &env.clean_text.replace('\n', " / "),
+                is_rtl,
+                player_preview,
+            )
+        }));
+        ui.set_active_player_preview(SharedString::from(if player_preview && !is_drawing {
             format_subtitle_display_bidi(&env.clean_text, is_rtl, true)
         } else {
             String::new()
         }));
         ui.set_active_ref_single_line(ref_single);
-        ui.set_active_font_family(SharedString::from(
-            state.settings.resolve_cue_font(&env.clean_text),
-        ));
+        ui.set_active_ref_font_family(SharedString::from(ref_font_family));
+        ui.set_active_ref_is_rtl(ref_is_rtl);
+        ui.set_active_font_family(SharedString::from(if is_drawing {
+            ""
+        } else {
+            state.settings.resolve_cue_font(&env.clean_text)
+        }));
         ui.set_active_is_rtl(is_rtl);
         ui.set_active_start_tc(SharedString::from(start_tc.as_str()));
         ui.set_active_end_tc(SharedString::from(end_tc.as_str()));
@@ -2602,14 +2734,22 @@ fn follow_timeline_to_playhead(ui: &AppWindow, state: &mut UiState, scroll_list:
             idx + 1,
             state.ctrl.subtitle.cues.len()
         )));
-        ui.set_active_cps_label(SharedString::from(format!(
-            "CPS {:.1}/{:.0} · {}/{}",
-            tel.cps,
-            state.ctrl.qc_profile.max_cps,
-            tel.max_cpl,
-            state.ctrl.qc_profile.max_cpl
-        )));
-        ui.set_active_severity(sev);
+        if is_drawing {
+            ui.set_active_cps_label(SharedString::from(format_drawing_cps_label(
+                env.drawing_scale,
+                state.settings.ui_persian,
+            )));
+            ui.set_active_severity(0);
+        } else {
+            ui.set_active_cps_label(SharedString::from(format!(
+                "CPS {:.1}/{:.0} · {}/{}",
+                tel.cps,
+                state.ctrl.qc_profile.max_cps,
+                tel.max_cpl,
+                state.ctrl.qc_profile.max_cpl
+            )));
+            ui.set_active_severity(sev);
+        }
     }
 
     if scroll_list {
@@ -3259,12 +3399,22 @@ fn refresh_bulk_delete_ui(ui: &AppWindow, state: &mut UiState) {
         .iter()
         .filter_map(|&idx| {
             let cue = state.ctrl.subtitle.cues.get(idx)?;
-            let clean = subcore::richtext::strip_tags(&cue.text)
-                .replace("\\N", " / ")
-                .replace('\n', " / ");
-            let is_rtl = state.settings.resolve_cue_rtl(&clean);
-            let font = state.settings.resolve_cue_font(&clean);
-            let display = format_subtitle_display_bidi(&clean, is_rtl, player_preview);
+            let (display, is_rtl, font) = if is_ass_drawing_only_cue(&cue.text) {
+                let (_, sc) = strip_ass_drawing_segments(&cue.text);
+                (
+                    format_drawing_cue_placeholder(sc, state.settings.ui_persian),
+                    state.settings.ui_persian,
+                    state.settings.resolve_ui_font(),
+                )
+            } else {
+                let (vis, _) = strip_ass_drawing_segments(&cue.text);
+                let clean = subcore::richtext::strip_tags(&vis)
+                    .replace("\\N", " / ")
+                    .replace('\n', " / ");
+                let rtl = state.settings.resolve_cue_rtl(&clean);
+                let f = state.settings.resolve_cue_font(&clean);
+                (format_subtitle_display_bidi(&clean, rtl, player_preview), rtl, f)
+            };
             let tc = format!(
                 "{} → {}",
                 fmt_tc(cue.start.as_millis_rounded()),
@@ -3450,17 +3600,30 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
             let prev = if idx > 0 { state.ctrl.subtitle.cues.get(idx - 1) } else { None };
             let tel = compute_cue_telemetry(cue, prev, &state.ctrl.qc_profile);
             let row_style = summarize_cue_row_style(cue, &state.ctrl.subtitle);
-            let font_family = state.settings.resolve_cue_font(&row_style.clean_text);
-            let is_rtl = state.settings.resolve_cue_rtl(&row_style.clean_text);
-            let display_text = format_subtitle_display_bidi(
-                &row_style.multiline_text,
-                is_rtl,
-                state.settings.rtl_player_punct_preview,
-            );
-            let ref_txt = aligned_refs
-                .get(idx)
-                .map(|s| subcore::richtext::strip_tags(s).replace('\n', " / "))
-                .unwrap_or_default();
+            let (font_family, is_rtl, display_text, cps_text) = if row_style.is_drawing {
+                (
+                    state.settings.resolve_ui_font(),
+                    state.settings.ui_persian,
+                    format_drawing_cue_placeholder(
+                        row_style.drawing_scale,
+                        state.settings.ui_persian,
+                    ),
+                    "Draw".to_string(),
+                )
+            } else {
+                let ff = state.settings.resolve_cue_font(&row_style.clean_text);
+                let rtl = state.settings.resolve_cue_rtl(&row_style.clean_text);
+                let disp = format_subtitle_display_bidi(
+                    &row_style.multiline_text,
+                    rtl,
+                    state.settings.rtl_player_punct_preview,
+                );
+                (ff, rtl, disp, format!("{:.1}", tel.cps))
+            };
+            let raw_ref = aligned_refs.get(idx).map(String::as_str).unwrap_or("");
+            let (ref_multi, ref_is_rtl) = resolve_reference_display(raw_ref);
+            let ref_font_family = resolve_reference_font(&ref_multi, &state.settings);
+            let ref_txt = ref_multi.replace('\n', " / ");
             let row_color = row_style
                 .display_color
                 .map(|c| readable_ui_color_for_theme(c, is_light))
@@ -3481,20 +3644,23 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
                     "{:.1}s",
                     (cue.duration().as_millis_rounded().max(0) as f64) / 1000.0
                 )),
-                cps_text: SharedString::from(format!("{:.1}", tel.cps)),
+                cps_text: SharedString::from(cps_text),
                 text: SharedString::from(display_text),
                 line_count: row_style.line_count as i32,
                 ref_text: SharedString::from(ref_txt),
+                ref_font_family: SharedString::from(ref_font_family),
+                ref_is_rtl,
                 font_family: SharedString::from(font_family),
                 is_rtl,
+                is_drawing: row_style.is_drawing,
                 severity: sev,
                 selected: cue.id == state.active_cue_id,
                 align: row_style.alignment as i32,
-                has_color: row_style.display_color.is_some(),
+                has_color: !row_style.is_drawing && row_style.display_color.is_some(),
                 text_color: row_color,
-                is_italic: row_style.italic,
-                is_bold: row_style.bold,
-                is_underline: row_style.underline,
+                is_italic: row_style.italic || row_style.is_drawing,
+                is_bold: !row_style.is_drawing && row_style.bold,
+                is_underline: !row_style.is_drawing && row_style.underline,
                 style_badge: SharedString::from(row_style.style_badge),
                 has_broken_tags: row_style.has_broken_tags,
             })
@@ -3752,16 +3918,20 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
         let prev = if idx > 0 { state.ctrl.subtitle.cues.get(idx - 1) } else { None };
         let tel = compute_cue_telemetry(cue, prev, &state.ctrl.qc_profile);
         let sev = sev_map.get(&(idx + 1)).map(|&s| severity_to_int(s)).unwrap_or(0);
-        let ref_txt = aligned_refs
-            .get(idx)
-            .map(|s| subcore::richtext::strip_tags(s))
-            .unwrap_or_default();
+        let raw_ref = aligned_refs.get(idx).map(String::as_str).unwrap_or("");
+        let (ref_txt, ref_is_rtl) = resolve_reference_display(raw_ref);
+        let ref_font_family = resolve_reference_font(&ref_txt, &state.settings);
         let start_tc = fmt_tc(cue.start.as_millis_rounded());
         let end_tc = fmt_tc(cue.end.as_millis_rounded());
         let dur_sec = (cue.end.as_millis_rounded() - cue.start.as_millis_rounded()).max(0) as f64 / 1000.0;
         let env = resolve_active_envelope(state, cue);
-        let show_raw = state.raw_markup_mode || env.is_multi_span;
-        let is_rtl = state.settings.resolve_cue_rtl(&env.clean_text);
+        let is_drawing = env.is_drawing_only();
+        let show_raw = state.raw_markup_mode || env.is_multi_span || is_drawing;
+        let is_rtl = if is_drawing {
+            false
+        } else {
+            state.settings.resolve_cue_rtl(&env.clean_text)
+        };
         let player_preview = state.settings.rtl_player_punct_preview;
         sync_active_style_props(ui, state, cue, &env);
         ui.set_active_cue_id(cue.id as i32);
@@ -3770,19 +3940,29 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
         } else {
             env.clean_text.as_str()
         }));
-        ui.set_active_preview_line(SharedString::from(format_subtitle_display_bidi(
-            &env.clean_text.replace('\n', " / "),
-            is_rtl,
-            player_preview,
-        )));
-        ui.set_active_player_preview(SharedString::from(if player_preview {
+        ui.set_active_preview_line(SharedString::from(if is_drawing {
+            format_drawing_cue_placeholder(env.drawing_scale, state.settings.ui_persian)
+        } else {
+            format_subtitle_display_bidi(
+                &env.clean_text.replace('\n', " / "),
+                is_rtl,
+                player_preview,
+            )
+        }));
+        ui.set_active_player_preview(SharedString::from(if player_preview && !is_drawing {
             format_subtitle_display_bidi(&env.clean_text, is_rtl, true)
         } else {
             String::new()
         }));
         ui.set_active_ref(SharedString::from(ref_txt.as_str()));
         ui.set_active_ref_single_line(SharedString::from(ref_txt.replace('\n', " / ")));
-        ui.set_active_font_family(SharedString::from(state.settings.resolve_cue_font(&env.clean_text)));
+        ui.set_active_ref_font_family(SharedString::from(ref_font_family));
+        ui.set_active_ref_is_rtl(ref_is_rtl);
+        ui.set_active_font_family(SharedString::from(if is_drawing {
+            ""
+        } else {
+            state.settings.resolve_cue_font(&env.clean_text)
+        }));
         ui.set_active_is_rtl(is_rtl);
         ui.set_active_start_tc(SharedString::from(start_tc.as_str()));
         ui.set_active_end_tc(SharedString::from(end_tc.as_str()));
@@ -3800,17 +3980,10 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
                 idx,
                 fmt_tc(p.start.as_millis_rounded())
             )));
-            let p_txt = if !p.text.trim().is_empty() {
-                let raw = p.plain_text().replace('\n', " / ");
-                let p_rtl = state.settings.resolve_cue_rtl(&raw);
-                format_subtitle_display_bidi(&raw, p_rtl, player_preview)
-            } else {
-                aligned_refs
-                    .get(idx - 1)
-                    .map(|r| subcore::richtext::strip_tags(r).replace('\n', " / "))
-                    .unwrap_or_default()
-            };
-            ui.set_prev_cue_text(SharedString::from(p_txt));
+            let p_ref = aligned_refs.get(idx - 1).map(String::as_str);
+            ui.set_prev_cue_text(SharedString::from(format_neighbor_cue_preview(
+                p, state, p_ref,
+            )));
         } else {
             ui.set_has_prev_cue(false);
             ui.set_prev_cue_label(SharedString::from(""));
@@ -3823,36 +3996,43 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
                 idx + 2,
                 fmt_tc(n.start.as_millis_rounded())
             )));
-            let n_txt = if !n.text.trim().is_empty() {
-                let raw = n.plain_text().replace('\n', " / ");
-                let n_rtl = state.settings.resolve_cue_rtl(&raw);
-                format_subtitle_display_bidi(&raw, n_rtl, player_preview)
-            } else {
-                aligned_refs
-                    .get(idx + 1)
-                    .map(|r| subcore::richtext::strip_tags(r).replace('\n', " / "))
-                    .unwrap_or_default()
-            };
-            ui.set_next_cue_text(SharedString::from(n_txt));
+            let n_ref = aligned_refs.get(idx + 1).map(String::as_str);
+            ui.set_next_cue_text(SharedString::from(format_neighbor_cue_preview(
+                n, state, n_ref,
+            )));
         } else {
             ui.set_has_next_cue(false);
             ui.set_next_cue_label(SharedString::from(""));
             ui.set_next_cue_text(SharedString::from(""));
         }
-        let (line_stats, line_over) = compute_line_stats(
-            &cue.plain_text(),
-            state.ctrl.qc_profile.max_cpl,
-            state.ctrl.qc_profile.max_lines,
-            state.settings.ui_persian,
-        );
-        ui.set_active_cps_label(SharedString::from(format!(
-            "CPS {:.1}/{:.0} · {}/{}",
-            tel.cps, state.ctrl.qc_profile.max_cps, tel.max_cpl, state.ctrl.qc_profile.max_cpl
-        )));
-        ui.set_active_line_stats(SharedString::from(line_stats));
-        ui.set_active_line_over(line_over);
-        ui.set_active_vu_percent(tel.vu_percent);
-        ui.set_active_severity(sev);
+        if is_drawing {
+            ui.set_active_cps_label(SharedString::from(format_drawing_cps_label(
+                env.drawing_scale,
+                state.settings.ui_persian,
+            )));
+            ui.set_active_line_stats(SharedString::from(""));
+            ui.set_active_line_over(false);
+            ui.set_active_vu_percent(0.0);
+            ui.set_active_severity(0);
+        } else {
+            let (line_stats, line_over) = compute_line_stats(
+                &env.clean_text,
+                state.ctrl.qc_profile.max_cpl,
+                state.ctrl.qc_profile.max_lines,
+                state.settings.ui_persian,
+            );
+            ui.set_active_cps_label(SharedString::from(format!(
+                "CPS {:.1}/{:.0} · {}/{}",
+                tel.cps,
+                state.ctrl.qc_profile.max_cps,
+                tel.max_cpl,
+                state.ctrl.qc_profile.max_cpl
+            )));
+            ui.set_active_line_stats(SharedString::from(line_stats));
+            ui.set_active_line_over(line_over);
+            ui.set_active_vu_percent(tel.vu_percent);
+            ui.set_active_severity(sev);
+        }
     } else {
         ui.set_active_cue_id(0);
         ui.set_active_text(SharedString::from(""));
@@ -3860,6 +4040,8 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
         ui.set_active_player_preview(SharedString::from(""));
         ui.set_active_ref(SharedString::from(""));
         ui.set_active_ref_single_line(SharedString::from(""));
+        ui.set_active_ref_font_family(SharedString::from(""));
+        ui.set_active_ref_is_rtl(false);
         ui.set_active_has_color(false);
         ui.set_active_color(if state.settings.theme_mode == ThemeMode::SoftLight {
             slint::Color::from_rgb_u8(0x18, 0x1c, 0x24)
@@ -9227,7 +9409,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             };
             let normalized = next.as_str().replace("\r\n", "\n").replace('\r', "\n");
             let env = resolve_active_envelope(&s, &s.ctrl.subtitle.cues[idx]);
-            let use_raw = s.raw_markup_mode || env.is_multi_span;
+            let use_raw = s.raw_markup_mode || env.is_multi_span || env.is_drawing_only();
             let new_raw = if use_raw {
                 normalized.clone()
             } else {
@@ -12746,6 +12928,7 @@ fn android_main(app: slint::android::AndroidApp) {
             }
         }
     });
+    android_fonts::register_android_world_script_fallbacks();
     let _ = run_app();
     drop(_active_guard);
 

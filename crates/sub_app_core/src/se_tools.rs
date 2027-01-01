@@ -2,7 +2,9 @@
 //! Subtitle Edit-grade batch, cleanup, Persian orthography, timing, formatting,
 //! statistics, and Point/Visual Sync engine powered by [`subcore`].
 
-use crate::{AppController, parse_goto_timecode_ms};
+use crate::{
+    AppController, check_qc_ignoring_ass_drawings, is_ass_drawing_only_cue, parse_goto_timecode_ms,
+};
 use std::path::PathBuf;
 use subcore::assa::{get_play_res, resample_ass_full};
 use subcore::batch::{BatchOptions, BatchPipeline, BatchReport, batch_convert};
@@ -16,7 +18,7 @@ use subcore::model::Subtitle;
 use subcore::persian::{
     DigitStyle, EzafeStyle, PersianOrthographyOptions, normalize_persian_subtitle,
 };
-use subcore::qc::{QcProfile, QcSeverity, check_qc};
+use subcore::qc::{QcProfile, QcSeverity};
 use subcore::richtext::strip_tags;
 use subcore::rtl::{BidiMode, visible_char_count};
 use subcore::selection::CueSelection;
@@ -275,7 +277,47 @@ fn rule_display_name(rule: FixRule, persian: bool) -> String {
     }
 }
 
-/// Computes a non-mutating dry-run preview of selected `Fix Common Errors` rules.
+/// Splits `sub` into `(spoken_only_sub, orig_1based_numbers, saved_drawing_cues)` so text/timing
+/// cleanup tools never corrupt ASS vector drawing shapes (`{\p1}m ...`).
+fn split_spoken_and_drawings(sub: &Subtitle) -> (Subtitle, Vec<usize>, Vec<(usize, subcore::model::Cue)>) {
+    let mut spoken = Subtitle {
+        cues: Vec::with_capacity(sub.cues.len()),
+        styles: sub.styles.clone(),
+        metadata: sub.metadata.clone(),
+        source_format: sub.source_format.clone(),
+        source_encoding: sub.source_encoding.clone(),
+        frame_rate: sub.frame_rate,
+    };
+    let mut orig_nums = Vec::with_capacity(sub.cues.len());
+    let mut drawings = Vec::new();
+    for (idx, cue) in sub.cues.iter().enumerate() {
+        if is_ass_drawing_only_cue(&cue.text) {
+            drawings.push((idx, cue.clone()));
+        } else {
+            orig_nums.push(idx + 1);
+            spoken.cues.push(cue.clone());
+        }
+    }
+    (spoken, orig_nums, drawings)
+}
+
+/// Re-integrates untouched ASS vector drawing cues alongside mutated spoken cues in timeline order.
+fn recombine_spoken_and_drawings(
+    mut spoken: Subtitle,
+    drawings: Vec<(usize, subcore::model::Cue)>,
+) -> Subtitle {
+    if drawings.is_empty() {
+        return spoken;
+    }
+    for (_, dc) in drawings {
+        spoken.cues.push(dc);
+    }
+    spoken.sort_by_time();
+    spoken
+}
+
+/// Computes a non-mutating dry-run preview of selected `Fix Common Errors` rules
+/// (automatically protecting pure ASS vector drawing cues).
 pub fn preview_fix_common_errors(
     sub: &Subtitle,
     enabled: &[bool],
@@ -286,35 +328,42 @@ pub fn preview_fix_common_errors(
     if opts.rules.is_empty() {
         return FixPreviewSummary::default();
     }
-    let mut clone = sub.clone();
-    let report = apply_fixes(&mut clone, &opts);
+    let (mut spoken, orig_nums, _) = split_spoken_and_drawings(sub);
+    let report = apply_fixes(&mut spoken, &opts);
     let total_changes = report.total_changes();
     let rows = report
         .changes
         .into_iter()
         .take(200)
-        .map(|c| FixPreviewRow {
-            cue_number: c.cue_number,
-            rule_label: rule_display_name(c.rule, persian_ui),
-            before: c.before.replace('\n', " ↵ "),
-            after: c.after.replace('\n', " ↵ "),
+        .map(|c| {
+            let cue_number = orig_nums
+                .get(c.cue_number.saturating_sub(1))
+                .copied()
+                .unwrap_or(c.cue_number);
+            FixPreviewRow {
+                cue_number,
+                rule_label: rule_display_name(c.rule, persian_ui),
+                before: c.before.replace('\n', " ↵ "),
+                after: c.after.replace('\n', " ↵ "),
+            }
         })
         .collect();
     FixPreviewSummary { total_changes, rows }
 }
 
-/// Applies selected `Fix Common Errors` rules in one atomic Undo transaction.
+/// Applies selected `Fix Common Errors` rules in one atomic Undo transaction
+/// while leaving pure ASS vector drawing cues 100% untouched.
 pub fn apply_fix_common_errors(ctrl: &mut AppController, enabled: &[bool]) -> usize {
     let opts = build_fix_options(enabled, &ctrl.qc_profile, false);
     if opts.rules.is_empty() || ctrl.subtitle.cues.is_empty() {
         return 0;
     }
-    let mut next = ctrl.subtitle.clone();
-    let report = apply_fixes(&mut next, &opts);
+    let (mut spoken, _, drawings) = split_spoken_and_drawings(&ctrl.subtitle);
+    let report = apply_fixes(&mut spoken, &opts);
     let count = report.total_changes();
     if count > 0 {
         ctrl.history.checkpoint("Fix Common Errors", &ctrl.subtitle);
-        ctrl.subtitle = next;
+        ctrl.subtitle = recombine_spoken_and_drawings(spoken, drawings);
     }
     count
 }
@@ -412,14 +461,15 @@ impl PersianStudioConfig {
     }
 }
 
-/// Computes a non-mutating dry-run preview of Persian ZWNJ & Orthography fixes.
+/// Computes a non-mutating dry-run preview of Persian ZWNJ & Orthography fixes
+/// (automatically protecting pure ASS vector drawing cues).
 pub fn preview_persian_studio(
     sub: &Subtitle,
     cfg: &PersianStudioConfig,
     persian_ui: bool,
 ) -> FixPreviewSummary {
-    let mut clone = sub.clone();
-    let report = normalize_persian_subtitle(&mut clone, &CueSelection::All, &cfg.to_subcore(), true);
+    let (mut spoken, orig_nums, _) = split_spoken_and_drawings(sub);
+    let report = normalize_persian_subtitle(&mut spoken, &CueSelection::All, &cfg.to_subcore(), true);
     let total_changes = report.changes.len();
     let label = if persian_ui {
         "ویراستاری فارسی و نیم‌فاصله".to_string()
@@ -431,7 +481,10 @@ pub fn preview_persian_studio(
         .into_iter()
         .take(200)
         .map(|c| FixPreviewRow {
-            cue_number: c.cue_number,
+            cue_number: orig_nums
+                .get(c.cue_number.saturating_sub(1))
+                .copied()
+                .unwrap_or(c.cue_number),
             rule_label: label.clone(),
             before: c.before.replace('\n', " ↵ "),
             after: c.after.replace('\n', " ↵ "),
@@ -440,137 +493,159 @@ pub fn preview_persian_studio(
     FixPreviewSummary { total_changes, rows }
 }
 
-/// Applies Persian ZWNJ & Orthography Studio rules in one atomic Undo transaction.
+/// Applies Persian ZWNJ & Orthography Studio rules in one atomic Undo transaction
+/// while leaving pure ASS vector drawing cues 100% untouched.
 pub fn apply_persian_studio(ctrl: &mut AppController, cfg: &PersianStudioConfig) -> usize {
     if ctrl.subtitle.cues.is_empty() {
         return 0;
     }
-    let mut next = ctrl.subtitle.clone();
-    let report = normalize_persian_subtitle(&mut next, &CueSelection::All, &cfg.to_subcore(), false);
+    let (mut spoken, _, drawings) = split_spoken_and_drawings(&ctrl.subtitle);
+    let report = normalize_persian_subtitle(&mut spoken, &CueSelection::All, &cfg.to_subcore(), false);
     let count = report.changes.len();
     if count > 0 {
         ctrl.history.checkpoint("Persian Orthography", &ctrl.subtitle);
-        ctrl.subtitle = next;
+        ctrl.subtitle = recombine_spoken_and_drawings(spoken, drawings);
     }
     count
 }
 
 // ── Subtitle Edit Tools Suite (every operation pushes one Undo checkpoint) ──
 
-/// Enforces min/max display durations without colliding with the next cue.
+/// Enforces min/max display durations without colliding with the next cue
+/// (preserving pure ASS vector drawing cues untouched).
 pub fn apply_duration_limits(
     ctrl: &mut AppController,
     min_ms: i64,
     max_ms: i64,
     min_gap_ms: i64,
 ) -> usize {
-    let mut next = ctrl.subtitle.clone();
-    let changed = fix_duration_limits(&mut next, min_ms.max(100), max_ms.max(min_ms.max(100)), min_gap_ms.max(0));
+    let (mut spoken, _, drawings) = split_spoken_and_drawings(&ctrl.subtitle);
+    let changed = fix_duration_limits(
+        &mut spoken,
+        min_ms.max(100),
+        max_ms.max(min_ms.max(100)),
+        min_gap_ms.max(0),
+    );
     if changed > 0 {
         ctrl.history.checkpoint("Adjust durations", &ctrl.subtitle);
-        ctrl.subtitle = next;
+        ctrl.subtitle = recombine_spoken_and_drawings(spoken, drawings);
     }
     changed
 }
 
-/// Bridges small gaps (`<= max_gap_ms`) between consecutive cues down to `target_gap_ms`.
+/// Bridges small gaps (`<= max_gap_ms`) between consecutive cues down to `target_gap_ms`
+/// (preserving pure ASS vector drawing cues untouched).
 pub fn apply_bridge_gaps(
     ctrl: &mut AppController,
     max_gap_ms: i64,
     target_gap_ms: i64,
 ) -> usize {
-    let mut next = ctrl.subtitle.clone();
+    let (mut spoken, _, drawings) = split_spoken_and_drawings(&ctrl.subtitle);
     let changed = bridge_short_gaps(
-        &mut next,
+        &mut spoken,
         Timestamp::from_millis(max_gap_ms.max(0)),
         Timestamp::from_millis(target_gap_ms.max(0)),
     );
     if changed > 0 {
         ctrl.history.checkpoint("Bridge gaps", &ctrl.subtitle);
-        ctrl.subtitle = next;
+        ctrl.subtitle = recombine_spoken_and_drawings(spoken, drawings);
     }
     changed
 }
 
-/// Removes Hearing-Impaired / SDH annotations with fine-grained options.
+/// Removes Hearing-Impaired / SDH annotations with fine-grained options
+/// (preserving pure ASS vector drawing cues untouched).
 pub fn apply_remove_hi(ctrl: &mut AppController, opts: &RemoveHiOptions) -> usize {
-    let mut next = ctrl.subtitle.clone();
-    let changed = remove_text_for_hi(&mut next, opts);
+    let (mut spoken, _, drawings) = split_spoken_and_drawings(&ctrl.subtitle);
+    let changed = remove_text_for_hi(&mut spoken, opts);
     if changed > 0 {
         ctrl.history.checkpoint("Remove HI / SDH", &ctrl.subtitle);
-        ctrl.subtitle = next;
+        ctrl.subtitle = recombine_spoken_and_drawings(spoken, drawings);
     }
     changed
 }
 
-/// Merges consecutive short single-line cues when gap & combined CPL allow.
+/// Merges consecutive short single-line cues when gap & combined CPL allow
+/// (preserving pure ASS vector drawing cues untouched).
 pub fn apply_merge_short_lines(
     ctrl: &mut AppController,
     max_gap_ms: i64,
     max_cpl: usize,
     only_continuation: bool,
 ) -> usize {
-    let before = ctrl.subtitle.cues.len();
-    let next = merge_short_lines(&ctrl.subtitle, max_gap_ms.max(0), max_cpl.max(12), only_continuation);
+    let (spoken, _, drawings) = split_spoken_and_drawings(&ctrl.subtitle);
+    let before = spoken.cues.len();
+    let next = merge_short_lines(&spoken, max_gap_ms.max(0), max_cpl.max(12), only_continuation);
     let merged = before.saturating_sub(next.cues.len());
     if merged > 0 {
         ctrl.history.checkpoint("Merge short lines", &ctrl.subtitle);
-        ctrl.subtitle = next;
+        ctrl.subtitle = recombine_spoken_and_drawings(next, drawings);
     }
     merged
 }
 
-/// Merges roll-up / duplicate consecutive cues (YouTube / broadcast live captions).
+/// Merges roll-up / duplicate consecutive cues (YouTube / broadcast live captions)
+/// while keeping pure ASS vector drawing cues untouched.
 pub fn apply_merge_rollup(ctrl: &mut AppController, max_gap_ms: i64) -> usize {
-    let before = ctrl.subtitle.cues.len();
-    let next = merge_lines_same_text(&ctrl.subtitle, max_gap_ms.max(0), true);
+    let (spoken, _, drawings) = split_spoken_and_drawings(&ctrl.subtitle);
+    let before = spoken.cues.len();
+    let next = merge_lines_same_text(&spoken, max_gap_ms.max(0), true);
     let merged = before.saturating_sub(next.cues.len());
     if merged > 0 {
         ctrl.history.checkpoint("Merge roll-up / same text", &ctrl.subtitle);
-        ctrl.subtitle = next;
+        ctrl.subtitle = recombine_spoken_and_drawings(next, drawings);
     }
     merged
 }
 
-/// Splits overly long cues into multiple proportionally timed cues.
+/// Splits overly long cues into multiple proportionally timed cues
+/// (preserving pure ASS vector drawing cues untouched).
 pub fn apply_split_long_lines(
     ctrl: &mut AppController,
     max_cpl: usize,
     max_lines: usize,
     min_gap_ms: i64,
 ) -> usize {
-    let mut next = ctrl.subtitle.clone();
-    let added = split_long_lines(&mut next, max_cpl.max(15), max_lines.clamp(1, 3), min_gap_ms.max(0));
+    let (mut spoken, _, drawings) = split_spoken_and_drawings(&ctrl.subtitle);
+    let added = split_long_lines(
+        &mut spoken,
+        max_cpl.max(15),
+        max_lines.clamp(1, 3),
+        min_gap_ms.max(0),
+    );
     if added > 0 {
         ctrl.history.checkpoint("Split long lines", &ctrl.subtitle);
-        ctrl.subtitle = next;
+        ctrl.subtitle = recombine_spoken_and_drawings(spoken, drawings);
     }
     added
 }
 
-/// Joins unnecessary multi-line cues back onto a single line when visible length fits `max_len`.
+/// Joins unnecessary multi-line cues back onto a single line when visible length fits `max_len`
+/// (preserving pure ASS vector drawing cues untouched).
 pub fn apply_unbreak_lines(ctrl: &mut AppController, max_len: usize) -> usize {
-    let mut next = ctrl.subtitle.clone();
-    let changed = unbreak_lines(&mut next, max_len.max(15));
+    let (mut spoken, _, drawings) = split_spoken_and_drawings(&ctrl.subtitle);
+    let changed = unbreak_lines(&mut spoken, max_len.max(15));
     if changed > 0 {
         ctrl.history.checkpoint("Unbreak short lines", &ctrl.subtitle);
-        ctrl.subtitle = next;
+        ctrl.subtitle = recombine_spoken_and_drawings(spoken, drawings);
     }
     changed
 }
 
-/// Removes standalone English filler interjections (`uh`, `um`, `hmm`, etc.).
+/// Removes standalone English filler interjections (`uh`, `um`, `hmm`, etc.)
+/// while keeping pure ASS vector drawing cues untouched.
 pub fn apply_remove_interjections(ctrl: &mut AppController) -> usize {
-    let mut next = ctrl.subtitle.clone();
-    let changed = remove_interjections(&mut next, DEFAULT_INTERJECTIONS);
+    let (mut spoken, _, drawings) = split_spoken_and_drawings(&ctrl.subtitle);
+    let changed = remove_interjections(&mut spoken, DEFAULT_INTERJECTIONS);
     if changed > 0 {
         ctrl.history.checkpoint("Remove interjections", &ctrl.subtitle);
-        ctrl.subtitle = next;
+        ctrl.subtitle = recombine_spoken_and_drawings(spoken, drawings);
     }
     changed
 }
 
-/// Changes casing across all cues (`0`=Normal, `1`=Names only, `2`=UPPER, `3`=lower, `4`=Title).
+/// Changes casing across all spoken cues (`0`=Normal, `1`=Names only, `2`=UPPER, `3`=lower, `4`=Title)
+/// while keeping pure ASS vector drawing cues untouched.
 pub fn apply_change_casing(ctrl: &mut AppController, mode_idx: i32) -> usize {
     let mode = match mode_idx {
         1 => CasingMode::FixOnlyNames,
@@ -581,16 +656,17 @@ pub fn apply_change_casing(ctrl: &mut AppController, mode_idx: i32) -> usize {
     };
     let names = NameList::builtin_default();
     let abbrevs = AbbreviationList::builtin_default();
-    let mut next = ctrl.subtitle.clone();
-    let changed = change_casing(&mut next, mode, &names, &abbrevs);
+    let (mut spoken, _, drawings) = split_spoken_and_drawings(&ctrl.subtitle);
+    let changed = change_casing(&mut spoken, mode, &names, &abbrevs);
     if changed > 0 {
         ctrl.history.checkpoint("Change casing", &ctrl.subtitle);
-        ctrl.subtitle = next;
+        ctrl.subtitle = recombine_spoken_and_drawings(spoken, drawings);
     }
     changed
 }
 
-/// Removes selected formatting tags (`0`=All, `1`=Color, `2`=Italic, `3`=Bold, `4`=Alignment, `5`=Font/Size).
+/// Removes selected formatting tags (`0`=All, `1`=Color, `2`=Italic, `3`=Bold, `4`=Alignment, `5`=Font/Size)
+/// while keeping pure ASS vector drawing cues untouched.
 pub fn apply_remove_formatting(ctrl: &mut AppController, mode_idx: i32) -> usize {
     let flags = match mode_idx {
         1 => RemoveFormattingFlags {
@@ -616,11 +692,11 @@ pub fn apply_remove_formatting(ctrl: &mut AppController, mode_idx: i32) -> usize
         },
         _ => RemoveFormattingFlags::ALL,
     };
-    let mut next = ctrl.subtitle.clone();
-    let changed = remove_formatting_subtitle(&mut next, flags);
+    let (mut spoken, _, drawings) = split_spoken_and_drawings(&ctrl.subtitle);
+    let changed = remove_formatting_subtitle(&mut spoken, flags);
     if changed > 0 {
         ctrl.history.checkpoint("Remove formatting", &ctrl.subtitle);
-        ctrl.subtitle = next;
+        ctrl.subtitle = recombine_spoken_and_drawings(spoken, drawings);
     }
     changed
 }
@@ -748,21 +824,29 @@ pub fn compute_subtitle_stats(
     let mut first_start = i64::MAX;
     let mut last_end = 0i64;
 
-    for (i, cue) in sub.cues.iter().enumerate() {
+    let mut prev_spoken_end: Option<Timestamp> = None;
+    let mut spoken_count = 0usize;
+
+    for cue in &sub.cues {
         let s_ms = cue.start.as_millis_rounded();
         let e_ms = cue.end.as_millis_rounded();
         first_start = first_start.min(s_ms);
         last_end = last_end.max(e_ms);
+        if is_ass_drawing_only_cue(&cue.text) {
+            continue;
+        }
+        spoken_count += 1;
         let dur_ms = (e_ms - s_ms).max(0);
         sum_dur += dur_ms as i128;
         min_dur = min_dur.min(dur_ms);
         max_dur = max_dur.max(dur_ms);
 
-        if let Some(prev) = i.checked_sub(1).and_then(|pi| sub.cues.get(pi))
-            && cue.start < prev.end
+        if let Some(prev_e) = prev_spoken_end
+            && cue.start < prev_e
         {
             stats.overlap_count += 1;
         }
+        prev_spoken_end = Some(cue.end);
 
         let plain = strip_tags(&cue.text);
         let trimmed = plain.trim();
@@ -792,12 +876,16 @@ pub fn compute_subtitle_stats(
     }
 
     stats.avg_cps = if cps_n > 0 { sum_cps / cps_n as f64 } else { 0.0 };
-    stats.avg_duration_ms = (sum_dur / sub.cues.len() as i128) as i64;
+    stats.avg_duration_ms = if spoken_count > 0 {
+        (sum_dur / spoken_count as i128) as i64
+    } else {
+        0
+    };
     stats.min_duration_ms = if min_dur == i64::MAX { 0 } else { min_dur };
     stats.max_duration_ms = max_dur;
     stats.total_span_ms = (last_end - first_start).max(0);
 
-    let qc = check_qc(sub, profile);
+    let qc = check_qc_ignoring_ass_drawings(sub, profile);
     for issue in &qc.issues {
         if issue.code == "qc.empty_cue" {
             continue;

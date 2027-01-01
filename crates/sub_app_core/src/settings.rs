@@ -759,7 +759,7 @@ pub const LATIN_FONTS: &[FontChoice] = &[
     },
 ];
 
-/// Returns `true` if `ch` belongs to a strong RTL script letter (Persian, Arabic, Hebrew, etc.).
+/// Returns `true` if `ch` belongs to a strong RTL script letter (Persian, Arabic, Hebrew, Syriac, Thaana, etc.).
 ///
 /// Excludes Arabic/Persian punctuation (`؟`, `،`, `؛`), numerals (`۰-۹`), and combining marks
 /// which are neutral/weak in Unicode UAX #9.
@@ -774,13 +774,41 @@ fn is_strong_rtl(ch: char) -> bool {
     )
 }
 
-/// Returns `true` if `ch` is a strong LTR alphabetic character.
-fn is_strong_ltr(ch: char) -> bool {
+/// Returns `true` if `ch` belongs strictly to the Arabic / Persian / Urdu / Pashto / Kurdish script
+/// (explicitly excluding Hebrew `0x0590..=0x05FF` so bundled Persian fonts are never forced onto Hebrew).
+fn is_arabic_persian_char(ch: char) -> bool {
+    if !ch.is_alphabetic() {
+        return false;
+    }
+    matches!(
+        ch as u32,
+        0x0600..=0x06FF | 0x0750..=0x077F | 0x08A0..=0x08FF | 0xFB50..=0xFDFF | 0xFE70..=0xFEFF
+    )
+}
+
+/// Returns `true` if `ch` is a Latin alphabetic letter (ASCII, Latin-1/Extended, Vietnamese, Turkish, etc.).
+fn is_latin_char(ch: char) -> bool {
     ch.is_ascii_alphabetic()
         || matches!(
             ch as u32,
-            0x00C0..=0x02AF | 0x0370..=0x052F | 0x0900..=0x0D7F | 0x1100..=0x1FFF | 0x3040..=0x9FFF | 0xAC00..=0xD7AF
+            0x00C0..=0x02AF | 0x1E00..=0x1EFF | 0x2C60..=0x2C7F | 0xA720..=0xA7FF
         )
+}
+
+/// Returns `true` if `ch` belongs to a world script outside Latin and Arabic/Persian
+/// (Hebrew, Chinese/Han, Japanese Kana, Korean Hangul, Devanagari/Hindi, Thai, Bengali,
+/// Tamil, Telugu, Malayalam, Kannada, Gujarati, Punjabi, Sinhala, Myanmar, Khmer, Lao,
+/// Tibetan, Armenian, Georgian, Ethiopic, Cyrillic, Greek, etc.).
+fn is_other_world_script_char(ch: char) -> bool {
+    ch.is_alphabetic() && !is_arabic_persian_char(ch) && !is_latin_char(ch)
+}
+
+/// Returns `true` if `ch` is a strong LTR alphabetic character across ALL Unicode LTR scripts
+/// (Latin, Cyrillic, Greek, Armenian, Georgian, Devanagari/Hindi, Bengali, Tamil, Telugu,
+/// Kannada, Malayalam, Gujarati, Gurmukhi, Oriya, Sinhala, Thai, Lao, Tibetan, Myanmar,
+/// Khmer, Ethiopic, Han/CJK including Plane 2 extensions, Hiragana, Katakana, Hangul, Bopomofo, etc.).
+fn is_strong_ltr(ch: char) -> bool {
+    ch.is_alphabetic() && !is_strong_rtl(ch)
 }
 
 /// Strips inline subtitle tags (`{\...}` and `<...>`) before BiDi or script detection.
@@ -818,9 +846,23 @@ pub fn detect_bidi_direction(text: &str) -> TextDirection {
     TextDirection::Auto
 }
 
-/// Returns `true` when `text` contains any Persian/Arabic/Hebrew script character.
+/// Returns `true` when `text` contains any Persian/Arabic/Hebrew/Syriac/Thaana RTL script character.
 pub fn contains_rtl_script(text: &str) -> bool {
     strip_inline_tags(text).chars().any(is_strong_rtl)
+}
+
+/// Returns `true` when `text` contains any Persian/Arabic/Urdu/Pashto/Kurdish script character
+/// (excludes Hebrew so bundled Persian fonts without Hebrew glyphs are not applied to Hebrew cues).
+pub fn contains_arabic_persian_script(text: &str) -> bool {
+    strip_inline_tags(text).chars().any(is_arabic_persian_char)
+}
+
+/// Returns `true` when `text` contains a non-Latin, non-Arabic/Persian world script
+/// (Hebrew, Chinese, Japanese, Korean, Hindi/Indic, Thai, Khmer, Myanmar, Cyrillic, Greek, etc.).
+fn contains_other_world_script(text: &str) -> bool {
+    strip_inline_tags(text)
+        .chars()
+        .any(is_other_world_script_char)
 }
 
 /// Returns `true` when `ch` is a BiDi neutral/weak boundary character (punctuation, whitespace, symbol)
@@ -1071,18 +1113,32 @@ impl AppSettings {
     }
 
     /// Resolves the font family for a specific subtitle cue based on its script (independent of UI language).
+    ///
+    /// - Persian / Arabic / Urdu / Kurdish / Pashto cues use `sub_font_fa` (`Vazirmatn`, etc.).
+    /// - Hebrew, Chinese, Japanese, Korean, Hindi/Devanagari, Thai, Bengali, Tamil, Cyrillic, Greek,
+    ///   and all other world scripts use `""` (System Default / multi-script fallback) so bundled
+    ///   Persian/Latin fonts never distort or hide non-Latin scripts.
+    /// - Pure Latin / English cues use `sub_font_en`.
     pub fn resolve_cue_font(&self, cue_text: &str) -> &str {
-        let use_fa = match self.sub_dir_mode {
-            TextDirection::Rtl => true,
-            TextDirection::Ltr => contains_rtl_script(cue_text),
-            TextDirection::Auto => contains_rtl_script(cue_text)
-                || (cue_text.trim().is_empty() && self.ui_persian),
-        };
-        if use_fa {
-            self.sub_font_fa.as_str()
-        } else {
-            self.sub_font_en.as_str()
+        if contains_arabic_persian_script(cue_text) {
+            return self.sub_font_fa.as_str();
         }
+        if contains_other_world_script(cue_text) {
+            return "";
+        }
+        if cue_text.trim().is_empty() {
+            let prefer_fa = match self.sub_dir_mode {
+                TextDirection::Rtl => true,
+                TextDirection::Ltr => false,
+                TextDirection::Auto => self.ui_persian,
+            };
+            return if prefer_fa {
+                self.sub_font_fa.as_str()
+            } else {
+                self.sub_font_en.as_str()
+            };
+        }
+        self.sub_font_en.as_str()
     }
 
     /// Index of a Persian font family inside [`PERSIAN_FONTS`] (0 if not found).
@@ -1373,5 +1429,63 @@ mod tests {
         assert_eq!(split_bidi_neutral_boundaries("؟سلام -"), ("؟", "سلام", " -"));
         assert_eq!(split_bidi_neutral_boundaries("خانهٔ من،"), ("", "خانهٔ من", "،"));
         assert_eq!(split_bidi_neutral_boundaries(" - "), (" - ", "", ""));
+    }
+
+    #[test]
+    fn world_scripts_resolve_accurate_bidi_and_never_force_persian_font_on_hebrew_or_cjk() {
+        let s = AppSettings {
+            ui_persian: true,
+            sub_font_fa: "Vazirmatn".to_string(),
+            sub_font_en: "IRANSansX".to_string(),
+            sub_dir_mode: TextDirection::Auto,
+            ..AppSettings::default()
+        };
+
+        // Hebrew: RTL direction, System Default multi-script font (NOT Vazirmatn!)
+        let he = "רואה את הפיצוץ פוגע איפה שרציתי.";
+        assert!(s.resolve_cue_rtl(he));
+        assert_eq!(s.resolve_cue_font(he), "");
+
+        // Even with forced RTL mode, Hebrew still uses universal fallback ""
+        let mut s_rtl = s.clone();
+        s_rtl.sub_dir_mode = TextDirection::Rtl;
+        assert_eq!(s_rtl.resolve_cue_font(he), "");
+
+        // Persian & Arabic: RTL direction, Persian font
+        assert!(s.resolve_cue_rtl("انفجار رو می‌بینی."));
+        assert_eq!(s.resolve_cue_font("انفجار رو می‌بینی."), "Vazirmatn");
+
+        // Chinese, Japanese, Korean, Hindi, Thai, Bengali, Tamil, Georgian, Armenian, Cyrillic, Greek:
+        // All accurately LTR + universal multi-script font `""` (never forced onto IRANSansX/Vazirmatn!)
+        for sample in [
+            "你好世界，字幕测试",      // Simplified Chinese
+            "繁體中文字幕測試",        // Traditional Chinese
+            "こんにちは世界テスト",    // Japanese Hiragana/Kanji
+            "カタカナテスト",          // Japanese Katakana
+            "안녕하세요 자막 테스트",  // Korean Hangul
+            "नमस्ते दुनिया उपशीर्षक",  // Hindi Devanagari
+            "สวัสดีชาวโลก คำบรรยาย",   // Thai
+            "হ্যালো বিশ্ব সাবটাইটেল",  // Bengali
+            "வணக்கம் உலகம்",          // Tamil
+            "გამარჯობა მსოფლიო",      // Georgian
+            "Բարև աշխարհ",            // Armenian
+            "Привет мир субтитры",    // Cyrillic Russian
+            "Γεια σου κόσμε",         // Greek
+            "សួស្តីពិភពលោក",           // Khmer
+            "မင်္ဂလာပါ",               // Myanmar
+            "ສະບາຍດີ",                 // Lao
+            "ሰላም ዓለም",                 // Amharic Ethiopic
+        ] {
+            assert!(!s.resolve_cue_rtl(sample), "Expected LTR for: {sample}");
+            assert_eq!(
+                s.resolve_cue_font(sample),
+                "",
+                "Expected universal fallback font for: {sample}"
+            );
+        }
+
+        // Pure Latin still respects user's chosen `sub_font_en`
+        assert!(!s.resolve_cue_rtl("Hello world"));
+        assert_eq!(s.resolve_cue_font("Hello world"), "IRANSansX");
     }
 }
