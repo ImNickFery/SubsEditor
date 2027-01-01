@@ -272,16 +272,6 @@ impl PlaybackEngine {
         next
     }
 
-    /// Returns whether audio output is currently muted.
-    pub fn is_muted(&self) -> bool {
-        self.muted.load(Ordering::Relaxed)
-    }
-
-    /// Returns current playback volume percent (`0..=100`).
-    pub fn volume_pct(&self) -> u32 {
-        self.volume_pct.load(Ordering::Relaxed)
-    }
-
     /// Stops any active playback streams immediately (including waking sync barrier & flushing `AudioTrack`).
     pub fn stop(&self) {
         self.generation.fetch_add(1, Ordering::SeqCst);
@@ -1316,7 +1306,7 @@ fn run_desktop_audio_stream(
     };
     let sample_format = default_cfg.sample_format();
     let config: cpal::StreamConfig = default_cfg.into();
-    let sample_rate = config.sample_rate.0.max(8_000);
+    let sample_rate = config.sample_rate.max(8_000);
     let channels = (config.channels as usize).clamp(1, 2);
     let sr_str = sample_rate.to_string();
     let ch_str = channels.to_string();
@@ -1395,8 +1385,8 @@ fn run_desktop_audio_stream(
             Ok(n) => {
                 let even = n & !1;
                 if let Ok(mut q) = ring.lock() {
-                    for chunk in raw[..even].chunks_exact(2) {
-                        q.push_back(i16::from_le_bytes([chunk[0], chunk[1]]));
+                    for &chunk in raw[..even].as_chunks::<2>().0 {
+                        q.push_back(i16::from_le_bytes(chunk));
                     }
                 }
                 total_preroll += even;
@@ -1430,7 +1420,7 @@ fn run_desktop_audio_stream(
             let vp = Arc::clone(&volume_pct);
             let mf = Arc::clone(&muted);
             device.build_output_stream(
-                &config,
+                config,
                 move |data: &mut [f32], _| {
                     let gain = if mf.load(Ordering::Relaxed) {
                         0.0f32
@@ -1475,7 +1465,7 @@ fn run_desktop_audio_stream(
             let vp = Arc::clone(&volume_pct);
             let mf = Arc::clone(&muted);
             device.build_output_stream(
-                &config,
+                config,
                 move |data: &mut [i16], _| {
                     let gain = if mf.load(Ordering::Relaxed) {
                         0.0f32
@@ -1521,7 +1511,7 @@ fn run_desktop_audio_stream(
             let vp = Arc::clone(&volume_pct);
             let mf = Arc::clone(&muted);
             device.build_output_stream(
-                &config,
+                config,
                 move |data: &mut [u16], _| {
                     let gain = if mf.load(Ordering::Relaxed) {
                         0.0f32
