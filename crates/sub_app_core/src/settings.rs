@@ -975,6 +975,22 @@ pub struct AppSettings {
     pub swap_bar_sides: bool,
     /// Place the bilingual Reference card below the translation editor instead of above it.
     pub ref_below_editor: bool,
+    /// Desktop workspace grid mode (`0` = 2x2 Subtitle Edit Grid, `1` = Wide Full-Width Timeline, `2` = Timing Focus).
+    pub desktop_layout_mode: u8,
+    /// Which studio pane (`0=List, 1=Video, 2=Editor, 3=Waveform`) occupies each of the 4 dock slots `[TL, TR, BL, BR]`.
+    pub desktop_slots: [u8; 4],
+    /// Desktop top row horizontal split ratio in per-mille (`220..=780`, default `540` = 54%).
+    pub desktop_top_split_x: u16,
+    /// Desktop bottom row horizontal split (or right stack vertical split in Wide mode) in per-mille (`220..=780`, default `440`).
+    pub desktop_bot_split_x: u16,
+    /// Desktop main vertical split ratio (top row vs bottom row) in per-mille (`220..=780`, default `560`).
+    pub desktop_split_y: u16,
+    /// Desktop QC Inspector dock width in logical pixels (`220..=520`, default `300`).
+    pub desktop_inspector_width: u16,
+    /// Dock desktop QC Inspector on the right edge instead of the left edge.
+    pub desktop_inspector_right: bool,
+    /// In Wide Timeline mode (`desktop_layout_mode == 1`), place the full-width dock at the top instead of the bottom.
+    pub desktop_wide_on_top: bool,
     /// Check for updates automatically every time the app opens.
     pub auto_check_updates: bool,
     /// GitHub Releases API or `update.json` manifest URL.
@@ -1012,6 +1028,14 @@ impl Default for AppSettings {
             waveform_above_video: false,
             swap_bar_sides: false,
             ref_below_editor: false,
+            desktop_layout_mode: 0,
+            desktop_slots: [0, 1, 2, 3],
+            desktop_top_split_x: 540,
+            desktop_bot_split_x: 440,
+            desktop_split_y: 560,
+            desktop_inspector_width: 300,
+            desktop_inspector_right: false,
+            desktop_wide_on_top: false,
             auto_check_updates: true,
             update_url:
                 "https://api.github.com/repos/ImNickFery/SubsEditor/releases/latest"
@@ -1077,11 +1101,39 @@ impl AppSettings {
             .unwrap_or(0) as i32
     }
 
+    /// Normalizes a 4-slot pane permutation so all 4 panes (`0, 1, 2, 3`) appear exactly once.
+    pub fn sanitize_desktop_slots(slots: [u8; 4]) -> [u8; 4] {
+        let mut seen = [false; 4];
+        let mut valid = true;
+        for &s in &slots {
+            if s < 4 && !seen[s as usize] {
+                seen[s as usize] = true;
+            } else {
+                valid = false;
+                break;
+            }
+        }
+        if valid { slots } else { [0, 1, 2, 3] }
+    }
+
+    /// Resets only the desktop resizable/dockable pane layout back to Subtitle Edit defaults.
+    pub fn reset_desktop_layout(&mut self) {
+        self.desktop_layout_mode = 0;
+        self.desktop_slots = [0, 1, 2, 3];
+        self.desktop_top_split_x = 540;
+        self.desktop_bot_split_x = 440;
+        self.desktop_split_y = 560;
+        self.desktop_inspector_width = 300;
+        self.desktop_inspector_right = false;
+        self.desktop_wide_on_top = false;
+    }
+
     /// Serializes settings into a tiny dependency-free UTF-8 `key=value` format.
     pub fn encode(&self) -> String {
         let clean = |s: &str| s.replace(['\r', '\n'], "");
+        let slots = Self::sanitize_desktop_slots(self.desktop_slots);
         format!(
-            "ui_persian={}\nui_font_fa={}\nui_font_en={}\nsub_font_fa={}\nsub_font_en={}\nsub_dir_mode={}\nrtl_player_punct_preview={}\nauto_inherit_ref_style={}\nfollow_timeline={}\neditor_auto_correct={}\nplayback_quality={}\nui_style={}\naccent_color={}\ntheme_mode={}\ncorner_style={}\nui_scale={}\nlist_density={}\nvideo_stage_size={}\ncompact_wf_size={}\nwaveform_theme={}\noverlay_size={}\noverlay_bg_style={}\nnav_bar_top={}\nwaveform_above_video={}\nswap_bar_sides={}\nref_below_editor={}\nauto_check_updates={}\nupdate_url={}\nupdate_token={}\n",
+            "ui_persian={}\nui_font_fa={}\nui_font_en={}\nsub_font_fa={}\nsub_font_en={}\nsub_dir_mode={}\nrtl_player_punct_preview={}\nauto_inherit_ref_style={}\nfollow_timeline={}\neditor_auto_correct={}\nplayback_quality={}\nui_style={}\naccent_color={}\ntheme_mode={}\ncorner_style={}\nui_scale={}\nlist_density={}\nvideo_stage_size={}\ncompact_wf_size={}\nwaveform_theme={}\noverlay_size={}\noverlay_bg_style={}\nnav_bar_top={}\nwaveform_above_video={}\nswap_bar_sides={}\nref_below_editor={}\ndesktop_layout_mode={}\ndesktop_slots={},{},{},{}\ndesktop_top_split_x={}\ndesktop_bot_split_x={}\ndesktop_split_y={}\ndesktop_inspector_width={}\ndesktop_inspector_right={}\ndesktop_wide_on_top={}\nauto_check_updates={}\nupdate_url={}\nupdate_token={}\n",
             self.ui_persian,
             clean(&self.ui_font_fa),
             clean(&self.ui_font_en),
@@ -1108,6 +1160,17 @@ impl AppSettings {
             self.waveform_above_video,
             self.swap_bar_sides,
             self.ref_below_editor,
+            self.desktop_layout_mode.min(2),
+            slots[0],
+            slots[1],
+            slots[2],
+            slots[3],
+            self.desktop_top_split_x.clamp(220, 780),
+            self.desktop_bot_split_x.clamp(220, 780),
+            self.desktop_split_y.clamp(220, 780),
+            self.desktop_inspector_width.clamp(220, 520),
+            self.desktop_inspector_right,
+            self.desktop_wide_on_top,
             self.auto_check_updates,
             clean(&self.update_url),
             clean(&self.update_token),
@@ -1151,6 +1214,43 @@ impl AppSettings {
                 "waveform_above_video" => s.waveform_above_video = v == "true" || v == "1",
                 "swap_bar_sides" => s.swap_bar_sides = v == "true" || v == "1",
                 "ref_below_editor" => s.ref_below_editor = v == "true" || v == "1",
+                "desktop_layout_mode" => {
+                    if let Ok(m) = v.parse::<u8>() {
+                        s.desktop_layout_mode = m.min(2);
+                    }
+                }
+                "desktop_slots" => {
+                    let parts: Vec<u8> = v
+                        .split(',')
+                        .filter_map(|p| p.trim().parse::<u8>().ok())
+                        .collect();
+                    if parts.len() == 4 {
+                        s.desktop_slots =
+                            Self::sanitize_desktop_slots([parts[0], parts[1], parts[2], parts[3]]);
+                    }
+                }
+                "desktop_top_split_x" => {
+                    if let Ok(val) = v.parse::<u16>() {
+                        s.desktop_top_split_x = val.clamp(220, 780);
+                    }
+                }
+                "desktop_bot_split_x" => {
+                    if let Ok(val) = v.parse::<u16>() {
+                        s.desktop_bot_split_x = val.clamp(220, 780);
+                    }
+                }
+                "desktop_split_y" => {
+                    if let Ok(val) = v.parse::<u16>() {
+                        s.desktop_split_y = val.clamp(220, 780);
+                    }
+                }
+                "desktop_inspector_width" => {
+                    if let Ok(val) = v.parse::<u16>() {
+                        s.desktop_inspector_width = val.clamp(220, 520);
+                    }
+                }
+                "desktop_inspector_right" => s.desktop_inspector_right = v == "true" || v == "1",
+                "desktop_wide_on_top" => s.desktop_wide_on_top = v == "true" || v == "1",
                 "auto_check_updates" => s.auto_check_updates = v == "true" || v == "1",
                 "update_url" if !v.is_empty() => {
                     s.update_url = if v
@@ -1227,6 +1327,14 @@ mod tests {
             waveform_above_video: true,
             swap_bar_sides: true,
             ref_below_editor: true,
+            desktop_layout_mode: 1,
+            desktop_slots: [1, 0, 3, 2],
+            desktop_top_split_x: 610,
+            desktop_bot_split_x: 380,
+            desktop_split_y: 640,
+            desktop_inspector_width: 360,
+            desktop_inspector_right: true,
+            desktop_wide_on_top: true,
             auto_check_updates: false,
             update_url: "https://example.com/update.json".to_string(),
             update_token: String::new(),

@@ -3,10 +3,10 @@
 ; proper Apps & Features uninstaller, and Windows Explorer subtitle file associations.
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.2.2"
+  #define MyAppVersion "0.2.3"
 #endif
 #ifndef MyAppTag
-  #define MyAppTag "V0.2.2"
+  #define MyAppTag "V0.2.3"
 #endif
 #ifndef SourceExe
   #define SourceExe "..\..\target\x86_64-pc-windows-msvc\release\subs-editor.exe"
@@ -18,7 +18,7 @@
   #define OutputDir "..\.."
 #endif
 #ifndef OutputBaseName
-  #define OutputBaseName "SubsEditor-V0.2.2-windows-x86_64-setup"
+  #define OutputBaseName "SubsEditor-V0.2.3-windows-x86_64-setup"
 #endif
 
 [Setup]

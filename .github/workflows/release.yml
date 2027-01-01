@@ -691,7 +691,7 @@ jobs:
           } elseif ("${{ github.ref }}".StartsWith("refs/tags/")) {
             $TAG = "${{ github.ref_name }}"
           } else {
-            $TAG = "V0.2.2"
+            $TAG = "V0.2.3"
           }
           $VER_RAW = $TAG -replace '^[vV]', ''
           $VER_CORE = ($VER_RAW -split '[-+]')[0]
@@ -886,7 +886,7 @@ jobs:
             ### 💻 Desktop Edition (Windows Single-File Installer)
             | File | Platform | Includes |
             |---|---|---|
-            | **`SubsEditor-${{ steps.meta.outputs.tag }}-windows-x86_64-setup.exe`** | Windows 10 / 11 (64-bit Installer) | Single `.exe` installer bundling **`SubsEditor.exe` + `ffmpeg.exe`**, Start Menu/Desktop shortcuts, Windows Explorer *"Open with Subs Editor"* associations (`.srt`, `.ass`, `.vtt`, `.stl`, `.pac`, …), native WASAPI audio & full Subtitle Edit toolset |
+            | **`SubsEditor-${{ steps.meta.outputs.tag }}-windows-x86_64-setup.exe`** | Windows 10 / 11 (64-bit Installer) | Single `.exe` installer bundling **`SubsEditor.exe` + `ffmpeg.exe`**, native **Direct3D 12 / Vulkan (`wgpu`) GPU acceleration**, virtualized `ListView` cue table, **Subtitle Edit-style resizable & drag-to-swap 4-pane workspace**, native WASAPI audio, Explorer *"Open with Subs Editor"* associations & full Subtitle Edit toolset |
 
             ### 📱 Which Android APK should I download?
             | File | Architecture | Recommended For |

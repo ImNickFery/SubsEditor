@@ -125,7 +125,7 @@ export component AppWindow inherits Window {
     in property <int> sub-font-en-idx: 0;
 
     // Auto-update state
-    in property <string> current-version: "V0.2.2";
+    in property <string> current-version: "V0.2.3";
     in property <bool> follow-timeline: true;
     in property <bool> editor-auto-correct: false;
     in property <int> playback-quality: 1;
@@ -147,6 +147,17 @@ export component AppWindow inherits Window {
     in property <bool> waveform-above-video: false;
     in property <bool> swap-bar-sides: false;
     in property <bool> ref-below-editor: false;
+    in property <int> desktop-layout-mode: 0;
+    in property <int> desktop-slot-0: 0;
+    in property <int> desktop-slot-1: 1;
+    in property <int> desktop-slot-2: 2;
+    in property <int> desktop-slot-3: 3;
+    in-out property <float> desktop-top-split-x: 0.54;
+    in-out property <float> desktop-bot-split-x: 0.44;
+    in-out property <float> desktop-split-y: 0.56;
+    in-out property <float> desktop-inspector-width: 300.0;
+    in property <bool> desktop-inspector-right: false;
+    in property <bool> desktop-wide-on-top: false;
     in property <bool> auto-check-updates: true;
     in property <bool> update-available: false;
     in property <string> update-tag: "";
@@ -630,6 +641,12 @@ export component AppWindow inherits Window {
     callback toggle-waveform-above-video();
     callback toggle-swap-bar-sides();
     callback toggle-ref-below-editor();
+    callback set-desktop-layout-mode(int);
+    callback swap-desktop-slots(int, int);
+    callback commit-desktop-layout(float, float, float, float);
+    callback toggle-desktop-wide-top();
+    callback toggle-desktop-inspector-side();
+    callback reset-desktop-layout();
     callback reset-ui-customization();
     callback next-qc();
     callback jump-to-cue(int);
@@ -1009,6 +1026,17 @@ export component AppWindow inherits Window {
                 waveform-above-video: root.waveform-above-video;
                 swap-bar-sides: root.swap-bar-sides;
                 ref-below-editor: root.ref-below-editor;
+                desktop-layout-mode: root.desktop-layout-mode;
+                desktop-slot-0: root.desktop-slot-0;
+                desktop-slot-1: root.desktop-slot-1;
+                desktop-slot-2: root.desktop-slot-2;
+                desktop-slot-3: root.desktop-slot-3;
+                desktop-top-split-x <=> root.desktop-top-split-x;
+                desktop-bot-split-x <=> root.desktop-bot-split-x;
+                desktop-split-y <=> root.desktop-split-y;
+                desktop-inspector-width <=> root.desktop-inspector-width;
+                desktop-inspector-right: root.desktop-inspector-right;
+                desktop-wide-on-top: root.desktop-wide-on-top;
                 inspector-open: root.inspector-open;
                 spotting-armed: root.spotting-armed;
                 mobile-tab: root.mobile-tab;
@@ -1091,6 +1119,12 @@ export component AppWindow inherits Window {
                 jump-to-cue(id) => { root.jump-to-cue(id); }
                 toggle-inspector => { root.toggle-inspector(); }
                 cycle-preset => { root.cycle-preset(); }
+                set-desktop-layout-mode(m) => { root.set-desktop-layout-mode(m); }
+                swap-desktop-slots(a, b) => { root.swap-desktop-slots(a, b); }
+                commit-desktop-layout(tx, bx, sy, iw) => { root.commit-desktop-layout(tx, bx, sy, iw); }
+                toggle-desktop-wide-top => { root.toggle-desktop-wide-top(); }
+                toggle-desktop-inspector-side => { root.toggle-desktop-inspector-side(); }
+                reset-desktop-layout => { root.reset-desktop-layout(); }
                 open-settings => { root.open-settings(); }
                 open-guide => { root.open-guide(); }
                 open-about => { root.open-about(); }
@@ -1200,6 +1234,17 @@ export component AppWindow inherits Window {
                 waveform-above-video: root.waveform-above-video;
                 swap-bar-sides: root.swap-bar-sides;
                 ref-below-editor: root.ref-below-editor;
+                desktop-layout-mode: root.desktop-layout-mode;
+                desktop-slot-0: root.desktop-slot-0;
+                desktop-slot-1: root.desktop-slot-1;
+                desktop-slot-2: root.desktop-slot-2;
+                desktop-slot-3: root.desktop-slot-3;
+                desktop-top-split-x <=> root.desktop-top-split-x;
+                desktop-bot-split-x <=> root.desktop-bot-split-x;
+                desktop-split-y <=> root.desktop-split-y;
+                desktop-inspector-width <=> root.desktop-inspector-width;
+                desktop-inspector-right: root.desktop-inspector-right;
+                desktop-wide-on-top: root.desktop-wide-on-top;
                 inspector-open: root.inspector-open;
                 spotting-armed: root.spotting-armed;
                 mobile-tab: root.mobile-tab;
@@ -1282,6 +1327,12 @@ export component AppWindow inherits Window {
                 jump-to-cue(id) => { root.jump-to-cue(id); }
                 toggle-inspector => { root.toggle-inspector(); }
                 cycle-preset => { root.cycle-preset(); }
+                set-desktop-layout-mode(m) => { root.set-desktop-layout-mode(m); }
+                swap-desktop-slots(a, b) => { root.swap-desktop-slots(a, b); }
+                commit-desktop-layout(tx, bx, sy, iw) => { root.commit-desktop-layout(tx, bx, sy, iw); }
+                toggle-desktop-wide-top => { root.toggle-desktop-wide-top(); }
+                toggle-desktop-inspector-side => { root.toggle-desktop-inspector-side(); }
+                reset-desktop-layout => { root.reset-desktop-layout(); }
                 open-settings => { root.open-settings(); }
                 open-guide => { root.open-guide(); }
                 open-about => { root.open-about(); }

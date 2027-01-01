@@ -1,3 +1,4 @@
+import { ListView } from "std-widgets.slint";
 import { Tokens, CueRowData, QcIssueItemData, RulerTickData, WaveformBlockLabel, OverlayCueData } from "../tokens.slint";
 import { ModernTokens } from "modern_tokens.slint";
 import { ModernIconBadge, ModernRoundTool, ModernDragHandle } from "modern_kit.slint";
@@ -5,6 +6,7 @@ import { CpsVuMeter } from "../components/cps_vu.slint";
 import { WaveformTimeline } from "../components/waveform.slint";
 import { VideoSubtitleOverlay } from "../components/video_overlay.slint";
 import { CueStyleBar } from "../components/style_bar.slint";
+import { DesktopWorkspace } from "../components/desktop_workspace.slint";
 import { UndoIcon, RedoIcon, QcFlagIcon, LockIcon, MenuIcon, GridPresetIcon, CloseIcon, SettingsIcon, ExportIcon, ChevronIcon, EditIcon, SyncIcon, SearchIcon, PlayIcon, PauseIcon, RewindIcon, HomeIcon, FolderIcon, FilmIcon, HelpIcon, InfoIcon, HashIcon, LinkIcon, TrashIcon, SaveIcon, EyeIcon, VolumeIcon, WrenchIcon, LayersIcon } from "../components/icons.slint";
 
 // Signature floating capsule navigation dock for Modern Mobile Editor.
@@ -601,7 +603,7 @@ export component ModernEditorScreen inherits Rectangle {
     in property <bool> has-unsaved-changes: false;
     in property <bool> has-disk-sub-path: false;
     in property <bool> rtl-player-punct-preview: false;
-    in property <string> current-version: "V0.2.2";
+    in property <string> current-version: "V0.2.3";
     in property <int> list-density: 1; // 0=Compact, 1=Balanced, 2=Comfortable
     in property <int> video-stage-size: 1; // 0=Compact, 1=Default, 2=Large
     in property <int> compact-wf-size: 1; // 0=Compact, 1=Default, 2=Large
@@ -635,6 +637,17 @@ export component ModernEditorScreen inherits Rectangle {
     in property <bool> waveform-above-video: false;
     in property <bool> swap-bar-sides: false;
     in property <bool> ref-below-editor: false;
+    in property <int> desktop-layout-mode: 0;
+    in property <int> desktop-slot-0: 0;
+    in property <int> desktop-slot-1: 1;
+    in property <int> desktop-slot-2: 2;
+    in property <int> desktop-slot-3: 3;
+    in-out property <float> desktop-top-split-x: 0.54;
+    in-out property <float> desktop-bot-split-x: 0.44;
+    in-out property <float> desktop-split-y: 0.56;
+    in-out property <float> desktop-inspector-width: 300.0;
+    in property <bool> desktop-inspector-right: false;
+    in property <bool> desktop-wide-on-top: false;
     in property <bool> inspector-open: false;
     in property <bool> spotting-armed: false;
     in property <int> mobile-tab: 0;
@@ -722,6 +735,12 @@ export component ModernEditorScreen inherits Rectangle {
     callback jump-to-cue(int);
     callback toggle-inspector();
     callback cycle-preset();
+    callback set-desktop-layout-mode(int);
+    callback swap-desktop-slots(int, int);
+    callback commit-desktop-layout(float, float, float, float);
+    callback toggle-desktop-wide-top();
+    callback toggle-desktop-inspector-side();
+    callback reset-desktop-layout();
     callback open-settings();
     callback open-guide();
     callback open-about();
@@ -1069,6 +1088,40 @@ export component ModernEditorScreen inherits Rectangle {
                     }
                 }
                 Rectangle { horizontal-stretch: 1; }
+                // Modern Desktop Resizable/Dockable Layout Switcher
+                for mlm in [
+                    { id: 0, en: "2×2 SE", fa: "چیدمان ۲×۲" },
+                    { id: 1, en: "Wide", fa: "عریض" },
+                    { id: 2, en: "Focus", fa: "تمرکز" }
+                ]: Rectangle {
+                    height: 26px; y: 1px;
+                    width: mlm-lbl.preferred-width + 14px;
+                    border-radius: 13px;
+                    background: root.desktop-layout-mode == mlm.id ? Tokens.accent-soft : ModernTokens.surface;
+                    border-width: 1px;
+                    border-color: root.desktop-layout-mode == mlm.id ? Tokens.accent-border : ModernTokens.card-rim;
+                    mlm-lbl := Text {
+                        text: root.is-persian ? mlm.fa : mlm.en;
+                        font-family: root.ui-font-family; font-size: 9.5px;
+                        font-weight: root.desktop-layout-mode == mlm.id ? 600 : 400;
+                        color: root.desktop-layout-mode == mlm.id ? Tokens.accent-text : Tokens.text-muted;
+                        horizontal-alignment: center; vertical-alignment: center;
+                    }
+                    TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { root.set-desktop-layout-mode(mlm.id); } }
+                }
+                if root.desktop-layout-mode == 1: Rectangle {
+                    height: 26px; y: 1px; width: 26px; border-radius: 13px;
+                    background: root.desktop-wide-on-top ? Tokens.accent-soft : ModernTokens.surface;
+                    border-width: 1px; border-color: root.desktop-wide-on-top ? Tokens.accent-border : ModernTokens.card-rim;
+                    Text { text: root.desktop-wide-on-top ? "↓" : "↑"; font-size: 11px; color: root.desktop-wide-on-top ? Tokens.accent-text : Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
+                    TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { root.toggle-desktop-wide-top(); } }
+                }
+                Rectangle {
+                    height: 26px; y: 1px; width: 26px; border-radius: 13px;
+                    background: ModernTokens.surface; border-width: 1px; border-color: ModernTokens.card-rim;
+                    Text { text: "↺"; font-size: 11px; color: Tokens.text-muted; horizontal-alignment: center; vertical-alignment: center; }
+                    TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { root.reset-desktop-layout(); } }
+                }
                 for mop in [
                     { id: 0, en: "+Before", fa: "+قبل" },
                     { id: 1, en: "+After", fa: "+بعد" },
@@ -1168,670 +1221,131 @@ export component ModernEditorScreen inherits Rectangle {
                 }
             }
 
-            // Push 4th-column Modern QC Inspector (>= 1200px)
-            if root.inspector-open && root.is-wide-push: Rectangle {
-                width: 300px;
-                border-radius: ModernTokens.r-panel;
-                background: ModernTokens.surface;
-                border-width: 1px;
-                border-color: ModernTokens.card-rim;
-                clip: true;
-
-                VerticalLayout {
-                    Rectangle {
-                        height: 48px;
-                        background: ModernTokens.quiet-fill;
-                        HorizontalLayout {
-                            padding-left: 12px; padding-right: 12px; spacing: 8px;
-                            if root.is-persian: ModernRoundTool {
-                                btn-size: 32px;
-                                y: (parent.height - self.height) / 2;
-                                clicked => { root.toggle-inspector(); }
-                                CloseIcon { width: 14px; height: 14px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.text-secondary; }
-                            }
-                            Text {
-                                text: (root.is-persian ? "بازرسی کیفیت: " : "QC Inspector: ") + root.issue-count;
-                                font-family: root.ui-font-family;
-                                font-size: 13px; font-weight: 600;
-                                color: Tokens.text-primary;
-                                vertical-alignment: center; horizontal-stretch: 1;
-                                horizontal-alignment: root.is-persian ? right : left;
-                            }
-                            if !root.is-persian: ModernRoundTool {
-                                btn-size: 32px;
-                                y: (parent.height - self.height) / 2;
-                                clicked => { root.toggle-inspector(); }
-                                CloseIcon { width: 14px; height: 14px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.text-secondary; }
-                            }
-                        }
-                    }
-                    Flickable {
-                        vertical-stretch: 1;
-                        content-width: self.width;
-                        VerticalLayout {
-                            alignment: start;
-                            padding: 8px;
-                            spacing: 6px;
-                            for iss in root.qc-issues: Rectangle {
-                                height: 54px;
-                                border-radius: ModernTokens.r-inner;
-                                background: ModernTokens.quiet-fill;
-                                HorizontalLayout {
-                                    padding: 8px; spacing: 8px;
-                                    Rectangle {
-                                        width: 3.5px; border-radius: 2px;
-                                        background: iss.severity >= 3 ? Tokens.qc-err : (iss.severity == 2 ? Tokens.qc-warn : Tokens.text-muted);
-                                    }
-                                    VerticalLayout {
-                                        alignment: center; spacing: 2px; horizontal-stretch: 1;
-                                        Text {
-                                            text: "#" + iss.cue-number;
-                                            font-size: 11px; font-weight: 600;
-                                            color: iss.severity >= 3 ? Tokens.qc-err-text : (iss.severity == 2 ? Tokens.qc-warn : Tokens.text-secondary);
-                                        }
-                                        Text {
-                                            text: iss.message;
-                                            font-family: root.ui-font-family;
-                                            font-size: 12px; color: Tokens.text-primary;
-                                            horizontal-alignment: root.is-persian ? right : left;
-                                            overflow: elide;
-                                        }
-                                    }
-                                }
-                                TouchArea { clicked => { root.jump-to-cue(iss.cue-id); } }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Center/Right Modern Desktop Studio
-            Rectangle {
+            // Subtitle Edit-Grade Resizable & Drag-to-Swap 4-Pane Desktop Studio (Virtualized ListView)
+            DesktopWorkspace {
                 horizontal-stretch: 1;
-                clip: true;
-
-                VerticalLayout {
-                    spacing: 10px;
-
-                    // Upper Split: Video+Editor Card (48%) | Cue List Card (52%)
-                    Rectangle {
-                        vertical-stretch: 1;
-                        clip: true;
-
-                        // Left/Start Column: Video Stage + Editor Card
-                        Rectangle {
-                            x: 0; y: 0;
-                            width: root.studio-preset == 2 ? parent.width : (parent.width * 0.48 - 5px);
-                            height: parent.height;
-                            border-radius: ModernTokens.r-panel;
-                            background: ModernTokens.surface;
-                            border-width: 1px;
-                            border-color: ModernTokens.card-rim;
-                            clip: true;
-
-                            VerticalLayout {
-                                Rectangle {
-                                    vertical-stretch: 52;
-                                    background: #06070a;
-                                    clip: true;
-                                    if root.has-video-frame: Image {
-                                        width: parent.width; height: parent.height;
-                                        source: root.video-frame-image;
-                                        image-fit: contain;
-                                    }
-                                    VideoSubtitleOverlay {
-                                        width: parent.width; height: parent.height;
-                                        top-cues: root.overlay-top-cues;
-                                        mid-cues: root.overlay-mid-cues;
-                                        bot-cues: root.overlay-bot-cues;
-                                        pos-cues: root.overlay-pos-cues;
-                                        overlap-count: root.overlay-overlap-count;
-                                        video-is-online: root.video-is-online;
-                                        rtl-player-punct-preview: root.rtl-player-punct-preview;
-                                        is-persian: root.is-persian;
-                                        ui-font-family: root.ui-font-family;
-                                        font-size: 14px * root.overlay-font-scale;
-                                        bg-style: root.overlay-bg-style;
-                                    }
-                                    if root.video-is-online: Rectangle {
-                                        x: 8px; y: 8px;
-                                        width: md-onl.preferred-width; height: 20px;
-                                        md-onl := HorizontalLayout {
-                                            spacing: 5px; alignment: start;
-                                            Rectangle {
-                                                width: md-onl-t.preferred-width + 28px;
-                                                height: 20px; border-radius: 10px;
-                                                background: #0b1118e0; border-width: 1px; border-color: #38bdf866;
-                                                HorizontalLayout {
-                                                    padding-left: 7px; padding-right: 8px; spacing: 5px;
-                                                    Rectangle { width: 6px; height: 6px; y: 7px; border-radius: 3px; background: #38bdf8; }
-                                                    md-onl-t := Text { text: root.video-online-status-label; font-family: root.ui-font-family; font-size: 9.5px; font-weight: 600; color: #bae6fd; vertical-alignment: center; }
-                                                }
-                                            }
-                                            if !root.video-online-seekable: Rectangle {
-                                                width: md-onl-ns.preferred-width + 14px;
-                                                height: 20px; border-radius: 10px;
-                                                background: #271a07e0; border-width: 1px; border-color: #f59e0b66;
-                                                HorizontalLayout {
-                                                    padding-left: 7px; padding-right: 7px;
-                                                    md-onl-ns := Text { text: root.is-persian ? "بدون Seek" : "No Seek"; font-family: root.ui-font-family; font-size: 9px; font-weight: 600; color: #fcd34d; vertical-alignment: center; }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-
-                                // Desktop Modern Transport Strip
-                                if root.has-video-frame: Rectangle {
-                                    height: 40px;
-                                    background: ModernTokens.surface;
-                                    HorizontalLayout {
-                                        padding-left: 10px; padding-right: 10px; spacing: 6px;
-                                        Rectangle {
-                                            width: 44px; height: 28px; y: 6px; border-radius: 14px; background: ModernTokens.quiet-fill;
-                                            HorizontalLayout {
-                                                alignment: center; spacing: 3px;
-                                                RewindIcon { width: 12px; height: 12px; y: 8px; icon-color: Tokens.text-secondary; }
-                                                Text { text: "2s"; font-size: 10px; color: Tokens.text-secondary; vertical-alignment: center; }
-                                            }
-                                            TouchArea { clicked => { root.rewind-2s(); } }
-                                        }
-                                        Rectangle {
-                                            width: 46px; height: 28px; y: 6px; border-radius: 14px;
-                                            background: root.is-playing ? Tokens.accent-action : Tokens.text-primary;
-                                            animate background { duration: 200ms; }
-                                            if !root.is-playing: PlayIcon { width: 12px; height: 12px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.text-on-primary; }
-                                            if root.is-playing: PauseIcon { width: 12px; height: 12px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.on-accent; }
-                                            TouchArea { clicked => { root.toggle-play(); } }
-                                        }
-                                        Rectangle {
-                                            width: 68px; height: 28px; y: 6px; border-radius: 14px; background: ModernTokens.quiet-fill;
-                                            Text { text: root.is-persian ? "پخش خط" : "Play Cue"; font-family: root.ui-font-family; font-size: 10px; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; }
-                                            TouchArea { clicked => { root.play-active-cue(); } }
-                                        }
-                                        Rectangle {
-                                            width: 44px; height: 28px; y: 6px; border-radius: 14px;
-                                            background: root.playback-speed-label != "1.0x" ? Tokens.accent-soft : ModernTokens.quiet-fill;
-                                            Text { text: root.playback-speed-label; font-size: 10px; color: root.playback-speed-label != "1.0x" ? Tokens.accent-text : Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
-                                            TouchArea { clicked => { root.cycle-speed(); } }
-                                        }
-                                        // Desktop Modern Volume & Mute controls
-                                        Rectangle {
-                                            width: 28px; height: 28px; y: 6px; border-radius: 14px;
-                                            background: root.audio-muted ? Tokens.qc-err-bg : ModernTokens.quiet-fill;
-                                            VolumeIcon { width: 14px; height: 14px; x: 7px; y: 7px; muted: root.audio-muted; icon-color: root.audio-muted ? Tokens.qc-err-text : Tokens.text-secondary; }
-                                            TouchArea { clicked => { root.toggle-mute(); } }
-                                        }
-                                        Rectangle {
-                                            width: 22px; height: 26px; y: 7px; border-radius: 13px; background: ModernTokens.quiet-fill;
-                                            Text { text: "−"; font-size: 11px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
-                                            TouchArea { clicked => { root.step-volume(-15); } }
-                                        }
-                                        Text {
-                                            text: root.audio-muted ? "0%" : (root.audio-volume-pct + "%");
-                                            font-size: 9.5px; color: Tokens.text-muted; vertical-alignment: center; width: 28px; horizontal-alignment: center;
-                                        }
-                                        Rectangle {
-                                            width: 22px; height: 26px; y: 7px; border-radius: 13px; background: ModernTokens.quiet-fill;
-                                            Text { text: "+"; font-size: 11px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
-                                            TouchArea { clicked => { root.step-volume(15); } }
-                                        }
-                                        Text {
-                                            text: root.playhead-tc; font-size: 10.5px; font-weight: 600;
-                                            color: root.is-playing ? Tokens.accent-text : Tokens.text-muted;
-                                            vertical-alignment: center; horizontal-stretch: 1; min-width: 0px;
-                                            horizontal-alignment: right; overflow: elide;
-                                        }
-                                    }
-                                }
-
-                                if !root.has-video-frame: Rectangle {
-                                    height: 36px;
-                                    background: ModernTokens.quiet-fill;
-                                    HorizontalLayout {
-                                        padding-left: 12px; padding-right: 12px;
-                                        Text {
-                                            text: root.is-persian ? "+ اتصال فایل ویدیو یا لینک آنلاین برای پخش و موج صدا" : "+ Attach local video or online link for playback & waveform";
-                                            font-family: root.ui-font-family; font-size: 10.5px; color: Tokens.text-secondary;
-                                            horizontal-stretch: 1; min-width: 0px; horizontal-alignment: center; vertical-alignment: center; overflow: elide;
-                                        }
-                                    }
-                                    TouchArea { clicked => { root.open-import(); } }
-                                }
-
-                                // Telemetry + VU Meter
-                                Rectangle {
-                                    height: 30px;
-                                    background: ModernTokens.surface;
-                                    HorizontalLayout {
-                                        padding-left: 12px; padding-right: 12px; spacing: 8px;
-                                        Text { text: root.active-tc-range; font-size: 11px; color: Tokens.text-secondary; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
-                                        Text {
-                                            text: root.active-cps-label; font-size: 11px; font-weight: 500;
-                                            color: root.active-severity >= 3 ? Tokens.qc-err-text : (root.active-severity == 2 ? Tokens.qc-warn : Tokens.accent-text);
-                                            vertical-alignment: center;
-                                        }
-                                    }
-                                }
-                                CpsVuMeter { vu-percent: root.active-vu-percent; severity: root.active-severity; }
-
-                                if root.active-ref-single-line != "": Rectangle {
-                                    height: 32px; background: Tokens.ref-bg; clip: true;
-                                    HorizontalLayout {
-                                        padding-left: 12px; padding-right: 12px;
-                                        Text { text: root.active-ref-single-line; font-size: 12px; color: Tokens.text-primary; vertical-alignment: center; overflow: elide; }
-                                    }
-                                }
-
-                                Rectangle {
-                                    background: ModernTokens.surface;
-                                    VerticalLayout {
-                                        padding-left: 10px; padding-right: 10px; padding-top: 6px; padding-bottom: 6px;
-                                        CueStyleBar {
-                                            is-persian: root.is-persian; ui-font-family: root.ui-font-family;
-                                            has-color: root.active-has-color; active-color: root.active-color; active-color-hex: root.active-color-hex;
-                                            active-align: root.active-align; active-align-label: root.active-align-label;
-                                            has-ass-fx: root.active-has-ass-fx; ass-style-name: root.active-ass-style-name;
-                                            is-multi-span: root.active-is-multi-span; has-broken-tags: root.active-has-broken-tags;
-                                            raw-mode: root.active-raw-mode;
-                                            set-color(h) => { root.set-active-color(h); }
-                                            set-align(a) => { root.set-active-align(a); }
-                                            toggle-raw-mode => { root.toggle-raw-mode(); }
-                                            fix-broken-tags => { root.fix-active-tags(); }
-                                            clear-styles => { root.clear-active-styles(); }
-                                            open-styles-sheet => { root.open-styles-sheet(); }
-                                        }
-                                    }
-                                }
-
-                                // Inset Rounded Desktop TextInput
-                                Rectangle {
-                                    vertical-stretch: 48;
-                                    background: ModernTokens.surface;
-                                    VerticalLayout {
-                                        padding-left: 10px; padding-right: 10px; padding-bottom: 6px;
-                                        Rectangle {
-                                            vertical-stretch: 1;
-                                            border-radius: ModernTokens.r-inner;
-                                            background: ModernTokens.canvas;
-                                            border-width: 1px;
-                                            border-color: root.active-raw-mode ? Tokens.accent-border : Tokens.border-hairline;
-                                            clip: true;
-
-                                            md-edit-flick := Flickable {
-                                                x: 10px; y: 8px;
-                                                width: parent.width - 20px; height: parent.height - 16px;
-                                                content-width: self.width;
-                                                content-height: Math.max(self.height, md-edit-input.preferred-height);
-                                                property <int> cue-watch: root.active-cue-id;
-                                                changed cue-watch => { self.content-y = 0px; }
-
-                                                md-edit-input := TextInput {
-                                                    width: parent.width;
-                                                    height: Math.max(parent.height, self.preferred-height);
-                                                    text <=> root.active-text;
-                                                    font-family: root.active-raw-mode ? "" : root.active-font-family;
-                                                    font-italic: !root.active-raw-mode && root.active-is-italic;
-                                                    font-weight: (!root.active-raw-mode && root.active-is-bold) ? 700 : 400;
-                                                    color: (!root.active-raw-mode && root.active-has-color) ? root.active-color : Tokens.text-primary;
-                                                    font-size: root.active-raw-mode ? 13px : 15px;
-                                                    single-line: false; wrap: word-wrap;
-                                                    input-method-hints: {
-                                                        capitalization: root.active-raw-mode ? CapitalizationMode.none : CapitalizationMode.sentences,
-                                                        auto-correct: !root.active-raw-mode && root.editor-auto-correct,
-                                                        auto-complete: !root.active-raw-mode && root.editor-auto-correct,
-                                                    };
-                                                    horizontal-alignment: root.active-raw-mode ? left : (root.active-is-rtl ? right : left);
-                                                    cursor-position-changed(cpos) => {
-                                                        if (cpos.y + md-edit-flick.content-y < 0px) {
-                                                            md-edit-flick.content-y = Math.min(0px, -cpos.y);
-                                                        } else if (cpos.y + md-edit-flick.content-y > md-edit-flick.height - 24px) {
-                                                            md-edit-flick.content-y = Math.min(0px, Math.max(md-edit-flick.height - self.height, md-edit-flick.height - cpos.y - 24px));
-                                                        }
-                                                    }
-                                                    edited => { root.text-edited(self.text); }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-
-                                if root.rtl-player-punct-preview && root.active-player-preview != "": Rectangle {
-                                    background: ModernTokens.quiet-fill;
-                                    height: md-pp-col.preferred-height;
-                                    clip: true;
-                                    md-pp-col := VerticalLayout {
-                                        padding-left: 12px; padding-right: 12px; padding-top: 6px; padding-bottom: 6px; spacing: 3px;
-                                        Text {
-                                            text: root.is-persian ? "نمای واقعی در پلیرها:" : "Player render preview:";
-                                            font-family: root.ui-font-family; font-size: 9.5px; font-weight: 600; color: Tokens.accent-text;
-                                            horizontal-alignment: root.is-persian ? right : left;
-                                        }
-                                        Text {
-                                            text: root.active-player-preview;
-                                            font-family: root.active-font-family;
-                                            font-italic: root.active-is-italic; font-weight: root.active-is-bold ? 700 : 400;
-                                            font-size: 13.5px; color: root.active-has-color ? root.active-color : Tokens.text-primary;
-                                            horizontal-alignment: center; wrap: word-wrap;
-                                        }
-                                    }
-                                }
-
-                                // Desktop Modern Timing & Mark In/Out Strip
-                                Rectangle {
-                                    height: 32px; background: ModernTokens.surface;
-                                    opacity: root.lock-timing ? 0.45 : 1.0;
-                                    HorizontalLayout {
-                                        padding-left: 10px; padding-right: 10px; spacing: 4px;
-                                        Rectangle {
-                                            width: 34px; height: 24px; y: 4px; border-radius: 12px; background: ModernTokens.quiet-fill;
-                                            Text { text: "-100"; font-size: 9.5px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
-                                            TouchArea { enabled: !root.lock-timing; clicked => { root.nudge-start(-100); } }
-                                        }
-                                        Rectangle {
-                                            width: 32px; height: 24px; y: 4px; border-radius: 12px; background: Tokens.accent-soft; border-width: 1px; border-color: Tokens.accent-border;
-                                            Text { text: "In"; font-size: 10px; font-weight: 600; color: Tokens.accent-text; horizontal-alignment: center; vertical-alignment: center; }
-                                            TouchArea { enabled: !root.lock-timing; clicked => { root.set-start-playhead(); } }
-                                        }
-                                        Rectangle {
-                                            width: 34px; height: 24px; y: 4px; border-radius: 12px; background: ModernTokens.quiet-fill;
-                                            Text { text: "+100"; font-size: 9.5px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
-                                            TouchArea { enabled: !root.lock-timing; clicked => { root.nudge-start(100); } }
-                                        }
-                                        Rectangle { horizontal-stretch: 1; }
-                                        Rectangle {
-                                            width: 72px; height: 24px; y: 4px; border-radius: 12px;
-                                            background: root.spotting-armed ? Tokens.qc-err-bg : ModernTokens.quiet-fill;
-                                            border-width: 1px; border-color: root.spotting-armed ? Tokens.qc-err : Tokens.border-hairline;
-                                            Text { text: root.spotting-armed ? "End (F11)" : "Mark (F11)"; font-size: 9.5px; font-weight: 600; color: root.spotting-armed ? Tokens.qc-err-text : Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; }
-                                            TouchArea { enabled: !root.lock-timing; clicked => { root.mark-spot-toggle(); } }
-                                        }
-                                        Rectangle { horizontal-stretch: 1; }
-                                        Rectangle {
-                                            width: 34px; height: 24px; y: 4px; border-radius: 12px; background: ModernTokens.quiet-fill;
-                                            Text { text: "-100"; font-size: 9.5px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
-                                            TouchArea { enabled: !root.lock-timing; clicked => { root.nudge-end(-100); } }
-                                        }
-                                        Rectangle {
-                                            width: 34px; height: 24px; y: 4px; border-radius: 12px; background: Tokens.accent-soft; border-width: 1px; border-color: Tokens.accent-border;
-                                            Text { text: "Out"; font-size: 10px; font-weight: 600; color: Tokens.accent-text; horizontal-alignment: center; vertical-alignment: center; }
-                                            TouchArea { enabled: !root.lock-timing; clicked => { root.set-end-playhead(); } }
-                                        }
-                                        Rectangle {
-                                            width: 34px; height: 24px; y: 4px; border-radius: 12px; background: ModernTokens.quiet-fill;
-                                            Text { text: "+100"; font-size: 9.5px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
-                                            TouchArea { enabled: !root.lock-timing; clicked => { root.nudge-end(100); } }
-                                        }
-                                    }
-                                }
-
-                                // Desktop Modern Quick Bar
-                                Rectangle {
-                                    height: 44px; background: ModernTokens.surface;
-                                    HorizontalLayout {
-                                        padding-left: 10px; padding-right: 10px; spacing: 6px;
-                                        Rectangle {
-                                            width: 64px; height: 30px; y: 7px; border-radius: 15px; background: ModernTokens.quiet-fill;
-                                            Text { text: "ZWNJ"; font-size: 11px; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; }
-                                            TouchArea { clicked => { root.insert-zwnj(); } }
-                                        }
-                                        Rectangle {
-                                            width: 74px; height: 30px; y: 7px; border-radius: 15px; background: ModernTokens.quiet-fill;
-                                            Text { text: root.is-persian ? "تراز" : "Balance"; font-family: root.ui-font-family; font-size: 11px; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; }
-                                            TouchArea { clicked => { root.auto-balance(); } }
-                                        }
-                                        Rectangle {
-                                            width: 66px; height: 30px; y: 7px; border-radius: 15px; background: ModernTokens.quiet-fill;
-                                            opacity: root.lock-timing ? 0.42 : 1.0;
-                                            Text { text: root.is-persian ? "تقسیم" : "Split"; font-family: root.ui-font-family; font-size: 11px; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; }
-                                            TouchArea { enabled: !root.lock-timing; clicked => { root.split-cue(); } }
-                                        }
-                                        Rectangle { horizontal-stretch: 1; }
-                                        Rectangle {
-                                            width: 56px; height: 30px; y: 7px; border-radius: 15px;
-                                            background: Tokens.accent-soft; border-width: 1px; border-color: Tokens.accent-border;
-                                            Text {
-                                                text: root.sub-dir-mode == 1 ? "RTL" : root.sub-dir-mode == 2 ? "LTR" : "Auto";
-                                                font-size: 11px; font-weight: 600; color: Tokens.accent-text;
-                                                horizontal-alignment: center; vertical-alignment: center;
-                                            }
-                                            TouchArea { clicked => { root.cycle-sub-dir(); } }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        // Right Column: Elevated Modern Cue List Card (52% width)
-                        if root.studio-preset != 2: Rectangle {
-                            x: parent.width * 0.48 + 5px;
-                            y: 0;
-                            width: parent.width * 0.52 - 5px;
-                            height: parent.height;
-                            border-radius: ModernTokens.r-panel;
-                            background: ModernTokens.surface;
-                            border-width: 1px;
-                            border-color: ModernTokens.card-rim;
-                            clip: true;
-
-                            VerticalLayout {
-                                // Sticky Modern Table Header + Inline Filter Bar
-                                Rectangle {
-                                    height: 36px;
-                                    background: ModernTokens.quiet-fill;
-                                    HorizontalLayout {
-                                        padding-left: 12px; padding-right: 12px; spacing: 6px;
-                                        Text { text: "#"; font-size: 10.5px; font-weight: 600; color: Tokens.text-muted; width: 34px; vertical-alignment: center; }
-                                        Text { text: root.is-persian ? "شروع ← پایان" : "Start → End"; font-family: root.ui-font-family; font-size: 10.5px; font-weight: 600; color: Tokens.text-muted; horizontal-stretch: 1; vertical-alignment: center; }
-                                        for mflt in [
-                                            { id: 0, en: "All", fa: "همه" },
-                                            { id: 1, en: "Empty", fa: "خالی" },
-                                            { id: 2, en: "QC", fa: "QC" }
-                                        ]: Rectangle {
-                                            height: 24px; y: 6px;
-                                            width: mflt-t.preferred-width + 14px;
-                                            border-radius: 12px;
-                                            background: root.browse-filter == mflt.id ? Tokens.accent-soft : ModernTokens.surface;
-                                            border-width: 1px;
-                                            border-color: root.browse-filter == mflt.id ? Tokens.accent-border : Tokens.border-hairline;
-                                            mflt-t := Text {
-                                                text: root.is-persian ? mflt.fa : mflt.en;
-                                                font-family: root.ui-font-family; font-size: 9.5px; font-weight: 600;
-                                                color: root.browse-filter == mflt.id ? Tokens.accent-text : Tokens.text-muted;
-                                                horizontal-alignment: center; vertical-alignment: center;
-                                            }
-                                            TouchArea { clicked => { root.set-browse-filter(mflt.id); } }
-                                        }
-                                        Text { text: "Dur"; font-size: 10px; font-weight: 600; color: Tokens.text-muted; width: 38px; horizontal-alignment: right; vertical-alignment: center; }
-                                        Text { text: "CPS"; font-size: 10px; font-weight: 600; color: Tokens.text-muted; width: 40px; horizontal-alignment: right; vertical-alignment: center; }
-                                    }
-                                }
-
-                                Flickable {
-                                    vertical-stretch: 1;
-                                    content-width: self.width;
-                                    property <int> sync-seq: root.browse-scroll-seq;
-                                    property <int> applied-scroll-seq: -1;
-                                    changed sync-seq => {
-                                        if (root.browse-scroll-row >= 0 && self.height > 0px && self.content-height > 0px && self.applied-scroll-seq != self.sync-seq) {
-                                            self.content-y = -Math.clamp(root.desktop-browse-scroll-y - self.height / 3, 0px, Math.max(0px, self.content-height - self.height));
-                                            self.applied-scroll-seq = self.sync-seq;
-                                        }
-                                    }
-                                    changed height => {
-                                        if (root.browse-scroll-row >= 0 && self.height > 0px && self.content-height > 0px && self.applied-scroll-seq != self.sync-seq) {
-                                            self.content-y = -Math.clamp(root.desktop-browse-scroll-y - self.height / 3, 0px, Math.max(0px, self.content-height - self.height));
-                                            self.applied-scroll-seq = self.sync-seq;
-                                        }
-                                    }
-                                    changed content-height => {
-                                        if (root.browse-scroll-row >= 0 && self.height > 0px && self.content-height > 0px && self.applied-scroll-seq != self.sync-seq) {
-                                            self.content-y = -Math.clamp(root.desktop-browse-scroll-y - self.height / 3, 0px, Math.max(0px, self.content-height - self.height));
-                                            self.applied-scroll-seq = self.sync-seq;
-                                        }
-                                    }
-
-                                    VerticalLayout {
-                                        alignment: start;
-                                        padding: 8px;
-                                        spacing: root.list-density == 0 ? 4px : (root.list-density == 2 ? 8px : 6px);
-                                        for c in root.cues: Rectangle {
-                                            height: ((c.ref-text != ""
-                                                ? (root.list-density == 0 ? 70px : (root.list-density == 2 ? 92px : 80px))
-                                                : (root.list-density == 0 ? 52px : (root.list-density == 2 ? 74px : 62px)))
-                                                + (c.line-count > 1 ? 22px : 0px)) * Tokens.fs;
-                                            border-radius: ModernTokens.r-inner;
-                                            background: c.selected ? Tokens.accent-soft : ModernTokens.quiet-fill;
-                                            border-width: 1px;
-                                            border-color: c.selected ? Tokens.accent-border : transparent;
-                                            clip: true;
-                                            HorizontalLayout {
-                                                padding: root.list-density == 0 ? 6px : 8px; spacing: 8px;
-                                                if !root.is-persian: Rectangle {
-                                                    width: 3.5px; border-radius: 2px;
-                                                    background: c.severity >= 3 ? Tokens.qc-err : (c.severity == 2 ? Tokens.qc-warn : (c.selected ? Tokens.accent : transparent));
-                                                }
-                                                VerticalLayout {
-                                                    alignment: center; spacing: root.list-density == 0 ? 2px : 3px; horizontal-stretch: 1;
-                                                    HorizontalLayout {
-                                                        spacing: 6px;
-                                                        Text { text: "#" + c.number; font-size: 11px; font-weight: 600; color: c.selected ? Tokens.accent-text : Tokens.text-muted; min-width: 34px; vertical-alignment: center; }
-                                                        Text { text: c.start-tc + " → " + c.end-tc; font-size: 11px; color: Tokens.text-secondary; horizontal-stretch: 1; min-width: 0px; overflow: elide; vertical-alignment: center; }
-                                                        if c.has-color: Rectangle { width: 7px; height: 7px; y: 4px; border-radius: 4px; background: c.text-color; border-width: 1px; border-color: #00000033; }
-                                                        if c.style-badge != "": Rectangle {
-                                                            height: 16px; border-radius: 8px; background: Tokens.pill-bg;
-                                                            HorizontalLayout {
-                                                                padding-left: 5px; padding-right: 5px;
-                                                                Text { text: c.style-badge; font-size: 8.5px; font-weight: 600; color: Tokens.ref-label; vertical-alignment: center; }
-                                                            }
-                                                        }
-                                                        Text { text: c.dur-text; font-size: 10.5px; color: Tokens.text-muted; vertical-alignment: center; }
-                                                        Text { text: c.cps-text; font-size: 11px; color: c.severity >= 3 ? Tokens.qc-err-text : (c.severity == 2 ? Tokens.qc-warn : Tokens.text-muted); vertical-alignment: center; }
-                                                    }
-                                                    if c.ref-text != "": Text { text: c.ref-text; font-size: 11px * Tokens.fs; color: Tokens.text-secondary; overflow: elide; horizontal-alignment: left; }
-                                                    Text {
-                                                        text: c.text != "" ? c.text : (root.is-persian ? "— در انتظار ترجمه —" : "— awaiting translation —");
-                                                        font-family: c.text != "" ? c.font-family : root.ui-font-family;
-                                                        font-italic: c.text != "" && c.is-italic;
-                                                        font-weight: (c.text != "" && c.is-bold) ? 700 : 400;
-                                                        font-size: (root.list-density == 2 ? 14.5px : (root.list-density == 0 ? 12.5px : 13.5px)) * Tokens.fs;
-                                                        color: c.text != "" ? (c.has-color ? c.text-color : Tokens.text-primary) : Tokens.text-muted;
-                                                        overflow: elide;
-                                                        horizontal-alignment: c.text != "" ? (c.is-rtl ? right : left) : (root.is-persian ? right : left);
-                                                    }
-                                                }
-                                                if root.is-persian: Rectangle {
-                                                    width: 3.5px; border-radius: 2px;
-                                                    background: c.severity >= 3 ? Tokens.qc-err : (c.severity == 2 ? Tokens.qc-warn : (c.selected ? Tokens.accent : transparent));
-                                                }
-                                            }
-                                            TouchArea { clicked => { root.select-cue(c.id); } }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // Framed Bottom Full-Width Waveform Card
-                    if root.studio-preset != 1: Rectangle {
-                        height: root.studio-preset == 2 ? 220px : 156px;
-                        border-radius: ModernTokens.r-panel;
-                        background: #0b0e12;
-                        border-width: 1px;
-                        border-color: ModernTokens.card-rim;
-                        clip: true;
-
-                        WaveformTimeline {
-                            width: parent.width;
-                            height: parent.height;
-                            waveform-image: root.waveform-image;
-                            is-persian: root.is-persian;
-                            ui-font-family: root.ui-font-family;
-                            is-online: root.video-is-online;
-                            has-waveform: root.has-waveform;
-                            online-wf-enabled: root.online-wf-enabled;
-                            online-wf-loading: root.online-wf-loading;
-                            toggle-online-waveform => { root.toggle-online-waveform(); }
-                            ruler-ticks: root.ruler-ticks;
-                            block-labels: root.block-labels;
-                            playhead-tc: root.playhead-tc;
-                            playhead-ratio: root.playhead-ratio;
-                            scroll-ratio: root.waveform-scroll-ratio;
-                            thumb-ratio: root.waveform-thumb-ratio;
-                            zoom-label: root.zoom-label;
-                            snap-cut: root.snap-cut;
-                            snap-vad: root.snap-vad;
-                            zoom-in => { root.zoom-in(); }
-                            zoom-out => { root.zoom-out(); }
-                            toggle-snap-cut => { root.toggle-snap-cut(); }
-                            toggle-snap-vad => { root.toggle-snap-vad(); }
-                            scrub-ratio(r) => { root.scrub-ratio(r); }
-                            scroll-timeline(r) => { root.scroll-timeline(r); }
-                            scroll-timeline-down => { root.scroll-timeline-down(); }
-                            scroll-timeline-up => { root.scroll-timeline-up(); }
-                            waveform-down(rx, ry) => { root.waveform-down(rx, ry); }
-                            waveform-move(r) => { root.waveform-move(r); }
-                            waveform-up => { root.waveform-up(); }
-                            waveform-cancel => { root.waveform-cancel(); }
-                            waveform-resized(w, h) => { root.waveform-resized(w, h); }
-                        }
-                    }
-                }
-
-                // Overlay Modern Inspector on ExpandedStandard (840..1199px)
-                if root.inspector-open && !root.is-wide-push: Rectangle {
-                    x: 0; y: 0; width: 300px; height: parent.height;
-                    border-radius: ModernTokens.r-panel;
-                    background: ModernTokens.surface;
-                    border-width: 1px;
-                    border-color: ModernTokens.dock-rim;
-                    clip: true;
-                    TouchArea {}
-                    VerticalLayout {
-                        Rectangle {
-                            height: 48px; background: ModernTokens.quiet-fill;
-                            HorizontalLayout {
-                                padding-left: 12px; padding-right: 12px; spacing: 8px;
-                                if root.is-persian: ModernRoundTool {
-                                    btn-size: 32px; y: (parent.height - self.height) / 2;
-                                    clicked => { root.toggle-inspector(); }
-                                    CloseIcon { width: 14px; height: 14px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.text-secondary; }
-                                }
-                                Text {
-                                    text: (root.is-persian ? "بازرسی کیفیت: " : "QC Inspector: ") + root.issue-count;
-                                    font-family: root.ui-font-family; font-size: 13px; font-weight: 600; color: Tokens.text-primary;
-                                    vertical-alignment: center; horizontal-stretch: 1;
-                                    horizontal-alignment: root.is-persian ? right : left;
-                                }
-                                if !root.is-persian: ModernRoundTool {
-                                    btn-size: 32px; y: (parent.height - self.height) / 2;
-                                    clicked => { root.toggle-inspector(); }
-                                    CloseIcon { width: 14px; height: 14px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.text-secondary; }
-                                }
-                            }
-                        }
-                        Flickable {
-                            vertical-stretch: 1; content-width: self.width;
-                            VerticalLayout {
-                                alignment: start; padding: 8px; spacing: 6px;
-                                for iss in root.qc-issues: Rectangle {
-                                    height: 54px; border-radius: ModernTokens.r-inner; background: ModernTokens.quiet-fill;
-                                    HorizontalLayout {
-                                        padding: 8px; spacing: 8px;
-                                        Rectangle { width: 3.5px; border-radius: 2px; background: iss.severity >= 3 ? Tokens.qc-err : (iss.severity == 2 ? Tokens.qc-warn : Tokens.text-muted); }
-                                        VerticalLayout {
-                                            alignment: center; spacing: 2px; horizontal-stretch: 1;
-                                            Text { text: "#" + iss.cue-number; font-size: 11px; font-weight: 600; color: iss.severity >= 3 ? Tokens.qc-err-text : (iss.severity == 2 ? Tokens.qc-warn : Tokens.text-secondary); }
-                                            Text { text: iss.message; font-family: root.ui-font-family; font-size: 12px; color: Tokens.text-primary; horizontal-alignment: root.is-persian ? right : left; overflow: elide; }
-                                        }
-                                    }
-                                    TouchArea { clicked => { root.jump-to-cue(iss.cue-id); } }
-                                }
-                            }
-                        }
-                    }
-                }
+                is-wide-push: root.is-wide-push;
+                is-persian: root.is-persian;
+                ui-font-family: root.ui-font-family;
+                active-font-family: root.active-font-family;
+                active-is-rtl: root.active-is-rtl;
+                sub-dir-mode: root.sub-dir-mode;
+                list-density: root.list-density;
+                browse-filter: root.browse-filter;
+                cues: root.cues;
+                qc-issues: root.qc-issues;
+                issue-count: root.issue-count;
+                inspector-open: root.inspector-open;
+                browse-scroll-row: root.browse-scroll-row;
+                browse-scroll-seq: root.browse-scroll-seq;
+                lock-timing: root.lock-timing;
+                editor-auto-correct: root.editor-auto-correct;
+                rtl-player-punct-preview: root.rtl-player-punct-preview;
+                spotting-armed: root.spotting-armed;
+                active-cue-id: root.active-cue-id;
+                active-text <=> root.active-text;
+                active-player-preview: root.active-player-preview;
+                active-ref-single-line: root.active-ref-single-line;
+                active-has-color: root.active-has-color;
+                active-color: root.active-color;
+                active-color-hex: root.active-color-hex;
+                active-is-italic: root.active-is-italic;
+                active-is-bold: root.active-is-bold;
+                active-align: root.active-align;
+                active-align-label: root.active-align-label;
+                active-has-ass-fx: root.active-has-ass-fx;
+                active-ass-style-name: root.active-ass-style-name;
+                active-is-multi-span: root.active-is-multi-span;
+                active-has-broken-tags: root.active-has-broken-tags;
+                active-raw-mode: root.active-raw-mode;
+                active-tc-range: root.active-tc-range;
+                active-cps-label: root.active-cps-label;
+                active-vu-percent: root.active-vu-percent;
+                active-severity: root.active-severity;
+                video-frame-image: root.video-frame-image;
+                has-video-frame: root.has-video-frame;
+                video-is-online: root.video-is-online;
+                video-online-seekable: root.video-online-seekable;
+                video-online-status-label: root.video-online-status-label;
+                overlay-top-cues: root.overlay-top-cues;
+                overlay-mid-cues: root.overlay-mid-cues;
+                overlay-bot-cues: root.overlay-bot-cues;
+                overlay-pos-cues: root.overlay-pos-cues;
+                overlay-overlap-count: root.overlay-overlap-count;
+                overlay-font-scale: root.overlay-font-scale;
+                overlay-bg-style: root.overlay-bg-style;
+                is-playing: root.is-playing;
+                audio-volume-pct: root.audio-volume-pct;
+                audio-muted: root.audio-muted;
+                playback-speed-label: root.playback-speed-label;
+                playhead-tc: root.playhead-tc;
+                waveform-image: root.waveform-image;
+                ruler-ticks: root.ruler-ticks;
+                block-labels: root.block-labels;
+                has-waveform: root.has-waveform;
+                online-wf-enabled: root.online-wf-enabled;
+                online-wf-loading: root.online-wf-loading;
+                playhead-ratio: root.playhead-ratio;
+                waveform-scroll-ratio: root.waveform-scroll-ratio;
+                waveform-thumb-ratio: root.waveform-thumb-ratio;
+                zoom-label: root.zoom-label;
+                snap-cut: root.snap-cut;
+                snap-vad: root.snap-vad;
+                desktop-layout-mode: root.desktop-layout-mode;
+                desktop-slot-0: root.desktop-slot-0;
+                desktop-slot-1: root.desktop-slot-1;
+                desktop-slot-2: root.desktop-slot-2;
+                desktop-slot-3: root.desktop-slot-3;
+                desktop-top-split-x <=> root.desktop-top-split-x;
+                desktop-bot-split-x <=> root.desktop-bot-split-x;
+                desktop-split-y <=> root.desktop-split-y;
+                desktop-inspector-width <=> root.desktop-inspector-width;
+                desktop-inspector-right: root.desktop-inspector-right;
+                desktop-wide-on-top: root.desktop-wide-on-top;
+                swap-desktop-slots(a, b) => { root.swap-desktop-slots(a, b); }
+                commit-desktop-layout(tx, bx, sy, iw) => { root.commit-desktop-layout(tx, bx, sy, iw); }
+                toggle-desktop-inspector-side => { root.toggle-desktop-inspector-side(); }
+                toggle-inspector => { root.toggle-inspector(); }
+                jump-to-cue(id) => { root.jump-to-cue(id); }
+                set-browse-filter(f) => { root.set-browse-filter(f); }
+                select-cue(id) => { root.select-cue(id); }
+                open-import => { root.open-import(); }
+                rewind-2s => { root.rewind-2s(); }
+                toggle-play => { root.toggle-play(); }
+                play-active-cue => { root.play-active-cue(); }
+                cycle-speed => { root.cycle-speed(); }
+                toggle-mute => { root.toggle-mute(); }
+                step-volume(d) => { root.step-volume(d); }
+                text-edited(t) => { root.text-edited(t); }
+                set-active-color(h) => { root.set-active-color(h); }
+                set-active-align(a) => { root.set-active-align(a); }
+                toggle-raw-mode => { root.toggle-raw-mode(); }
+                fix-active-tags => { root.fix-active-tags(); }
+                clear-active-styles => { root.clear-active-styles(); }
+                open-styles-sheet => { root.open-styles-sheet(); }
+                nudge-start(ms) => { root.nudge-start(ms); }
+                nudge-end(ms) => { root.nudge-end(ms); }
+                set-start-playhead => { root.set-start-playhead(); }
+                set-end-playhead => { root.set-end-playhead(); }
+                mark-spot-toggle => { root.mark-spot-toggle(); }
+                insert-zwnj => { root.insert-zwnj(); }
+                auto-balance => { root.auto-balance(); }
+                split-cue => { root.split-cue(); }
+                cycle-sub-dir => { root.cycle-sub-dir(); }
+                toggle-online-waveform => { root.toggle-online-waveform(); }
+                zoom-in => { root.zoom-in(); }
+                zoom-out => { root.zoom-out(); }
+                toggle-snap-cut => { root.toggle-snap-cut(); }
+                toggle-snap-vad => { root.toggle-snap-vad(); }
+                scrub-ratio(r) => { root.scrub-ratio(r); }
+                scroll-timeline(r) => { root.scroll-timeline(r); }
+                scroll-timeline-down => { root.scroll-timeline-down(); }
+                scroll-timeline-up => { root.scroll-timeline-up(); }
+                waveform-down(rx, ry) => { root.waveform-down(rx, ry); }
+                waveform-move(r) => { root.waveform-move(r); }
+                waveform-up => { root.waveform-up(); }
+                waveform-cancel => { root.waveform-cancel(); }
+                waveform-resized(w, h) => { root.waveform-resized(w, h); }
             }
         }
 
@@ -2087,45 +1601,34 @@ export component ModernEditorScreen inherits Rectangle {
                     background: ModernTokens.canvas;
                     clip: true;
 
-                    mb-flick := Flickable {
+                    mb-flick := ListView {
                         x: 0; y: 0;
                         width: parent.width - 12px;
                         height: parent.height;
-                        content-width: self.width;
+                        horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                        vertical-scrollbar-policy: ScrollBarPolicy.always-off;
                         property <int> sync-seq: root.browse-scroll-seq;
                         property <int> applied-scroll-seq: -1;
                         changed sync-seq => {
-                            if (root.browse-scroll-row >= 0 && self.height > 0px && self.content-height > 0px && self.applied-scroll-seq != self.sync-seq) {
-                                self.content-y = -Math.clamp(root.browse-scroll-y - self.height / 3, 0px, Math.max(0px, self.content-height - self.height));
-                                self.applied-scroll-seq = self.sync-seq;
-                            }
-                        }
-                        changed height => {
-                            if (root.browse-scroll-row >= 0 && self.height > 0px && self.content-height > 0px && self.applied-scroll-seq != self.sync-seq) {
-                                self.content-y = -Math.clamp(root.browse-scroll-y - self.height / 3, 0px, Math.max(0px, self.content-height - self.height));
-                                self.applied-scroll-seq = self.sync-seq;
-                            }
-                        }
-                        changed content-height => {
-                            if (root.browse-scroll-row >= 0 && self.height > 0px && self.content-height > 0px && self.applied-scroll-seq != self.sync-seq) {
-                                self.content-y = -Math.clamp(root.browse-scroll-y - self.height / 3, 0px, Math.max(0px, self.content-height - self.height));
+                            if (root.browse-scroll-row >= 0 && self.applied-scroll-seq != self.sync-seq) {
+                                self.ensure-row-visible(root.browse-scroll-row, ScrollBehavior.instant);
                                 self.applied-scroll-seq = self.sync-seq;
                             }
                         }
 
-                        VerticalLayout {
-                            alignment: start;
-                            padding-left: 10px;
-                            padding-right: 4px;
-                            padding-top: 4px;
-                            padding-bottom: 10px;
-                            spacing: root.list-density == 0 ? 4px : (root.list-density == 2 ? 8px : 6px);
+                        for c in root.cues: Rectangle {
+                            width: mb-flick.visible-width;
+                            height: ((c.ref-text != ""
+                                ? (root.list-density == 0 ? 78px : (root.list-density == 2 ? 106px : 92px))
+                                : (root.list-density == 0 ? 60px : (root.list-density == 2 ? 86px : 72px)))
+                                + (c.line-count > 1 ? 22px : 0px)) * Tokens.fs;
+                            background: transparent;
 
-                            for c in root.cues: Rectangle {
-                                height: ((c.ref-text != ""
-                                    ? (root.list-density == 0 ? 74px : (root.list-density == 2 ? 98px : 86px))
-                                    : (root.list-density == 0 ? 56px : (root.list-density == 2 ? 78px : 66px)))
-                                    + (c.line-count > 1 ? 22px : 0px)) * Tokens.fs;
+                            Rectangle {
+                                x: 10px;
+                                y: (root.list-density == 0 ? 2px : (root.list-density == 2 ? 4px : 3px));
+                                width: Math.max(1px, parent.width - 14px);
+                                height: Math.max(1px, parent.height - (root.list-density == 0 ? 4px : (root.list-density == 2 ? 8px : 6px)));
                                 border-radius: ModernTokens.r-inner;
                                 background: ModernTokens.surface;
                                 border-width: 1px;
@@ -3495,12 +2998,19 @@ export component ModernEditorScreen inherits Rectangle {
                     }
                 }
 
-                if root.qc-issues.length > 0: Flickable {
-                    vertical-stretch: 1; content-width: self.width;
-                    VerticalLayout {
-                        alignment: start; padding-left: 14px; padding-right: 14px; padding-bottom: 10px; spacing: 6px;
-                        for iss in root.qc-issues: Rectangle {
-                            height: 58px; border-radius: ModernTokens.r-inner;
+                if root.qc-issues.length > 0: mqc-lv := ListView {
+                    vertical-stretch: 1;
+                    horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                    vertical-scrollbar-policy: ScrollBarPolicy.as-needed;
+                    for iss in root.qc-issues: Rectangle {
+                        width: mqc-lv.visible-width;
+                        height: 64px;
+                        background: transparent;
+                        Rectangle {
+                            x: 14px; y: 3px;
+                            width: Math.max(1px, parent.width - 28px);
+                            height: 58px;
+                            border-radius: ModernTokens.r-inner;
                             background: miss-ta.pressed ? ModernTokens.surface-pressed : ModernTokens.quiet-fill;
                             HorizontalLayout {
                                 padding: 10px; spacing: 10px;

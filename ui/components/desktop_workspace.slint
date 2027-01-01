@@ -1,0 +1,2288 @@
+import { ListView } from "std-widgets.slint";
+import { Tokens, CueRowData, QcIssueItemData, RulerTickData, WaveformBlockLabel, OverlayCueData } from "../tokens.slint";
+import { ModernTokens } from "../modern/modern_tokens.slint";
+import { CpsVuMeter } from "cps_vu.slint";
+import { WaveformTimeline } from "waveform.slint";
+import { VideoSubtitleOverlay } from "video_overlay.slint";
+import { CueStyleBar } from "style_bar.slint";
+import { PlayIcon, PauseIcon, RewindIcon, VolumeIcon, CloseIcon } from "icons.slint";
+
+// Compact 26px studio dock title bar on every Desktop pane:
+// - Drag anywhere on the title/grip to drop onto any other pane and swap positions
+// - One-click ⇄ (swap horizontal) and ⇅ (swap vertical) buttons for effortless rearrangement
+component PaneDockHeader inherits Rectangle {
+    in property <string> title: "";
+    in property <string> ui-font-family: "";
+    in property <bool> is-persian: false;
+    in property <bool> dragging-this: false;
+    in property <bool> show-swap-h: true;
+    in property <bool> show-swap-v: true;
+
+    callback drag-start(length, length);
+    callback drag-move(length, length);
+    callback drag-end();
+    callback drag-cancel();
+    callback swap-h();
+    callback swap-v();
+
+    height: 26px;
+    background: root.dragging-this
+        ? Tokens.accent-soft
+        : (Tokens.is-modern ? ModernTokens.quiet-fill : Tokens.bg-deep);
+
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 6px;
+        spacing: 5px;
+
+        // Drag handle + pane title
+        Rectangle {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            background: transparent;
+
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+
+                // Subtle 6-dot vertical drag grip
+                Rectangle {
+                    width: 8px;
+                    height: 12px;
+                    y: (parent.height - self.height) / 2;
+                    Rectangle { x: 1px; y: 1px; width: 2px; height: 2px; border-radius: 1px; background: grip-ta.has-hover || root.dragging-this ? Tokens.accent : Tokens.text-muted; }
+                    Rectangle { x: 5px; y: 1px; width: 2px; height: 2px; border-radius: 1px; background: grip-ta.has-hover || root.dragging-this ? Tokens.accent : Tokens.text-muted; }
+                    Rectangle { x: 1px; y: 5px; width: 2px; height: 2px; border-radius: 1px; background: grip-ta.has-hover || root.dragging-this ? Tokens.accent : Tokens.text-muted; }
+                    Rectangle { x: 5px; y: 5px; width: 2px; height: 2px; border-radius: 1px; background: grip-ta.has-hover || root.dragging-this ? Tokens.accent : Tokens.text-muted; }
+                    Rectangle { x: 1px; y: 9px; width: 2px; height: 2px; border-radius: 1px; background: grip-ta.has-hover || root.dragging-this ? Tokens.accent : Tokens.text-muted; }
+                    Rectangle { x: 5px; y: 9px; width: 2px; height: 2px; border-radius: 1px; background: grip-ta.has-hover || root.dragging-this ? Tokens.accent : Tokens.text-muted; }
+                }
+
+                Text {
+                    text: root.title;
+                    font-family: root.ui-font-family;
+                    font-size: 10.5px;
+                    font-weight: 600;
+                    color: root.dragging-this ? Tokens.accent-text : (grip-ta.has-hover ? Tokens.text-primary : Tokens.text-secondary);
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    overflow: elide;
+                }
+            }
+
+            grip-ta := TouchArea {
+                mouse-cursor: self.pressed ? MouseCursor.grabbing : MouseCursor.grab;
+                pointer-event(ev) => {
+                    if (ev.kind == PointerEventKind.down) {
+                        root.drag-start(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                    } else if (ev.kind == PointerEventKind.up) {
+                        root.drag-end();
+                    } else if (ev.kind == PointerEventKind.cancel) {
+                        root.drag-cancel();
+                    }
+                }
+                moved => {
+                    if (self.pressed) {
+                        root.drag-move(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                    }
+                }
+            }
+        }
+
+        if root.show-swap-h: Rectangle {
+            width: 22px;
+            height: 18px;
+            y: 4px;
+            border-radius: Tokens.is-modern ? 6px : 3px;
+            background: swh-ta.pressed ? Tokens.bg-active : (swh-ta.has-hover ? Tokens.bg-raised : transparent);
+            Text {
+                text: "⇄";
+                font-size: 10.5px;
+                color: swh-ta.has-hover ? Tokens.accent-text : Tokens.text-muted;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            swh-ta := TouchArea {
+                mouse-cursor: MouseCursor.pointer;
+                clicked => { root.swap-h(); }
+            }
+        }
+
+        if root.show-swap-v: Rectangle {
+            width: 22px;
+            height: 18px;
+            y: 4px;
+            border-radius: Tokens.is-modern ? 6px : 3px;
+            background: swv-ta.pressed ? Tokens.bg-active : (swv-ta.has-hover ? Tokens.bg-raised : transparent);
+            Text {
+                text: "⇅";
+                font-size: 10.5px;
+                color: swv-ta.has-hover ? Tokens.accent-text : Tokens.text-muted;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            swv-ta := TouchArea {
+                mouse-cursor: MouseCursor.pointer;
+                clicked => { root.swap-v(); }
+            }
+        }
+    }
+
+    if !Tokens.is-modern: Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        width: parent.width;
+        background: Tokens.border-hairline;
+    }
+}
+
+// Vertical col-resize splitter (updates ratio directly on GPU during drag -> zero lag!)
+component DesktopSplitterV inherits Rectangle {
+    in-out property <float> ratio: 0.5;
+    in property <length> container-span: 800px;
+    in property <float> min-ratio: 0.22;
+    in property <float> max-ratio: 0.78;
+    in property <float> default-ratio: 0.5;
+
+    callback committed();
+
+    property <length> drag-start-x: 0px;
+    property <float> drag-start-ratio: 0.5;
+
+    width: Tokens.is-modern ? 8px : 6px;
+    background: transparent;
+
+    // Crisp hairline / Modern pill grip
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: Tokens.is-modern ? Math.max(12px, (parent.height - 44px) / 2) : 0px;
+        width: (ta.has-hover || ta.pressed) ? 2.5px : (Tokens.is-modern ? 2px : 1px);
+        height: Tokens.is-modern ? Math.min(44px, Math.max(16px, parent.height - 24px)) : parent.height;
+        border-radius: Tokens.is-modern ? 1.5px : 0px;
+        background: ta.pressed ? Tokens.accent : (ta.has-hover ? Tokens.accent-border : Tokens.border-hairline);
+    }
+
+    ta := TouchArea {
+        mouse-cursor: MouseCursor.col-resize;
+        pointer-event(ev) => {
+            if (ev.kind == PointerEventKind.down) {
+                root.drag-start-x = self.absolute-position.x + self.mouse-x;
+                root.drag-start-ratio = root.ratio;
+            } else if (ev.kind == PointerEventKind.up || ev.kind == PointerEventKind.cancel) {
+                root.committed();
+            }
+        }
+        moved => {
+            if (self.pressed && root.container-span > 1px) {
+                root.ratio = Math.clamp(
+                    root.drag-start-ratio + ((self.absolute-position.x + self.mouse-x - root.drag-start-x) / root.container-span),
+                    root.min-ratio,
+                    root.max-ratio
+                );
+            }
+        }
+    }
+}
+
+// Horizontal row-resize splitter (updates ratio directly on GPU during drag -> zero lag!)
+component DesktopSplitterH inherits Rectangle {
+    in-out property <float> ratio: 0.56;
+    in property <length> container-span: 600px;
+    in property <float> min-ratio: 0.22;
+    in property <float> max-ratio: 0.78;
+    in property <bool> inverted: false;
+
+    callback committed();
+
+    property <length> drag-start-y: 0px;
+    property <float> drag-start-ratio: 0.56;
+
+    height: Tokens.is-modern ? 8px : 6px;
+    background: transparent;
+
+    Rectangle {
+        x: Tokens.is-modern ? Math.max(12px, (parent.width - 48px) / 2) : 0px;
+        y: (parent.height - self.height) / 2;
+        width: Tokens.is-modern ? Math.min(48px, Math.max(16px, parent.width - 24px)) : parent.width;
+        height: (ta.has-hover || ta.pressed) ? 2.5px : (Tokens.is-modern ? 2px : 1px);
+        border-radius: Tokens.is-modern ? 1.5px : 0px;
+        background: ta.pressed ? Tokens.accent : (ta.has-hover ? Tokens.accent-border : Tokens.border-hairline);
+    }
+
+    ta := TouchArea {
+        mouse-cursor: MouseCursor.row-resize;
+        pointer-event(ev) => {
+            if (ev.kind == PointerEventKind.down) {
+                root.drag-start-y = self.absolute-position.y + self.mouse-y;
+                root.drag-start-ratio = root.ratio;
+            } else if (ev.kind == PointerEventKind.up || ev.kind == PointerEventKind.cancel) {
+                root.committed();
+            }
+        }
+        moved => {
+            if (self.pressed && root.container-span > 1px) {
+                root.ratio = Math.clamp(
+                    root.drag-start-ratio + ((root.inverted ? -1.0 : 1.0) * ((self.absolute-position.y + self.mouse-y - root.drag-start-y) / root.container-span)),
+                    root.min-ratio,
+                    root.max-ratio
+                );
+            }
+        }
+    }
+}
+
+// =========================================================================
+// PANE 0: VIRTUALIZED SUBTITLE CUE LIST (ListView — O(viewport) for 10,000+ cues!)
+// =========================================================================
+component DesktopCueListPane inherits Rectangle {
+    in property <bool> is-persian: false;
+    in property <string> ui-font-family: "";
+    in property <int> list-density: 1;
+    in property <int> browse-filter: 0;
+    in property <[CueRowData]> cues;
+    in property <int> browse-scroll-row: -1;
+    in property <int> browse-scroll-seq: 0;
+
+    callback set-browse-filter(int);
+    callback select-cue(int);
+
+    background: Tokens.is-modern ? ModernTokens.surface : Tokens.bg-base;
+    clip: true;
+
+    VerticalLayout {
+        // Sticky Subtitle Edit Table Header + Inline Filter Strip
+        Rectangle {
+            height: Tokens.is-modern ? 34px : 30px;
+            background: Tokens.is-modern ? ModernTokens.quiet-fill : Tokens.bg-deep;
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 10px;
+                spacing: 6px;
+                Text { text: "#"; font-size: 10.5px; font-weight: 600; color: Tokens.text-muted; width: 34px; vertical-alignment: center; }
+                Text { text: root.is-persian ? "شروع ← پایان" : "Start → End"; font-family: root.ui-font-family; font-size: 10.5px; font-weight: 600; color: Tokens.text-muted; horizontal-stretch: 1; min-width: 0px; overflow: elide; vertical-alignment: center; }
+                for flt in [
+                    { id: 0, en: "All", fa: "همه" },
+                    { id: 1, en: "Empty", fa: "خالی" },
+                    { id: 2, en: "QC", fa: "QC" }
+                ]: Rectangle {
+                    height: 21px;
+                    y: (parent.height - self.height) / 2;
+                    width: flt-t.preferred-width + 12px;
+                    border-radius: Tokens.is-modern ? 10px : Tokens.radius-xs;
+                    background: root.browse-filter == flt.id ? Tokens.accent-soft : (Tokens.is-modern ? ModernTokens.surface : Tokens.bg-raised);
+                    border-width: 1px;
+                    border-color: root.browse-filter == flt.id ? Tokens.accent-border : Tokens.border-hairline;
+                    flt-t := Text {
+                        text: root.is-persian ? flt.fa : flt.en;
+                        font-family: root.ui-font-family;
+                        font-size: 9.5px;
+                        font-weight: 600;
+                        color: root.browse-filter == flt.id ? Tokens.accent-text : Tokens.text-muted;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    TouchArea {
+                        mouse-cursor: MouseCursor.pointer;
+                        clicked => { root.set-browse-filter(flt.id); }
+                    }
+                }
+                Text { text: "Dur"; font-size: 10px; font-weight: 600; color: Tokens.text-muted; width: 36px; horizontal-alignment: right; vertical-alignment: center; }
+                Text { text: "CPS"; font-size: 10px; font-weight: 600; color: Tokens.text-muted; width: 36px; horizontal-alignment: right; vertical-alignment: center; }
+            }
+        }
+        if !Tokens.is-modern: Rectangle { height: 1px; background: Tokens.border-hairline; }
+
+        // TRUE VIRTUALIZED ListView — instantiates ONLY visible rows (~10-20) even on 10,000-cue files!
+        cue-lv := ListView {
+            vertical-stretch: 1;
+            horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+            vertical-scrollbar-policy: ScrollBarPolicy.as-needed;
+
+            property <int> sync-seq: root.browse-scroll-seq;
+            property <int> applied-seq: -1;
+            changed sync-seq => {
+                if (root.browse-scroll-row >= 0 && self.applied-seq != self.sync-seq) {
+                    self.ensure-row-visible(root.browse-scroll-row, ScrollBehavior.instant);
+                    self.applied-seq = self.sync-seq;
+                }
+            }
+
+            for c in root.cues: Rectangle {
+                width: cue-lv.visible-width;
+                height: ((c.ref-text != ""
+                    ? (root.list-density == 0 ? 64px : (root.list-density == 2 ? 84px : 74px))
+                    : (root.list-density == 0 ? 48px : (root.list-density == 2 ? 66px : 56px)))
+                    + (c.line-count > 1 ? 20px : 0px)) * Tokens.fs;
+                background: c.selected
+                    ? (Tokens.is-modern ? Tokens.accent-soft : Tokens.bg-raised)
+                    : (row-ta.has-hover ? Tokens.bg-card : (Tokens.is-modern ? ModernTokens.surface : Tokens.bg-base));
+                clip: true;
+
+                HorizontalLayout {
+                    padding-left: Tokens.is-modern ? 6px : 0px;
+                    padding-right: Tokens.is-modern ? 6px : 0px;
+                    spacing: Tokens.is-modern ? 6px : 0px;
+
+                    if !root.is-persian: Rectangle {
+                        width: 3px;
+                        background: c.severity >= 3 ? Tokens.qc-err :
+                                    c.severity == 2 ? Tokens.qc-warn :
+                                    c.selected ? Tokens.accent :
+                                    c.severity == 1 ? Tokens.text-muted : transparent;
+                    }
+                    VerticalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        alignment: center;
+                        spacing: root.list-density == 0 ? 2px : 3px;
+                        horizontal-stretch: 1;
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Text {
+                                text: "#" + c.number;
+                                font-size: 11px;
+                                font-weight: c.selected ? 600 : 400;
+                                color: c.selected ? Tokens.accent-text : Tokens.text-muted;
+                                min-width: 34px;
+                                vertical-alignment: center;
+                            }
+                            Text {
+                                text: c.start-tc + " → " + c.end-tc;
+                                font-size: 11px;
+                                color: Tokens.text-secondary;
+                                horizontal-stretch: 1;
+                                min-width: 0px;
+                                overflow: elide;
+                                vertical-alignment: center;
+                            }
+                            if c.has-color: Rectangle {
+                                width: 7px; height: 7px; y: 4px;
+                                border-radius: 4px;
+                                background: c.text-color;
+                                border-width: 1px;
+                                border-color: #00000033;
+                            }
+                            if c.style-badge != "": Rectangle {
+                                height: 15px;
+                                border-radius: 3px;
+                                background: Tokens.pill-bg;
+                                border-width: 1px;
+                                border-color: Tokens.ref-border;
+                                HorizontalLayout {
+                                    padding-left: 4px; padding-right: 4px;
+                                    Text { text: c.style-badge; font-size: 8.5px; font-weight: 600; color: Tokens.ref-label; vertical-alignment: center; }
+                                }
+                            }
+                            if c.has-broken-tags: Rectangle {
+                                height: 15px;
+                                border-radius: 3px;
+                                background: Tokens.qc-err-bg;
+                                HorizontalLayout {
+                                    padding-left: 4px; padding-right: 4px;
+                                    Text { text: "⚠"; font-size: 8.5px; color: Tokens.qc-err-text; vertical-alignment: center; }
+                                }
+                            }
+                            Text { text: c.dur-text; font-size: 10.5px; color: Tokens.text-muted; vertical-alignment: center; }
+                            Text {
+                                text: c.cps-text;
+                                font-size: 11px;
+                                color: c.severity >= 3 ? Tokens.qc-err-text : c.severity == 2 ? Tokens.qc-warn : Tokens.text-muted;
+                                vertical-alignment: center;
+                            }
+                        }
+                        if c.ref-text != "": Text {
+                            text: c.ref-text;
+                            font-size: 11px * Tokens.fs;
+                            color: Tokens.text-secondary;
+                            overflow: elide;
+                            horizontal-alignment: left;
+                        }
+                        Text {
+                            text: c.text != "" ? c.text : (root.is-persian ? "— در انتظار ترجمه —" : "— awaiting translation —");
+                            font-family: c.text != "" ? c.font-family : root.ui-font-family;
+                            font-italic: c.text != "" && c.is-italic;
+                            font-weight: (c.text != "" && c.is-bold) ? 700 : 400;
+                            font-size: (root.list-density == 2 ? 14.5px : (root.list-density == 0 ? 12.5px : 13.5px)) * Tokens.fs;
+                            color: c.text != "" ? (c.has-color ? c.text-color : Tokens.text-primary) : Tokens.text-muted;
+                            overflow: elide;
+                            horizontal-alignment: c.text != "" ? (c.is-rtl ? right : left) : (root.is-persian ? right : left);
+                        }
+                    }
+                    if root.is-persian: Rectangle {
+                        width: 3px;
+                        background: c.severity >= 3 ? Tokens.qc-err :
+                                    c.severity == 2 ? Tokens.qc-warn :
+                                    c.selected ? Tokens.accent :
+                                    c.severity == 1 ? Tokens.text-muted : transparent;
+                    }
+                }
+                Rectangle { y: parent.height - 1px; height: 1px; width: parent.width; background: Tokens.border-hairline; }
+                row-ta := TouchArea {
+                    clicked => { root.select-cue(c.id); }
+                }
+            }
+        }
+    }
+}
+
+// =========================================================================
+// PANE 1: DESKTOP VIDEO STAGE + TRANSPORT CONTROLS
+// =========================================================================
+component DesktopVideoPane inherits Rectangle {
+    in property <bool> is-persian: false;
+    in property <string> ui-font-family: "";
+    in property <image> video-frame-image;
+    in property <bool> has-video-frame: false;
+    in property <bool> video-is-online: false;
+    in property <bool> video-online-seekable: true;
+    in property <string> video-online-status-label: "";
+    in property <[OverlayCueData]> overlay-top-cues;
+    in property <[OverlayCueData]> overlay-mid-cues;
+    in property <[OverlayCueData]> overlay-bot-cues;
+    in property <[OverlayCueData]> overlay-pos-cues;
+    in property <int> overlay-overlap-count: 0;
+    in property <bool> rtl-player-punct-preview: false;
+    in property <float> overlay-font-scale: 1.0;
+    in property <int> overlay-bg-style: 0;
+    in property <bool> is-playing: false;
+    in property <int> audio-volume-pct: 100;
+    in property <bool> audio-muted: false;
+    in property <string> playback-speed-label: "1.0x";
+    in property <string> playhead-tc: "00:00.000";
+
+    callback open-import();
+    callback rewind-2s();
+    callback toggle-play();
+    callback play-active-cue();
+    callback cycle-speed();
+    callback toggle-mute();
+    callback step-volume(int);
+
+    background: #06070a;
+    clip: true;
+
+    VerticalLayout {
+        // Video Canvas
+        Rectangle {
+            vertical-stretch: 1;
+            background: #06070a;
+            clip: true;
+
+            if root.has-video-frame: Image {
+                width: parent.width;
+                height: parent.height;
+                source: root.video-frame-image;
+                image-fit: contain;
+            }
+
+            if !root.has-video-frame: VerticalLayout {
+                alignment: center;
+                spacing: 8px;
+                Text {
+                    text: root.is-persian ? "ویدیویی انتخاب نشده است" : "No video attached";
+                    font-family: root.ui-font-family;
+                    font-size: 12.5px;
+                    font-weight: 500;
+                    color: Tokens.text-muted;
+                    horizontal-alignment: center;
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    Rectangle {
+                        height: 30px;
+                        width: att-v-txt.preferred-width + 24px;
+                        border-radius: Tokens.is-modern ? 15px : Tokens.radius-sm;
+                        background: Tokens.accent-soft;
+                        border-width: 1px;
+                        border-color: Tokens.accent-border;
+                        att-v-txt := Text {
+                            text: root.is-persian ? "+ باز کردن ویدیو یا لینک آنلاین" : "+ Open Video or Online Link";
+                            font-family: root.ui-font-family;
+                            font-size: 11px;
+                            font-weight: 600;
+                            color: Tokens.accent-text;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        TouchArea {
+                            mouse-cursor: MouseCursor.pointer;
+                            clicked => { root.open-import(); }
+                        }
+                    }
+                }
+            }
+
+            VideoSubtitleOverlay {
+                width: parent.width;
+                height: parent.height;
+                top-cues: root.overlay-top-cues;
+                mid-cues: root.overlay-mid-cues;
+                bot-cues: root.overlay-bot-cues;
+                pos-cues: root.overlay-pos-cues;
+                overlap-count: root.overlay-overlap-count;
+                video-is-online: root.video-is-online;
+                rtl-player-punct-preview: root.rtl-player-punct-preview;
+                is-persian: root.is-persian;
+                ui-font-family: root.ui-font-family;
+                font-size: 14px * root.overlay-font-scale;
+                bg-style: root.overlay-bg-style;
+            }
+
+            if root.video-is-online: Rectangle {
+                x: 8px; y: 8px;
+                width: ob-desk.preferred-width;
+                height: 20px;
+                ob-desk := HorizontalLayout {
+                    spacing: 5px;
+                    alignment: start;
+                    Rectangle {
+                        width: ob-desk-t.preferred-width + 28px;
+                        height: 20px; border-radius: 10px;
+                        background: #0b1118e0; border-width: 1px; border-color: #38bdf866;
+                        HorizontalLayout {
+                            padding-left: 7px; padding-right: 8px; spacing: 5px;
+                            Rectangle { width: 6px; height: 6px; y: 7px; border-radius: 3px; background: #38bdf8; }
+                            ob-desk-t := Text { text: root.video-online-status-label; font-family: root.ui-font-family; font-size: 9.5px; font-weight: 600; color: #bae6fd; vertical-alignment: center; }
+                        }
+                    }
+                    if !root.video-online-seekable: Rectangle {
+                        width: ob-desk-ns.preferred-width + 14px;
+                        height: 20px; border-radius: 10px;
+                        background: #271a07e0; border-width: 1px; border-color: #f59e0b66;
+                        HorizontalLayout {
+                            padding-left: 7px; padding-right: 7px;
+                            ob-desk-ns := Text { text: root.is-persian ? "بدون Seek" : "No Seek"; font-family: root.ui-font-family; font-size: 9px; font-weight: 600; color: #fcd34d; vertical-alignment: center; }
+                        }
+                    }
+                }
+            }
+        }
+
+        if !Tokens.is-modern: Rectangle { height: 1px; background: Tokens.border-hairline; }
+
+        // Transport Strip
+        Rectangle {
+            height: 36px;
+            background: Tokens.is-modern ? ModernTokens.surface : Tokens.bg-deep;
+            HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+                spacing: 5px;
+
+                Rectangle {
+                    width: 42px; height: 26px; y: 5px;
+                    border-radius: Tokens.is-modern ? 13px : Tokens.radius-xs;
+                    background: Tokens.is-modern ? ModernTokens.quiet-fill : Tokens.bg-raised;
+                    HorizontalLayout {
+                        alignment: center; spacing: 2px;
+                        RewindIcon { width: 12px; height: 12px; y: 7px; icon-color: Tokens.text-secondary; }
+                        Text { text: "2s"; font-size: 10px; color: Tokens.text-secondary; vertical-alignment: center; }
+                    }
+                    TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { root.rewind-2s(); } }
+                }
+
+                Rectangle {
+                    width: 44px; height: 26px; y: 5px;
+                    border-radius: Tokens.is-modern ? 13px : Tokens.radius-xs;
+                    background: root.is-playing ? Tokens.accent-action : Tokens.text-primary;
+                    if !root.is-playing: PlayIcon { width: 12px; height: 12px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.text-on-primary; }
+                    if root.is-playing: PauseIcon { width: 12px; height: 12px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.on-accent; }
+                    TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { root.toggle-play(); } }
+                }
+
+                Rectangle {
+                    width: 62px; height: 26px; y: 5px;
+                    border-radius: Tokens.is-modern ? 13px : Tokens.radius-xs;
+                    background: Tokens.is-modern ? ModernTokens.quiet-fill : Tokens.bg-raised;
+                    clip: true;
+                    Text {
+                        x: 4px; width: parent.width - 8px; height: parent.height;
+                        text: root.is-persian ? "پخش خط" : "Play Cue";
+                        font-family: root.ui-font-family;
+                        font-size: 10px;
+                        color: Tokens.text-primary;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { root.play-active-cue(); } }
+                }
+
+                Rectangle {
+                    width: 42px; height: 26px; y: 5px;
+                    border-radius: Tokens.is-modern ? 13px : Tokens.radius-xs;
+                    background: root.playback-speed-label != "1.0x" ? Tokens.accent-soft : (Tokens.is-modern ? ModernTokens.quiet-fill : Tokens.bg-raised);
+                    Text {
+                        text: root.playback-speed-label;
+                        font-size: 10px;
+                        font-weight: root.playback-speed-label != "1.0x" ? 600 : 400;
+                        color: root.playback-speed-label != "1.0x" ? Tokens.accent-text : Tokens.text-secondary;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { root.cycle-speed(); } }
+                }
+
+                Rectangle {
+                    width: 26px; height: 26px; y: 5px;
+                    border-radius: Tokens.is-modern ? 13px : Tokens.radius-xs;
+                    background: root.audio-muted ? Tokens.qc-err-bg : (Tokens.is-modern ? ModernTokens.quiet-fill : Tokens.bg-raised);
+                    VolumeIcon {
+                        width: 14px; height: 14px; x: 6px; y: 6px;
+                        muted: root.audio-muted;
+                        icon-color: root.audio-muted ? Tokens.qc-err-text : Tokens.text-secondary;
+                    }
+                    TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { root.toggle-mute(); } }
+                }
+
+                Rectangle {
+                    width: 20px; height: 24px; y: 6px;
+                    border-radius: Tokens.is-modern ? 12px : Tokens.radius-xs;
+                    background: Tokens.is-modern ? ModernTokens.quiet-fill : Tokens.bg-raised;
+                    Text { text: "−"; font-size: 11px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
+                    TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { root.step-volume(-15); } }
+                }
+
+                Text {
+                    text: root.audio-muted ? "0%" : (root.audio-volume-pct + "%");
+                    font-size: 9.5px;
+                    color: Tokens.text-muted;
+                    vertical-alignment: center;
+                    width: 28px;
+                    horizontal-alignment: center;
+                }
+
+                Rectangle {
+                    width: 20px; height: 24px; y: 6px;
+                    border-radius: Tokens.is-modern ? 12px : Tokens.radius-xs;
+                    background: Tokens.is-modern ? ModernTokens.quiet-fill : Tokens.bg-raised;
+                    Text { text: "+"; font-size: 11px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
+                    TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { root.step-volume(15); } }
+                }
+
+                Text {
+                    text: root.playhead-tc;
+                    font-size: 10.5px;
+                    font-weight: 500;
+                    color: root.is-playing ? Tokens.accent-text : Tokens.text-muted;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    horizontal-alignment: right;
+                    overflow: elide;
+                }
+            }
+        }
+    }
+}
+
+// =========================================================================
+// PANE 2: DESKTOP CUE TEXT, TIMING & STYLING EDITOR
+// =========================================================================
+component DesktopEditorPane inherits Rectangle {
+    in property <bool> is-persian: false;
+    in property <string> ui-font-family: "";
+    in property <string> active-font-family: "Vazirmatn";
+    in property <bool> active-is-rtl: false;
+    in property <int> sub-dir-mode: 0;
+    in property <bool> lock-timing: false;
+    in property <bool> editor-auto-correct: false;
+    in property <bool> rtl-player-punct-preview: false;
+    in property <bool> spotting-armed: false;
+    in property <int> active-cue-id: 0;
+    in-out property <string> active-text: "";
+    in property <string> active-player-preview: "";
+    in property <string> active-ref-single-line: "";
+    in property <bool> active-has-color: false;
+    in property <color> active-color: #ededed;
+    in property <string> active-color-hex: "";
+    in property <bool> active-is-italic: false;
+    in property <bool> active-is-bold: false;
+    in property <int> active-align: 2;
+    in property <string> active-align-label: "\\an2";
+    in property <bool> active-has-ass-fx: false;
+    in property <string> active-ass-style-name: "";
+    in property <bool> active-is-multi-span: false;
+    in property <bool> active-has-broken-tags: false;
+    in property <bool> active-raw-mode: false;
+    in property <string> active-tc-range: "00:00:00,000 → 00:00:00,000";
+    in property <string> active-cps-label: "CPS 0.0/17 · 0/42";
+    in property <float> active-vu-percent: 0;
+    in property <int> active-severity: 0;
+
+    callback text-edited(string);
+    callback set-active-color(string);
+    callback set-active-align(int);
+    callback toggle-raw-mode();
+    callback fix-active-tags();
+    callback clear-active-styles();
+    callback open-styles-sheet();
+    callback nudge-start(int);
+    callback nudge-end(int);
+    callback set-start-playhead();
+    callback set-end-playhead();
+    callback mark-spot-toggle();
+    callback insert-zwnj();
+    callback auto-balance();
+    callback split-cue();
+    callback cycle-sub-dir();
+
+    background: Tokens.is-modern ? ModernTokens.surface : Tokens.bg-base;
+    clip: true;
+
+    VerticalLayout {
+        // Telemetry Row
+        Rectangle {
+            height: 28px;
+            background: Tokens.is-modern ? ModernTokens.surface : Tokens.bg-base;
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 10px;
+                spacing: 8px;
+                Text {
+                    text: root.active-tc-range;
+                    font-size: 11px;
+                    color: Tokens.text-secondary;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    overflow: elide;
+                }
+                Text {
+                    text: root.active-cps-label;
+                    font-size: 11px;
+                    font-weight: 500;
+                    color: root.active-severity >= 3 ? Tokens.qc-err-text :
+                           root.active-severity == 2 ? Tokens.qc-warn : Tokens.accent-text;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
+        CpsVuMeter {
+            vu-percent: root.active-vu-percent;
+            severity: root.active-severity;
+        }
+
+        if root.active-ref-single-line != "": Rectangle {
+            height: 30px;
+            background: Tokens.is-modern ? Tokens.ref-bg : Tokens.bg-deep;
+            clip: true;
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 10px;
+                Text {
+                    text: root.active-ref-single-line;
+                    font-size: 11.5px;
+                    color: Tokens.is-modern ? Tokens.text-primary : Tokens.text-secondary;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+        }
+
+        // Tag-Shielded Style Chips Bar
+        Rectangle {
+            background: Tokens.is-modern ? ModernTokens.surface : Tokens.bg-deep;
+            VerticalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+                padding-top: 4px;
+                padding-bottom: 4px;
+                CueStyleBar {
+                    is-persian: root.is-persian;
+                    ui-font-family: root.ui-font-family;
+                    has-color: root.active-has-color;
+                    active-color: root.active-color;
+                    active-color-hex: root.active-color-hex;
+                    active-align: root.active-align;
+                    active-align-label: root.active-align-label;
+                    has-ass-fx: root.active-has-ass-fx;
+                    ass-style-name: root.active-ass-style-name;
+                    is-multi-span: root.active-is-multi-span;
+                    has-broken-tags: root.active-has-broken-tags;
+                    raw-mode: root.active-raw-mode;
+                    set-color(h) => { root.set-active-color(h); }
+                    set-align(a) => { root.set-active-align(a); }
+                    toggle-raw-mode => { root.toggle-raw-mode(); }
+                    fix-broken-tags => { root.fix-active-tags(); }
+                    clear-styles => { root.clear-active-styles(); }
+                    open-styles-sheet => { root.open-styles-sheet(); }
+                }
+            }
+        }
+
+        // Active Cue Multi-Line TextInput
+        Rectangle {
+            vertical-stretch: 1;
+            min-height: 54px;
+            background: Tokens.is-modern ? ModernTokens.surface : Tokens.bg-card;
+            VerticalLayout {
+                padding-left: Tokens.is-modern ? 8px : 0px;
+                padding-right: Tokens.is-modern ? 8px : 0px;
+                padding-bottom: Tokens.is-modern ? 4px : 0px;
+                Rectangle {
+                    vertical-stretch: 1;
+                    border-radius: Tokens.is-modern ? ModernTokens.r-inner : 0px;
+                    background: Tokens.is-modern ? ModernTokens.canvas : Tokens.bg-card;
+                    border-width: 1px;
+                    border-color: root.active-raw-mode ? Tokens.accent-border : Tokens.border-hairline;
+                    clip: true;
+
+                    desk-edit-flick := Flickable {
+                        x: 10px;
+                        y: 8px;
+                        width: parent.width - 20px;
+                        height: parent.height - 16px;
+                        content-width: self.width;
+                        content-height: Math.max(self.height, desk-edit-input.preferred-height);
+                        property <int> cue-watch: root.active-cue-id;
+                        changed cue-watch => { self.content-y = 0px; }
+
+                        desk-edit-input := TextInput {
+                            width: parent.width;
+                            height: Math.max(parent.height, self.preferred-height);
+                            text <=> root.active-text;
+                            font-family: root.active-raw-mode ? "" : root.active-font-family;
+                            font-italic: !root.active-raw-mode && root.active-is-italic;
+                            font-weight: (!root.active-raw-mode && root.active-is-bold) ? 700 : 400;
+                            color: (!root.active-raw-mode && root.active-has-color) ? root.active-color : Tokens.text-primary;
+                            font-size: (root.active-raw-mode ? 13px : 15px) * Tokens.fs;
+                            single-line: false;
+                            wrap: word-wrap;
+                            input-method-hints: {
+                                capitalization: root.active-raw-mode ? CapitalizationMode.none : CapitalizationMode.sentences,
+                                auto-correct: !root.active-raw-mode && root.editor-auto-correct,
+                                auto-complete: !root.active-raw-mode && root.editor-auto-correct,
+                            };
+                            horizontal-alignment: root.active-raw-mode ? left : (root.active-is-rtl ? right : left);
+                            cursor-position-changed(cpos) => {
+                                if (cpos.y + desk-edit-flick.content-y < 0px) {
+                                    desk-edit-flick.content-y = Math.min(0px, -cpos.y);
+                                } else if (cpos.y + desk-edit-flick.content-y > desk-edit-flick.height - 24px) {
+                                    desk-edit-flick.content-y = Math.min(
+                                        0px,
+                                        Math.max(desk-edit-flick.height - self.height, desk-edit-flick.height - cpos.y - 24px)
+                                    );
+                                }
+                            }
+                            edited => { root.text-edited(self.text); }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Optional 99% Player RTL Preview
+        if root.rtl-player-punct-preview && root.active-player-preview != "": Rectangle {
+            background: Tokens.is-modern ? ModernTokens.quiet-fill : Tokens.bg-deep;
+            border-width: Tokens.is-modern ? 0px : 1px;
+            border-color: Tokens.chip-ok-border;
+            height: desk-pp-col.preferred-height;
+            clip: true;
+            desk-pp-col := VerticalLayout {
+                padding-left: 10px; padding-right: 10px;
+                padding-top: 4px; padding-bottom: 5px;
+                spacing: 2px;
+                Text {
+                    text: root.is-persian ? "نمای واقعی در پلیرها:" : "Player render preview:";
+                    font-family: root.ui-font-family;
+                    font-size: 9.5px;
+                    font-weight: 500;
+                    color: Tokens.accent-text;
+                    horizontal-alignment: root.is-persian ? right : left;
+                }
+                Text {
+                    text: root.active-player-preview;
+                    font-family: root.active-font-family;
+                    font-italic: root.active-is-italic;
+                    font-weight: root.active-is-bold ? 700 : 400;
+                    font-size: 13px;
+                    color: root.active-has-color ? root.active-color : Tokens.text-primary;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
+        // Fine-Timing & Mark In/Out Strip (F9 / F10 / F11)
+        Rectangle {
+            height: 30px;
+            background: Tokens.is-modern ? ModernTokens.surface : Tokens.bg-base;
+            opacity: root.lock-timing ? 0.45 : 1.0;
+            HorizontalLayout {
+                padding-left: 8px; padding-right: 8px; spacing: 4px;
+                Rectangle {
+                    width: 34px; height: 22px; y: 4px;
+                    border-radius: Tokens.is-modern ? 11px : Tokens.radius-xs;
+                    background: Tokens.is-modern ? ModernTokens.quiet-fill : Tokens.bg-raised;
+                    Text { text: "-100"; font-size: 9.5px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
+                    TouchArea { enabled: !root.lock-timing; mouse-cursor: MouseCursor.pointer; clicked => { root.nudge-start(-100); } }
+                }
+                Rectangle {
+                    width: 32px; height: 22px; y: 4px;
+                    border-radius: Tokens.is-modern ? 11px : Tokens.radius-xs;
+                    background: Tokens.accent-soft; border-width: 1px; border-color: Tokens.accent-border;
+                    Text { text: "In"; font-size: 10px; font-weight: 600; color: Tokens.accent-text; horizontal-alignment: center; vertical-alignment: center; }
+                    TouchArea { enabled: !root.lock-timing; mouse-cursor: MouseCursor.pointer; clicked => { root.set-start-playhead(); } }
+                }
+                Rectangle {
+                    width: 34px; height: 22px; y: 4px;
+                    border-radius: Tokens.is-modern ? 11px : Tokens.radius-xs;
+                    background: Tokens.is-modern ? ModernTokens.quiet-fill : Tokens.bg-raised;
+                    Text { text: "+100"; font-size: 9.5px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
+                    TouchArea { enabled: !root.lock-timing; mouse-cursor: MouseCursor.pointer; clicked => { root.nudge-start(100); } }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Rectangle {
+                    width: 72px; height: 22px; y: 4px;
+                    border-radius: Tokens.is-modern ? 11px : Tokens.radius-xs;
+                    background: root.spotting-armed ? Tokens.qc-err-bg : (Tokens.is-modern ? ModernTokens.quiet-fill : Tokens.bg-raised);
+                    border-width: 1px; border-color: root.spotting-armed ? Tokens.qc-err : Tokens.border-hairline;
+                    Text {
+                        text: root.spotting-armed ? "End (F11)" : "Mark (F11)";
+                        font-size: 9.5px; font-weight: 600;
+                        color: root.spotting-armed ? Tokens.qc-err-text : Tokens.text-primary;
+                        horizontal-alignment: center; vertical-alignment: center;
+                    }
+                    TouchArea { enabled: !root.lock-timing; mouse-cursor: MouseCursor.pointer; clicked => { root.mark-spot-toggle(); } }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Rectangle {
+                    width: 34px; height: 22px; y: 4px;
+                    border-radius: Tokens.is-modern ? 11px : Tokens.radius-xs;
+                    background: Tokens.is-modern ? ModernTokens.quiet-fill : Tokens.bg-raised;
+                    Text { text: "-100"; font-size: 9.5px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
+                    TouchArea { enabled: !root.lock-timing; mouse-cursor: MouseCursor.pointer; clicked => { root.nudge-end(-100); } }
+                }
+                Rectangle {
+                    width: 34px; height: 22px; y: 4px;
+                    border-radius: Tokens.is-modern ? 11px : Tokens.radius-xs;
+                    background: Tokens.accent-soft; border-width: 1px; border-color: Tokens.accent-border;
+                    Text { text: "Out"; font-size: 10px; font-weight: 600; color: Tokens.accent-text; horizontal-alignment: center; vertical-alignment: center; }
+                    TouchArea { enabled: !root.lock-timing; mouse-cursor: MouseCursor.pointer; clicked => { root.set-end-playhead(); } }
+                }
+                Rectangle {
+                    width: 34px; height: 22px; y: 4px;
+                    border-radius: Tokens.is-modern ? 11px : Tokens.radius-xs;
+                    background: Tokens.is-modern ? ModernTokens.quiet-fill : Tokens.bg-raised;
+                    Text { text: "+100"; font-size: 9.5px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
+                    TouchArea { enabled: !root.lock-timing; mouse-cursor: MouseCursor.pointer; clicked => { root.nudge-end(100); } }
+                }
+            }
+        }
+
+        // Quick Action Strip (ZWNJ / Balance / Split / Direction)
+        Rectangle {
+            height: 38px;
+            background: Tokens.is-modern ? ModernTokens.surface : Tokens.bg-deep;
+            HorizontalLayout {
+                padding-left: 8px; padding-right: 8px; spacing: 6px;
+                Rectangle {
+                    width: 56px; height: 28px; y: 5px;
+                    border-radius: Tokens.is-modern ? 14px : Tokens.radius-xs;
+                    background: Tokens.is-modern ? ModernTokens.quiet-fill : Tokens.bg-raised;
+                    Text { text: "ZWNJ"; font-size: 10.5px; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; }
+                    TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { root.insert-zwnj(); } }
+                }
+                Rectangle {
+                    width: 66px; height: 28px; y: 5px;
+                    border-radius: Tokens.is-modern ? 14px : Tokens.radius-xs;
+                    background: Tokens.is-modern ? ModernTokens.quiet-fill : Tokens.bg-raised;
+                    Text { text: root.is-persian ? "تراز" : "Balance"; font-family: root.ui-font-family; font-size: 10.5px; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; }
+                    TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { root.auto-balance(); } }
+                }
+                Rectangle {
+                    width: 58px; height: 28px; y: 5px;
+                    border-radius: Tokens.is-modern ? 14px : Tokens.radius-xs;
+                    background: Tokens.is-modern ? ModernTokens.quiet-fill : Tokens.bg-raised;
+                    opacity: root.lock-timing ? 0.42 : 1.0;
+                    Text { text: root.is-persian ? "تقسیم" : "Split"; font-family: root.ui-font-family; font-size: 10.5px; color: Tokens.text-primary; horizontal-alignment: center; vertical-alignment: center; }
+                    TouchArea { enabled: !root.lock-timing; mouse-cursor: MouseCursor.pointer; clicked => { root.split-cue(); } }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Rectangle {
+                    width: 52px; height: 28px; y: 5px;
+                    border-radius: Tokens.is-modern ? 14px : Tokens.radius-xs;
+                    background: Tokens.is-modern ? Tokens.accent-soft : Tokens.bg-raised;
+                    border-width: 1px; border-color: Tokens.is-modern ? Tokens.accent-border : Tokens.border-hairline;
+                    Text {
+                        text: root.sub-dir-mode == 1 ? "RTL" : root.sub-dir-mode == 2 ? "LTR" : "Auto";
+                        font-size: 10.5px; font-weight: 600;
+                        color: Tokens.is-modern ? Tokens.accent-text : Tokens.text-primary;
+                        horizontal-alignment: center; vertical-alignment: center;
+                    }
+                    TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { root.cycle-sub-dir(); } }
+                }
+            }
+        }
+    }
+}
+
+// =========================================================================
+// REUSABLE SLOT HOST (Renders whichever pane 0..3 is assigned + Drop Highlight)
+// =========================================================================
+component DesktopPaneSlot inherits Rectangle {
+    in property <int> slot-index: 0;
+    in property <int> pane-kind: 0; // 0=List, 1=Video, 2=Editor, 3=Waveform
+    in property <bool> show-swap-h: true;
+    in property <bool> show-swap-v: true;
+    in property <bool> is-drag-source: false;
+    in property <bool> is-drop-target: false;
+    in property <string> drop-banner-text: "";
+
+    in property <bool> is-persian: false;
+    in property <string> ui-font-family: "";
+    in property <string> active-font-family: "Vazirmatn";
+    in property <bool> active-is-rtl: false;
+    in property <int> sub-dir-mode: 0;
+    in property <int> list-density: 1;
+    in property <int> browse-filter: 0;
+    in property <[CueRowData]> cues;
+    in property <int> browse-scroll-row: -1;
+    in property <int> browse-scroll-seq: 0;
+    in property <bool> lock-timing: false;
+    in property <bool> editor-auto-correct: false;
+    in property <bool> rtl-player-punct-preview: false;
+    in property <bool> spotting-armed: false;
+    in property <int> active-cue-id: 0;
+    in-out property <string> active-text: "";
+    in property <string> active-player-preview: "";
+    in property <string> active-ref-single-line: "";
+    in property <bool> active-has-color: false;
+    in property <color> active-color: #ededed;
+    in property <string> active-color-hex: "";
+    in property <bool> active-is-italic: false;
+    in property <bool> active-is-bold: false;
+    in property <int> active-align: 2;
+    in property <string> active-align-label: "\\an2";
+    in property <bool> active-has-ass-fx: false;
+    in property <string> active-ass-style-name: "";
+    in property <bool> active-is-multi-span: false;
+    in property <bool> active-has-broken-tags: false;
+    in property <bool> active-raw-mode: false;
+    in property <string> active-tc-range: "";
+    in property <string> active-cps-label: "";
+    in property <float> active-vu-percent: 0;
+    in property <int> active-severity: 0;
+    in property <image> video-frame-image;
+    in property <bool> has-video-frame: false;
+    in property <bool> video-is-online: false;
+    in property <bool> video-online-seekable: true;
+    in property <string> video-online-status-label: "";
+    in property <[OverlayCueData]> overlay-top-cues;
+    in property <[OverlayCueData]> overlay-mid-cues;
+    in property <[OverlayCueData]> overlay-bot-cues;
+    in property <[OverlayCueData]> overlay-pos-cues;
+    in property <int> overlay-overlap-count: 0;
+    in property <float> overlay-font-scale: 1.0;
+    in property <int> overlay-bg-style: 0;
+    in property <bool> is-playing: false;
+    in property <int> audio-volume-pct: 100;
+    in property <bool> audio-muted: false;
+    in property <string> playback-speed-label: "1.0x";
+    in property <string> playhead-tc: "00:00.000";
+    in property <image> waveform-image;
+    in property <[RulerTickData]> ruler-ticks;
+    in property <[WaveformBlockLabel]> block-labels;
+    in property <bool> has-waveform: false;
+    in property <bool> online-wf-enabled: true;
+    in property <bool> online-wf-loading: false;
+    in property <float> playhead-ratio: 0.5;
+    in property <float> waveform-scroll-ratio: 0.0;
+    in property <float> waveform-thumb-ratio: 0.12;
+    in property <string> zoom-label: "1.0x";
+    in property <bool> snap-cut: true;
+    in property <bool> snap-vad: true;
+
+    callback drag-start(int, length, length);
+    callback drag-move(length, length);
+    callback drag-end();
+    callback drag-cancel();
+    callback swap-h(int);
+    callback swap-v(int);
+
+    callback set-browse-filter(int);
+    callback select-cue(int);
+    callback open-import();
+    callback rewind-2s();
+    callback toggle-play();
+    callback play-active-cue();
+    callback cycle-speed();
+    callback toggle-mute();
+    callback step-volume(int);
+    callback text-edited(string);
+    callback set-active-color(string);
+    callback set-active-align(int);
+    callback toggle-raw-mode();
+    callback fix-active-tags();
+    callback clear-active-styles();
+    callback open-styles-sheet();
+    callback nudge-start(int);
+    callback nudge-end(int);
+    callback set-start-playhead();
+    callback set-end-playhead();
+    callback mark-spot-toggle();
+    callback insert-zwnj();
+    callback auto-balance();
+    callback split-cue();
+    callback cycle-sub-dir();
+    callback toggle-online-waveform();
+    callback zoom-in();
+    callback zoom-out();
+    callback toggle-snap-cut();
+    callback toggle-snap-vad();
+    callback scrub-ratio(float);
+    callback scroll-timeline(float);
+    callback scroll-timeline-down();
+    callback scroll-timeline-up();
+    callback waveform-down(float, float);
+    callback waveform-move(float);
+    callback waveform-up();
+    callback waveform-cancel();
+    callback waveform-resized(int, int);
+
+    private property <string> pane-title: root.pane-kind == 0
+        ? (root.is-persian ? "فهرست خطوط" : "Subtitle List")
+        : (root.pane-kind == 1
+            ? (root.is-persian ? "پیش‌نمایش ویدیو" : "Video Preview")
+            : (root.pane-kind == 2
+                ? (root.is-persian ? "ویرایشگر خط" : "Cue Editor")
+                : (root.is-persian ? "موج صدا و تایم‌لاین" : "Audio Waveform")));
+
+    border-radius: Tokens.is-modern ? ModernTokens.r-panel : 0px;
+    background: Tokens.is-modern ? ModernTokens.surface : Tokens.bg-base;
+    border-width: root.is-drop-target ? 2px : 1px;
+    border-color: root.is-drop-target
+        ? Tokens.accent
+        : (Tokens.is-modern ? ModernTokens.card-rim : Tokens.border-hairline);
+    opacity: root.is-drag-source ? 0.65 : 1.0;
+    clip: true;
+
+    VerticalLayout {
+        PaneDockHeader {
+            title: root.pane-title;
+            ui-font-family: root.ui-font-family;
+            is-persian: root.is-persian;
+            dragging-this: root.is-drag-source;
+            show-swap-h: root.show-swap-h;
+            show-swap-v: root.show-swap-v;
+            drag-start(ax, ay) => { root.drag-start(root.slot-index, ax, ay); }
+            drag-move(ax, ay) => { root.drag-move(ax, ay); }
+            drag-end => { root.drag-end(); }
+            drag-cancel => { root.drag-cancel(); }
+            swap-h => { root.swap-h(root.slot-index); }
+            swap-v => { root.swap-v(root.slot-index); }
+        }
+
+        if root.pane-kind == 0: DesktopCueListPane {
+            vertical-stretch: 1;
+            is-persian: root.is-persian;
+            ui-font-family: root.ui-font-family;
+            list-density: root.list-density;
+            browse-filter: root.browse-filter;
+            cues: root.cues;
+            browse-scroll-row: root.browse-scroll-row;
+            browse-scroll-seq: root.browse-scroll-seq;
+            set-browse-filter(f) => { root.set-browse-filter(f); }
+            select-cue(id) => { root.select-cue(id); }
+        }
+
+        if root.pane-kind == 1: DesktopVideoPane {
+            vertical-stretch: 1;
+            is-persian: root.is-persian;
+            ui-font-family: root.ui-font-family;
+            video-frame-image: root.video-frame-image;
+            has-video-frame: root.has-video-frame;
+            video-is-online: root.video-is-online;
+            video-online-seekable: root.video-online-seekable;
+            video-online-status-label: root.video-online-status-label;
+            overlay-top-cues: root.overlay-top-cues;
+            overlay-mid-cues: root.overlay-mid-cues;
+            overlay-bot-cues: root.overlay-bot-cues;
+            overlay-pos-cues: root.overlay-pos-cues;
+            overlay-overlap-count: root.overlay-overlap-count;
+            rtl-player-punct-preview: root.rtl-player-punct-preview;
+            overlay-font-scale: root.overlay-font-scale;
+            overlay-bg-style: root.overlay-bg-style;
+            is-playing: root.is-playing;
+            audio-volume-pct: root.audio-volume-pct;
+            audio-muted: root.audio-muted;
+            playback-speed-label: root.playback-speed-label;
+            playhead-tc: root.playhead-tc;
+            open-import => { root.open-import(); }
+            rewind-2s => { root.rewind-2s(); }
+            toggle-play => { root.toggle-play(); }
+            play-active-cue => { root.play-active-cue(); }
+            cycle-speed => { root.cycle-speed(); }
+            toggle-mute => { root.toggle-mute(); }
+            step-volume(d) => { root.step-volume(d); }
+        }
+
+        if root.pane-kind == 2: DesktopEditorPane {
+            vertical-stretch: 1;
+            is-persian: root.is-persian;
+            ui-font-family: root.ui-font-family;
+            active-font-family: root.active-font-family;
+            active-is-rtl: root.active-is-rtl;
+            sub-dir-mode: root.sub-dir-mode;
+            lock-timing: root.lock-timing;
+            editor-auto-correct: root.editor-auto-correct;
+            rtl-player-punct-preview: root.rtl-player-punct-preview;
+            spotting-armed: root.spotting-armed;
+            active-cue-id: root.active-cue-id;
+            active-text <=> root.active-text;
+            active-player-preview: root.active-player-preview;
+            active-ref-single-line: root.active-ref-single-line;
+            active-has-color: root.active-has-color;
+            active-color: root.active-color;
+            active-color-hex: root.active-color-hex;
+            active-is-italic: root.active-is-italic;
+            active-is-bold: root.active-is-bold;
+            active-align: root.active-align;
+            active-align-label: root.active-align-label;
+            active-has-ass-fx: root.active-has-ass-fx;
+            active-ass-style-name: root.active-ass-style-name;
+            active-is-multi-span: root.active-is-multi-span;
+            active-has-broken-tags: root.active-has-broken-tags;
+            active-raw-mode: root.active-raw-mode;
+            active-tc-range: root.active-tc-range;
+            active-cps-label: root.active-cps-label;
+            active-vu-percent: root.active-vu-percent;
+            active-severity: root.active-severity;
+            text-edited(t) => { root.text-edited(t); }
+            set-active-color(h) => { root.set-active-color(h); }
+            set-active-align(a) => { root.set-active-align(a); }
+            toggle-raw-mode => { root.toggle-raw-mode(); }
+            fix-active-tags => { root.fix-active-tags(); }
+            clear-active-styles => { root.clear-active-styles(); }
+            open-styles-sheet => { root.open-styles-sheet(); }
+            nudge-start(ms) => { root.nudge-start(ms); }
+            nudge-end(ms) => { root.nudge-end(ms); }
+            set-start-playhead => { root.set-start-playhead(); }
+            set-end-playhead => { root.set-end-playhead(); }
+            mark-spot-toggle => { root.mark-spot-toggle(); }
+            insert-zwnj => { root.insert-zwnj(); }
+            auto-balance => { root.auto-balance(); }
+            split-cue => { root.split-cue(); }
+            cycle-sub-dir => { root.cycle-sub-dir(); }
+        }
+
+        if root.pane-kind == 3: WaveformTimeline {
+            vertical-stretch: 1;
+            waveform-image: root.waveform-image;
+            is-persian: root.is-persian;
+            ui-font-family: root.ui-font-family;
+            is-online: root.video-is-online;
+            has-waveform: root.has-waveform;
+            online-wf-enabled: root.online-wf-enabled;
+            online-wf-loading: root.online-wf-loading;
+            ruler-ticks: root.ruler-ticks;
+            block-labels: root.block-labels;
+            playhead-tc: root.playhead-tc;
+            playhead-ratio: root.playhead-ratio;
+            scroll-ratio: root.waveform-scroll-ratio;
+            thumb-ratio: root.waveform-thumb-ratio;
+            zoom-label: root.zoom-label;
+            snap-cut: root.snap-cut;
+            snap-vad: root.snap-vad;
+            toggle-online-waveform => { root.toggle-online-waveform(); }
+            zoom-in => { root.zoom-in(); }
+            zoom-out => { root.zoom-out(); }
+            toggle-snap-cut => { root.toggle-snap-cut(); }
+            toggle-snap-vad => { root.toggle-snap-vad(); }
+            scrub-ratio(r) => { root.scrub-ratio(r); }
+            scroll-timeline(r) => { root.scroll-timeline(r); }
+            scroll-timeline-down => { root.scroll-timeline-down(); }
+            scroll-timeline-up => { root.scroll-timeline-up(); }
+            waveform-down(rx, ry) => { root.waveform-down(rx, ry); }
+            waveform-move(r) => { root.waveform-move(r); }
+            waveform-up => { root.waveform-up(); }
+            waveform-cancel => { root.waveform-cancel(); }
+            waveform-resized(w, h) => { root.waveform-resized(w, h); }
+        }
+    }
+
+    // Crisp translucent drop-zone veil when dragging another pane over this slot
+    if root.is-drop-target: Rectangle {
+        width: 100%;
+        height: 100%;
+        background: Tokens.accent-soft;
+        opacity: 0.72;
+    }
+    if root.is-drop-target: Rectangle {
+        width: Math.min(parent.width - 24px, drop-pill-txt.preferred-width + 28px);
+        height: 32px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: 16px;
+        background: Tokens.bg-deep;
+        border-width: 1.5px;
+        border-color: Tokens.accent;
+        drop-pill-txt := Text {
+            width: parent.width;
+            height: parent.height;
+            text: root.drop-banner-text;
+            font-family: root.ui-font-family;
+            font-size: 11.5px;
+            font-weight: 600;
+            color: Tokens.accent-text;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+// =========================================================================
+// VIRTUALIZED DESKTOP QC INSPECTOR PANEL (Dockable Left/Right + Resizable)
+// =========================================================================
+export component DesktopQcInspectorPanel inherits Rectangle {
+    in property <bool> is-persian: false;
+    in property <string> ui-font-family: "";
+    in property <int> issue-count: 0;
+    in property <[QcIssueItemData]> qc-issues;
+    in property <bool> show-side-flip: true;
+
+    callback close();
+    callback flip-side();
+    callback jump-to-cue(int);
+
+    border-radius: Tokens.is-modern ? ModernTokens.r-panel : 0px;
+    background: Tokens.is-modern ? ModernTokens.surface : Tokens.bg-card;
+    border-width: Tokens.is-modern ? 1px : 0px;
+    border-color: ModernTokens.card-rim;
+    clip: true;
+
+    VerticalLayout {
+        Rectangle {
+            height: Tokens.is-modern ? 42px : 36px;
+            background: Tokens.is-modern ? ModernTokens.quiet-fill : Tokens.bg-deep;
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 6px;
+                spacing: 4px;
+                Text {
+                    text: (root.is-persian ? "بازرسی کیفیت: " : "QC Inspector: ") + root.issue-count;
+                    font-family: root.ui-font-family;
+                    font-size: 12px;
+                    font-weight: 600;
+                    color: Tokens.text-primary;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    overflow: elide;
+                    horizontal-alignment: root.is-persian ? right : left;
+                }
+                if root.show-side-flip: Rectangle {
+                    width: 26px; height: 24px; y: (parent.height - self.height) / 2;
+                    border-radius: Tokens.is-modern ? 8px : Tokens.radius-xs;
+                    background: flip-ta.has-hover ? Tokens.bg-raised : transparent;
+                    Text { text: "⇄"; font-size: 11px; color: Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
+                    flip-ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { root.flip-side(); } }
+                }
+                Rectangle {
+                    width: 26px; height: 24px; y: (parent.height - self.height) / 2;
+                    border-radius: Tokens.is-modern ? 8px : Tokens.radius-xs;
+                    background: cls-ta.has-hover ? Tokens.bg-raised : transparent;
+                    CloseIcon {
+                        width: 14px; height: 14px;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        icon-color: Tokens.text-secondary;
+                    }
+                    cls-ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { root.close(); } }
+                }
+            }
+        }
+        if !Tokens.is-modern: Rectangle { height: 1px; background: Tokens.border-hairline; }
+
+        qc-lv := ListView {
+            vertical-stretch: 1;
+            horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+            vertical-scrollbar-policy: ScrollBarPolicy.as-needed;
+
+            for iss in root.qc-issues: Rectangle {
+                width: qc-lv.visible-width;
+                height: 52px;
+                background: qrow-ta.has-hover ? Tokens.bg-raised : transparent;
+                HorizontalLayout {
+                    padding-left: Tokens.is-modern ? 6px : 0px;
+                    padding-right: Tokens.is-modern ? 6px : 0px;
+                    Rectangle {
+                        width: 3px;
+                        background: iss.severity >= 3 ? Tokens.qc-err :
+                                    iss.severity == 2 ? Tokens.qc-warn : Tokens.text-muted;
+                    }
+                    VerticalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        alignment: center;
+                        spacing: 2px;
+                        horizontal-stretch: 1;
+                        Text {
+                            text: "#" + iss.cue-number;
+                            font-size: 11px;
+                            font-weight: 600;
+                            color: iss.severity >= 3 ? Tokens.qc-err-text :
+                                   iss.severity == 2 ? Tokens.qc-warn : Tokens.text-secondary;
+                        }
+                        Text {
+                            text: iss.message;
+                            font-family: root.ui-font-family;
+                            font-size: 11.5px;
+                            color: Tokens.text-primary;
+                            horizontal-alignment: root.is-persian ? right : left;
+                            overflow: elide;
+                        }
+                    }
+                }
+                Rectangle { y: parent.height - 1px; height: 1px; width: parent.width; background: Tokens.border-hairline; }
+                qrow-ta := TouchArea {
+                    mouse-cursor: MouseCursor.pointer;
+                    clicked => { root.jump-to-cue(iss.cue-id); }
+                }
+            }
+        }
+    }
+}
+
+// =========================================================================
+// MAIN SUBTITLE-EDIT-GRADE RESIZABLE & DRAG-TO-SWAP DESKTOP WORKSPACE
+// =========================================================================
+export component DesktopWorkspace inherits Rectangle {
+    in property <bool> is-wide-push: false;
+    in property <bool> is-persian: false;
+    in property <string> ui-font-family: "";
+    in property <string> active-font-family: "Vazirmatn";
+    in property <bool> active-is-rtl: false;
+    in property <int> sub-dir-mode: 0;
+    in property <int> list-density: 1;
+    in property <int> browse-filter: 0;
+    in property <[CueRowData]> cues;
+    in property <[QcIssueItemData]> qc-issues;
+    in property <int> issue-count: 0;
+    in property <bool> inspector-open: false;
+    in property <int> browse-scroll-row: -1;
+    in property <int> browse-scroll-seq: 0;
+    in property <bool> lock-timing: false;
+    in property <bool> editor-auto-correct: false;
+    in property <bool> rtl-player-punct-preview: false;
+    in property <bool> spotting-armed: false;
+    in property <int> active-cue-id: 0;
+    in-out property <string> active-text: "";
+    in property <string> active-player-preview: "";
+    in property <string> active-ref-single-line: "";
+    in property <bool> active-has-color: false;
+    in property <color> active-color: #ededed;
+    in property <string> active-color-hex: "";
+    in property <bool> active-is-italic: false;
+    in property <bool> active-is-bold: false;
+    in property <int> active-align: 2;
+    in property <string> active-align-label: "\\an2";
+    in property <bool> active-has-ass-fx: false;
+    in property <string> active-ass-style-name: "";
+    in property <bool> active-is-multi-span: false;
+    in property <bool> active-has-broken-tags: false;
+    in property <bool> active-raw-mode: false;
+    in property <string> active-tc-range: "";
+    in property <string> active-cps-label: "";
+    in property <float> active-vu-percent: 0;
+    in property <int> active-severity: 0;
+    in property <image> video-frame-image;
+    in property <bool> has-video-frame: false;
+    in property <bool> video-is-online: false;
+    in property <bool> video-online-seekable: true;
+    in property <string> video-online-status-label: "";
+    in property <[OverlayCueData]> overlay-top-cues;
+    in property <[OverlayCueData]> overlay-mid-cues;
+    in property <[OverlayCueData]> overlay-bot-cues;
+    in property <[OverlayCueData]> overlay-pos-cues;
+    in property <int> overlay-overlap-count: 0;
+    in property <float> overlay-font-scale: 1.0;
+    in property <int> overlay-bg-style: 0;
+    in property <bool> is-playing: false;
+    in property <int> audio-volume-pct: 100;
+    in property <bool> audio-muted: false;
+    in property <string> playback-speed-label: "1.0x";
+    in property <string> playhead-tc: "00:00.000";
+    in property <image> waveform-image;
+    in property <[RulerTickData]> ruler-ticks;
+    in property <[WaveformBlockLabel]> block-labels;
+    in property <bool> has-waveform: false;
+    in property <bool> online-wf-enabled: true;
+    in property <bool> online-wf-loading: false;
+    in property <float> playhead-ratio: 0.5;
+    in property <float> waveform-scroll-ratio: 0.0;
+    in property <float> waveform-thumb-ratio: 0.12;
+    in property <string> zoom-label: "1.0x";
+    in property <bool> snap-cut: true;
+    in property <bool> snap-vad: true;
+
+    // Resizable & Rearrangeable Desktop Dock State
+    in property <int> desktop-layout-mode: 0; // 0=2x2 SE Grid, 1=Wide Timeline, 2=Timing Focus
+    in property <int> desktop-slot-0: 0;
+    in property <int> desktop-slot-1: 1;
+    in property <int> desktop-slot-2: 2;
+    in property <int> desktop-slot-3: 3;
+    in-out property <float> desktop-top-split-x: 0.54;
+    in-out property <float> desktop-bot-split-x: 0.44;
+    in-out property <float> desktop-split-y: 0.56;
+    in-out property <float> desktop-inspector-width: 300.0;
+    in property <bool> desktop-inspector-right: false;
+    in property <bool> desktop-wide-on-top: false;
+
+    callback swap-desktop-slots(int, int);
+    callback commit-desktop-layout(float, float, float, float);
+    callback toggle-desktop-inspector-side();
+    callback toggle-inspector();
+    callback jump-to-cue(int);
+
+    callback set-browse-filter(int);
+    callback select-cue(int);
+    callback open-import();
+    callback rewind-2s();
+    callback toggle-play();
+    callback play-active-cue();
+    callback cycle-speed();
+    callback toggle-mute();
+    callback step-volume(int);
+    callback text-edited(string);
+    callback set-active-color(string);
+    callback set-active-align(int);
+    callback toggle-raw-mode();
+    callback fix-active-tags();
+    callback clear-active-styles();
+    callback open-styles-sheet();
+    callback nudge-start(int);
+    callback nudge-end(int);
+    callback set-start-playhead();
+    callback set-end-playhead();
+    callback mark-spot-toggle();
+    callback insert-zwnj();
+    callback auto-balance();
+    callback split-cue();
+    callback cycle-sub-dir();
+    callback toggle-online-waveform();
+    callback zoom-in();
+    callback zoom-out();
+    callback toggle-snap-cut();
+    callback toggle-snap-vad();
+    callback scrub-ratio(float);
+    callback scroll-timeline(float);
+    callback scroll-timeline-down();
+    callback scroll-timeline-up();
+    callback waveform-down(float, float);
+    callback waveform-move(float);
+    callback waveform-up();
+    callback waveform-cancel();
+    callback waveform-resized(int, int);
+
+    // Live Drag-to-Swap State
+    private property <int> drag-source: -1;
+    private property <length> drag-start-x: 0px;
+    private property <length> drag-start-y: 0px;
+    private property <length> drag-cur-x: 0px;
+    private property <length> drag-cur-y: 0px;
+    private property <bool> drag-moved-enough: root.drag-source >= 0
+        && (Math.abs(root.drag-cur-x - root.drag-start-x) > 10px || Math.abs(root.drag-cur-y - root.drag-start-y) > 10px);
+
+    // Inspector drag tracking
+    private property <length> insp-drag-start-x: 0px;
+    private property <float> insp-drag-start-w: 300.0;
+
+    pure function pane-name(kind: int) -> string {
+        return kind == 0
+            ? (root.is-persian ? "فهرست خطوط" : "Subtitle List")
+            : (kind == 1
+                ? (root.is-persian ? "پیش‌نمایش ویدیو" : "Video Preview")
+                : (kind == 2
+                    ? (root.is-persian ? "ویرایشگر خط" : "Cue Editor")
+                    : (root.is-persian ? "موج صدا" : "Audio Waveform")));
+    }
+
+    pure function slot-pane-kind(slot: int) -> int {
+        return slot == 0 ? root.desktop-slot-0 : (slot == 1 ? root.desktop-slot-1 : (slot == 2 ? root.desktop-slot-2 : root.desktop-slot-3));
+    }
+
+    pure function swap-banner(src-slot: int, dst-slot: int) -> string {
+        return (root.is-persian ? "جابه‌جایی: " : "Swap: ")
+            + root.pane-name(root.slot-pane-kind(src-slot))
+            + " ⇄ "
+            + root.pane-name(root.slot-pane-kind(dst-slot));
+    }
+
+    function do-swap-h(slot: int) {
+        if (root.desktop-layout-mode == 0) {
+            if (slot == 0) { root.swap-desktop-slots(0, 1); }
+            else if (slot == 1) { root.swap-desktop-slots(1, 0); }
+            else if (slot == 2) { root.swap-desktop-slots(2, 3); }
+            else if (slot == 3) { root.swap-desktop-slots(3, 2); }
+        } else if (root.desktop-layout-mode == 1) {
+            if (slot == 0) { root.swap-desktop-slots(0, 1); }
+            else if (slot == 1) { root.swap-desktop-slots(1, 0); }
+            else if (slot == 2) { root.swap-desktop-slots(2, 0); }
+        }
+    }
+
+    function do-swap-v(slot: int) {
+        if (root.desktop-layout-mode == 0) {
+            if (slot == 0) { root.swap-desktop-slots(0, 2); }
+            else if (slot == 2) { root.swap-desktop-slots(2, 0); }
+            else if (slot == 1) { root.swap-desktop-slots(1, 3); }
+            else if (slot == 3) { root.swap-desktop-slots(3, 1); }
+        } else if (root.desktop-layout-mode == 1) {
+            if (slot == 1) { root.swap-desktop-slots(1, 2); }
+            else if (slot == 2) { root.swap-desktop-slots(2, 1); }
+            else if (slot == 0) { root.swap-desktop-slots(0, 3); }
+            else if (slot == 3) { root.swap-desktop-slots(3, 0); }
+        } else {
+            if (slot == 1) { root.swap-desktop-slots(1, 3); }
+            else if (slot == 3) { root.swap-desktop-slots(3, 1); }
+        }
+    }
+
+    clip: true;
+
+    HorizontalLayout {
+        spacing: 0px;
+
+        // Left-docked resizable QC Inspector (when wide push & left side)
+        if root.inspector-open && root.is-wide-push && !root.desktop-inspector-right: DesktopQcInspectorPanel {
+            width: Math.clamp(root.desktop-inspector-width, 220.0, 520.0) * 1px;
+            is-persian: root.is-persian;
+            ui-font-family: root.ui-font-family;
+            issue-count: root.issue-count;
+            qc-issues: root.qc-issues;
+            show-side-flip: true;
+            close => { root.toggle-inspector(); }
+            flip-side => { root.toggle-desktop-inspector-side(); }
+            jump-to-cue(id) => { root.jump-to-cue(id); }
+        }
+
+        // Left QC Inspector col-resize splitter
+        if root.inspector-open && root.is-wide-push && !root.desktop-inspector-right: Rectangle {
+            width: Tokens.is-modern ? 8px : 6px;
+            background: transparent;
+            Rectangle {
+                x: (parent.width - self.width) / 2;
+                width: (insp-l-ta.has-hover || insp-l-ta.pressed) ? 2.5px : 1px;
+                height: parent.height;
+                background: insp-l-ta.pressed ? Tokens.accent : (insp-l-ta.has-hover ? Tokens.accent-border : Tokens.border-hairline);
+            }
+            insp-l-ta := TouchArea {
+                mouse-cursor: MouseCursor.col-resize;
+                pointer-event(ev) => {
+                    if (ev.kind == PointerEventKind.down) {
+                        root.insp-drag-start-x = self.absolute-position.x + self.mouse-x;
+                        root.insp-drag-start-w = root.desktop-inspector-width;
+                    } else if (ev.kind == PointerEventKind.up || ev.kind == PointerEventKind.cancel) {
+                        root.commit-desktop-layout(root.desktop-top-split-x, root.desktop-bot-split-x, root.desktop-split-y, root.desktop-inspector-width);
+                    }
+                }
+                moved => {
+                    if (self.pressed) {
+                        root.desktop-inspector-width = Math.clamp(
+                            root.insp-drag-start-w + ((self.absolute-position.x + self.mouse-x - root.insp-drag-start-x) / 1px),
+                            220.0,
+                            520.0
+                        );
+                    }
+                }
+            }
+        }
+
+        // Main 4-Pane Resizable & Drag-to-Swap Canvas
+        ws-area := Rectangle {
+            horizontal-stretch: 1;
+            clip: true;
+
+            property <length> sp: Tokens.is-modern ? 8px : 6px;
+            property <length> ws-w: Math.max(320px, self.width);
+            property <length> ws-h: Math.max(240px, self.height);
+
+            // Mode 0 (2x2 SE Grid) geometry
+            property <length> m0-top-h: Math.clamp((ws-h - sp) * root.desktop-split-y, 120px, Math.max(120px, ws-h - sp - 120px));
+            property <length> m0-bot-y: m0-top-h + sp;
+            property <length> m0-bot-h: Math.max(120px, ws-h - m0-bot-y);
+            property <length> m0-tl-w: Math.clamp((ws-w - sp) * root.desktop-top-split-x, 180px, Math.max(180px, ws-w - sp - 180px));
+            property <length> m0-tr-x: m0-tl-w + sp;
+            property <length> m0-tr-w: Math.max(180px, ws-w - m0-tr-x);
+            property <length> m0-bl-w: Math.clamp((ws-w - sp) * root.desktop-bot-split-x, 180px, Math.max(180px, ws-w - sp - 180px));
+            property <length> m0-br-x: m0-bl-w + sp;
+            property <length> m0-br-w: Math.max(180px, ws-w - m0-br-x);
+
+            // Mode 1 (Wide Full-Width Dock) geometry
+            property <length> m1-main-h: Math.clamp((ws-h - sp) * root.desktop-split-y, 160px, Math.max(160px, ws-h - sp - 110px));
+            property <length> m1-wide-h: Math.max(110px, ws-h - m1-main-h - sp);
+            property <length> m1-upper-y: root.desktop-wide-on-top ? (m1-wide-h + sp) : 0px;
+            property <length> m1-wide-y: root.desktop-wide-on-top ? 0px : (m1-main-h + sp);
+            property <length> m1-hsplit-y: root.desktop-wide-on-top ? m1-wide-h : m1-main-h;
+            property <length> m1-left-w: Math.clamp((ws-w - sp) * root.desktop-top-split-x, 200px, Math.max(200px, ws-w - sp - 200px));
+            property <length> m1-right-x: m1-left-w + sp;
+            property <length> m1-right-w: Math.max(200px, ws-w - m1-right-x);
+            property <length> m1-rtop-h: Math.clamp((m1-main-h - sp) * root.desktop-bot-split-x, 100px, Math.max(100px, m1-main-h - sp - 100px));
+            property <length> m1-rbot-y: m1-upper-y + m1-rtop-h + sp;
+            property <length> m1-rbot-h: Math.max(100px, m1-main-h - m1-rtop-h - sp);
+
+            // Mode 2 (Timing Focus) geometry
+            property <length> m2-top-h: Math.clamp((ws-h - sp) * root.desktop-split-y, 140px, Math.max(140px, ws-h - sp - 120px));
+            property <length> m2-bot-y: m2-top-h + sp;
+            property <length> m2-bot-h: Math.max(120px, ws-h - m2-bot-y);
+
+            // Live Slot Rectangles unified across all 3 modes
+            property <length> s0-x: 0px;
+            property <length> s0-y: root.desktop-layout-mode == 1 ? m1-upper-y : 0px;
+            property <length> s0-w: root.desktop-layout-mode == 1 ? m1-left-w : m0-tl-w;
+            property <length> s0-h: root.desktop-layout-mode == 1 ? m1-main-h : m0-top-h;
+
+            property <length> s1-x: root.desktop-layout-mode == 2 ? 0px : (root.desktop-layout-mode == 1 ? m1-right-x : m0-tr-x);
+            property <length> s1-y: root.desktop-layout-mode == 1 ? m1-upper-y : 0px;
+            property <length> s1-w: root.desktop-layout-mode == 2 ? ws-w : (root.desktop-layout-mode == 1 ? m1-right-w : m0-tr-w);
+            property <length> s1-h: root.desktop-layout-mode == 2 ? m2-top-h : (root.desktop-layout-mode == 1 ? m1-rtop-h : m0-top-h);
+
+            property <length> s2-x: root.desktop-layout-mode == 1 ? m1-right-x : 0px;
+            property <length> s2-y: root.desktop-layout-mode == 1 ? m1-rbot-y : m0-bot-y;
+            property <length> s2-w: root.desktop-layout-mode == 1 ? m1-right-w : m0-bl-w;
+            property <length> s2-h: root.desktop-layout-mode == 1 ? m1-rbot-h : m0-bot-h;
+
+            property <length> s3-x: root.desktop-layout-mode == 0 ? m0-br-x : 0px;
+            property <length> s3-y: root.desktop-layout-mode == 2 ? m2-bot-y : (root.desktop-layout-mode == 1 ? m1-wide-y : m0-bot-y);
+            property <length> s3-w: root.desktop-layout-mode == 0 ? m0-br-w : ws-w;
+            property <length> s3-h: root.desktop-layout-mode == 2 ? m2-bot-h : (root.desktop-layout-mode == 1 ? m1-wide-h : m0-bot-h);
+
+            // Live cursor position inside ws-area during pane drag
+            property <length> local-drag-x: root.drag-cur-x - self.absolute-position.x;
+            property <length> local-drag-y: root.drag-cur-y - self.absolute-position.y;
+
+            // Exact drop-target hit test
+            property <int> drop-target: !root.drag-moved-enough ? -1
+                : (root.desktop-layout-mode != 2
+                    && local-drag-x >= s0-x && local-drag-x <= s0-x + s0-w
+                    && local-drag-y >= s0-y && local-drag-y <= s0-y + s0-h) ? 0
+                : (local-drag-x >= s1-x && local-drag-x <= s1-x + s1-w
+                    && local-drag-y >= s1-y && local-drag-y <= s1-y + s1-h) ? 1
+                : (root.desktop-layout-mode != 2
+                    && local-drag-x >= s2-x && local-drag-x <= s2-x + s2-w
+                    && local-drag-y >= s2-y && local-drag-y <= s2-y + s2-h) ? 2
+                : (local-drag-x >= s3-x && local-drag-x <= s3-x + s3-w
+                    && local-drag-y >= s3-y && local-drag-y <= s3-y + s3-h) ? 3
+                : -1;
+
+            // ── SLOT 0 (Top-Left in Mode 0, Full-Height Left in Mode 1) ──
+            if root.desktop-layout-mode != 2: DesktopPaneSlot {
+                x: ws-area.s0-x;
+                y: ws-area.s0-y;
+                width: ws-area.s0-w;
+                height: ws-area.s0-h;
+                slot-index: 0;
+                pane-kind: root.desktop-slot-0;
+                show-swap-h: true;
+                show-swap-v: true;
+                is-drag-source: root.drag-moved-enough && root.drag-source == 0;
+                is-drop-target: ws-area.drop-target == 0 && root.drag-source != 0;
+                drop-banner-text: root.drag-source >= 0 ? root.swap-banner(root.drag-source, 0) : "";
+                is-persian: root.is-persian; ui-font-family: root.ui-font-family;
+                active-font-family: root.active-font-family; active-is-rtl: root.active-is-rtl;
+                sub-dir-mode: root.sub-dir-mode; list-density: root.list-density;
+                browse-filter: root.browse-filter; cues: root.cues;
+                browse-scroll-row: root.browse-scroll-row; browse-scroll-seq: root.browse-scroll-seq;
+                lock-timing: root.lock-timing; editor-auto-correct: root.editor-auto-correct;
+                rtl-player-punct-preview: root.rtl-player-punct-preview; spotting-armed: root.spotting-armed;
+                active-cue-id: root.active-cue-id; active-text <=> root.active-text;
+                active-player-preview: root.active-player-preview; active-ref-single-line: root.active-ref-single-line;
+                active-has-color: root.active-has-color; active-color: root.active-color; active-color-hex: root.active-color-hex;
+                active-is-italic: root.active-is-italic; active-is-bold: root.active-is-bold;
+                active-align: root.active-align; active-align-label: root.active-align-label;
+                active-has-ass-fx: root.active-has-ass-fx; active-ass-style-name: root.active-ass-style-name;
+                active-is-multi-span: root.active-is-multi-span; active-has-broken-tags: root.active-has-broken-tags;
+                active-raw-mode: root.active-raw-mode; active-tc-range: root.active-tc-range;
+                active-cps-label: root.active-cps-label; active-vu-percent: root.active-vu-percent; active-severity: root.active-severity;
+                video-frame-image: root.video-frame-image; has-video-frame: root.has-video-frame;
+                video-is-online: root.video-is-online; video-online-seekable: root.video-online-seekable;
+                video-online-status-label: root.video-online-status-label;
+                overlay-top-cues: root.overlay-top-cues; overlay-mid-cues: root.overlay-mid-cues;
+                overlay-bot-cues: root.overlay-bot-cues; overlay-pos-cues: root.overlay-pos-cues;
+                overlay-overlap-count: root.overlay-overlap-count; overlay-font-scale: root.overlay-font-scale;
+                overlay-bg-style: root.overlay-bg-style; is-playing: root.is-playing;
+                audio-volume-pct: root.audio-volume-pct; audio-muted: root.audio-muted;
+                playback-speed-label: root.playback-speed-label; playhead-tc: root.playhead-tc;
+                waveform-image: root.waveform-image; ruler-ticks: root.ruler-ticks; block-labels: root.block-labels;
+                has-waveform: root.has-waveform; online-wf-enabled: root.online-wf-enabled; online-wf-loading: root.online-wf-loading;
+                playhead-ratio: root.playhead-ratio; waveform-scroll-ratio: root.waveform-scroll-ratio;
+                waveform-thumb-ratio: root.waveform-thumb-ratio; zoom-label: root.zoom-label;
+                snap-cut: root.snap-cut; snap-vad: root.snap-vad;
+                drag-start(si, ax, ay) => { root.drag-source = si; root.drag-start-x = ax; root.drag-start-y = ay; root.drag-cur-x = ax; root.drag-cur-y = ay; }
+                drag-move(ax, ay) => { root.drag-cur-x = ax; root.drag-cur-y = ay; }
+                drag-end => { if (ws-area.drop-target >= 0 && ws-area.drop-target != root.drag-source) { root.swap-desktop-slots(root.drag-source, ws-area.drop-target); } root.drag-source = -1; }
+                drag-cancel => { root.drag-source = -1; }
+                swap-h(si) => { root.do-swap-h(si); }
+                swap-v(si) => { root.do-swap-v(si); }
+                set-browse-filter(f) => { root.set-browse-filter(f); }
+                select-cue(id) => { root.select-cue(id); }
+                open-import => { root.open-import(); }
+                rewind-2s => { root.rewind-2s(); }
+                toggle-play => { root.toggle-play(); }
+                play-active-cue => { root.play-active-cue(); }
+                cycle-speed => { root.cycle-speed(); }
+                toggle-mute => { root.toggle-mute(); }
+                step-volume(d) => { root.step-volume(d); }
+                text-edited(t) => { root.text-edited(t); }
+                set-active-color(h) => { root.set-active-color(h); }
+                set-active-align(a) => { root.set-active-align(a); }
+                toggle-raw-mode => { root.toggle-raw-mode(); }
+                fix-active-tags => { root.fix-active-tags(); }
+                clear-active-styles => { root.clear-active-styles(); }
+                open-styles-sheet => { root.open-styles-sheet(); }
+                nudge-start(ms) => { root.nudge-start(ms); }
+                nudge-end(ms) => { root.nudge-end(ms); }
+                set-start-playhead => { root.set-start-playhead(); }
+                set-end-playhead => { root.set-end-playhead(); }
+                mark-spot-toggle => { root.mark-spot-toggle(); }
+                insert-zwnj => { root.insert-zwnj(); }
+                auto-balance => { root.auto-balance(); }
+                split-cue => { root.split-cue(); }
+                cycle-sub-dir => { root.cycle-sub-dir(); }
+                toggle-online-waveform => { root.toggle-online-waveform(); }
+                zoom-in => { root.zoom-in(); }
+                zoom-out => { root.zoom-out(); }
+                toggle-snap-cut => { root.toggle-snap-cut(); }
+                toggle-snap-vad => { root.toggle-snap-vad(); }
+                scrub-ratio(r) => { root.scrub-ratio(r); }
+                scroll-timeline(r) => { root.scroll-timeline(r); }
+                scroll-timeline-down => { root.scroll-timeline-down(); }
+                scroll-timeline-up => { root.scroll-timeline-up(); }
+                waveform-down(rx, ry) => { root.waveform-down(rx, ry); }
+                waveform-move(r) => { root.waveform-move(r); }
+                waveform-up => { root.waveform-up(); }
+                waveform-cancel => { root.waveform-cancel(); }
+                waveform-resized(w, h) => { root.waveform-resized(w, h); }
+            }
+
+            // ── SLOT 1 (Top-Right in Mode 0/1, Top Full-Width in Mode 2) ──
+            DesktopPaneSlot {
+                x: ws-area.s1-x;
+                y: ws-area.s1-y;
+                width: ws-area.s1-w;
+                height: ws-area.s1-h;
+                slot-index: 1;
+                pane-kind: root.desktop-slot-1;
+                show-swap-h: root.desktop-layout-mode != 2;
+                show-swap-v: true;
+                is-drag-source: root.drag-moved-enough && root.drag-source == 1;
+                is-drop-target: ws-area.drop-target == 1 && root.drag-source != 1;
+                drop-banner-text: root.drag-source >= 0 ? root.swap-banner(root.drag-source, 1) : "";
+                is-persian: root.is-persian; ui-font-family: root.ui-font-family;
+                active-font-family: root.active-font-family; active-is-rtl: root.active-is-rtl;
+                sub-dir-mode: root.sub-dir-mode; list-density: root.list-density;
+                browse-filter: root.browse-filter; cues: root.cues;
+                browse-scroll-row: root.browse-scroll-row; browse-scroll-seq: root.browse-scroll-seq;
+                lock-timing: root.lock-timing; editor-auto-correct: root.editor-auto-correct;
+                rtl-player-punct-preview: root.rtl-player-punct-preview; spotting-armed: root.spotting-armed;
+                active-cue-id: root.active-cue-id; active-text <=> root.active-text;
+                active-player-preview: root.active-player-preview; active-ref-single-line: root.active-ref-single-line;
+                active-has-color: root.active-has-color; active-color: root.active-color; active-color-hex: root.active-color-hex;
+                active-is-italic: root.active-is-italic; active-is-bold: root.active-is-bold;
+                active-align: root.active-align; active-align-label: root.active-align-label;
+                active-has-ass-fx: root.active-has-ass-fx; active-ass-style-name: root.active-ass-style-name;
+                active-is-multi-span: root.active-is-multi-span; active-has-broken-tags: root.active-has-broken-tags;
+                active-raw-mode: root.active-raw-mode; active-tc-range: root.active-tc-range;
+                active-cps-label: root.active-cps-label; active-vu-percent: root.active-vu-percent; active-severity: root.active-severity;
+                video-frame-image: root.video-frame-image; has-video-frame: root.has-video-frame;
+                video-is-online: root.video-is-online; video-online-seekable: root.video-online-seekable;
+                video-online-status-label: root.video-online-status-label;
+                overlay-top-cues: root.overlay-top-cues; overlay-mid-cues: root.overlay-mid-cues;
+                overlay-bot-cues: root.overlay-bot-cues; overlay-pos-cues: root.overlay-pos-cues;
+                overlay-overlap-count: root.overlay-overlap-count; overlay-font-scale: root.overlay-font-scale;
+                overlay-bg-style: root.overlay-bg-style; is-playing: root.is-playing;
+                audio-volume-pct: root.audio-volume-pct; audio-muted: root.audio-muted;
+                playback-speed-label: root.playback-speed-label; playhead-tc: root.playhead-tc;
+                waveform-image: root.waveform-image; ruler-ticks: root.ruler-ticks; block-labels: root.block-labels;
+                has-waveform: root.has-waveform; online-wf-enabled: root.online-wf-enabled; online-wf-loading: root.online-wf-loading;
+                playhead-ratio: root.playhead-ratio; waveform-scroll-ratio: root.waveform-scroll-ratio;
+                waveform-thumb-ratio: root.waveform-thumb-ratio; zoom-label: root.zoom-label;
+                snap-cut: root.snap-cut; snap-vad: root.snap-vad;
+                drag-start(si, ax, ay) => { root.drag-source = si; root.drag-start-x = ax; root.drag-start-y = ay; root.drag-cur-x = ax; root.drag-cur-y = ay; }
+                drag-move(ax, ay) => { root.drag-cur-x = ax; root.drag-cur-y = ay; }
+                drag-end => { if (ws-area.drop-target >= 0 && ws-area.drop-target != root.drag-source) { root.swap-desktop-slots(root.drag-source, ws-area.drop-target); } root.drag-source = -1; }
+                drag-cancel => { root.drag-source = -1; }
+                swap-h(si) => { root.do-swap-h(si); }
+                swap-v(si) => { root.do-swap-v(si); }
+                set-browse-filter(f) => { root.set-browse-filter(f); }
+                select-cue(id) => { root.select-cue(id); }
+                open-import => { root.open-import(); }
+                rewind-2s => { root.rewind-2s(); }
+                toggle-play => { root.toggle-play(); }
+                play-active-cue => { root.play-active-cue(); }
+                cycle-speed => { root.cycle-speed(); }
+                toggle-mute => { root.toggle-mute(); }
+                step-volume(d) => { root.step-volume(d); }
+                text-edited(t) => { root.text-edited(t); }
+                set-active-color(h) => { root.set-active-color(h); }
+                set-active-align(a) => { root.set-active-align(a); }
+                toggle-raw-mode => { root.toggle-raw-mode(); }
+                fix-active-tags => { root.fix-active-tags(); }
+                clear-active-styles => { root.clear-active-styles(); }
+                open-styles-sheet => { root.open-styles-sheet(); }
+                nudge-start(ms) => { root.nudge-start(ms); }
+                nudge-end(ms) => { root.nudge-end(ms); }
+                set-start-playhead => { root.set-start-playhead(); }
+                set-end-playhead => { root.set-end-playhead(); }
+                mark-spot-toggle => { root.mark-spot-toggle(); }
+                insert-zwnj => { root.insert-zwnj(); }
+                auto-balance => { root.auto-balance(); }
+                split-cue => { root.split-cue(); }
+                cycle-sub-dir => { root.cycle-sub-dir(); }
+                toggle-online-waveform => { root.toggle-online-waveform(); }
+                zoom-in => { root.zoom-in(); }
+                zoom-out => { root.zoom-out(); }
+                toggle-snap-cut => { root.toggle-snap-cut(); }
+                toggle-snap-vad => { root.toggle-snap-vad(); }
+                scrub-ratio(r) => { root.scrub-ratio(r); }
+                scroll-timeline(r) => { root.scroll-timeline(r); }
+                scroll-timeline-down => { root.scroll-timeline-down(); }
+                scroll-timeline-up => { root.scroll-timeline-up(); }
+                waveform-down(rx, ry) => { root.waveform-down(rx, ry); }
+                waveform-move(r) => { root.waveform-move(r); }
+                waveform-up => { root.waveform-up(); }
+                waveform-cancel => { root.waveform-cancel(); }
+                waveform-resized(w, h) => { root.waveform-resized(w, h); }
+            }
+
+            // ── SLOT 2 (Bottom-Left in Mode 0, Lower-Right Stack in Mode 1) ──
+            if root.desktop-layout-mode != 2: DesktopPaneSlot {
+                x: ws-area.s2-x;
+                y: ws-area.s2-y;
+                width: ws-area.s2-w;
+                height: ws-area.s2-h;
+                slot-index: 2;
+                pane-kind: root.desktop-slot-2;
+                show-swap-h: true;
+                show-swap-v: true;
+                is-drag-source: root.drag-moved-enough && root.drag-source == 2;
+                is-drop-target: ws-area.drop-target == 2 && root.drag-source != 2;
+                drop-banner-text: root.drag-source >= 0 ? root.swap-banner(root.drag-source, 2) : "";
+                is-persian: root.is-persian; ui-font-family: root.ui-font-family;
+                active-font-family: root.active-font-family; active-is-rtl: root.active-is-rtl;
+                sub-dir-mode: root.sub-dir-mode; list-density: root.list-density;
+                browse-filter: root.browse-filter; cues: root.cues;
+                browse-scroll-row: root.browse-scroll-row; browse-scroll-seq: root.browse-scroll-seq;
+                lock-timing: root.lock-timing; editor-auto-correct: root.editor-auto-correct;
+                rtl-player-punct-preview: root.rtl-player-punct-preview; spotting-armed: root.spotting-armed;
+                active-cue-id: root.active-cue-id; active-text <=> root.active-text;
+                active-player-preview: root.active-player-preview; active-ref-single-line: root.active-ref-single-line;
+                active-has-color: root.active-has-color; active-color: root.active-color; active-color-hex: root.active-color-hex;
+                active-is-italic: root.active-is-italic; active-is-bold: root.active-is-bold;
+                active-align: root.active-align; active-align-label: root.active-align-label;
+                active-has-ass-fx: root.active-has-ass-fx; active-ass-style-name: root.active-ass-style-name;
+                active-is-multi-span: root.active-is-multi-span; active-has-broken-tags: root.active-has-broken-tags;
+                active-raw-mode: root.active-raw-mode; active-tc-range: root.active-tc-range;
+                active-cps-label: root.active-cps-label; active-vu-percent: root.active-vu-percent; active-severity: root.active-severity;
+                video-frame-image: root.video-frame-image; has-video-frame: root.has-video-frame;
+                video-is-online: root.video-is-online; video-online-seekable: root.video-online-seekable;
+                video-online-status-label: root.video-online-status-label;
+                overlay-top-cues: root.overlay-top-cues; overlay-mid-cues: root.overlay-mid-cues;
+                overlay-bot-cues: root.overlay-bot-cues; overlay-pos-cues: root.overlay-pos-cues;
+                overlay-overlap-count: root.overlay-overlap-count; overlay-font-scale: root.overlay-font-scale;
+                overlay-bg-style: root.overlay-bg-style; is-playing: root.is-playing;
+                audio-volume-pct: root.audio-volume-pct; audio-muted: root.audio-muted;
+                playback-speed-label: root.playback-speed-label; playhead-tc: root.playhead-tc;
+                waveform-image: root.waveform-image; ruler-ticks: root.ruler-ticks; block-labels: root.block-labels;
+                has-waveform: root.has-waveform; online-wf-enabled: root.online-wf-enabled; online-wf-loading: root.online-wf-loading;
+                playhead-ratio: root.playhead-ratio; waveform-scroll-ratio: root.waveform-scroll-ratio;
+                waveform-thumb-ratio: root.waveform-thumb-ratio; zoom-label: root.zoom-label;
+                snap-cut: root.snap-cut; snap-vad: root.snap-vad;
+                drag-start(si, ax, ay) => { root.drag-source = si; root.drag-start-x = ax; root.drag-start-y = ay; root.drag-cur-x = ax; root.drag-cur-y = ay; }
+                drag-move(ax, ay) => { root.drag-cur-x = ax; root.drag-cur-y = ay; }
+                drag-end => { if (ws-area.drop-target >= 0 && ws-area.drop-target != root.drag-source) { root.swap-desktop-slots(root.drag-source, ws-area.drop-target); } root.drag-source = -1; }
+                drag-cancel => { root.drag-source = -1; }
+                swap-h(si) => { root.do-swap-h(si); }
+                swap-v(si) => { root.do-swap-v(si); }
+                set-browse-filter(f) => { root.set-browse-filter(f); }
+                select-cue(id) => { root.select-cue(id); }
+                open-import => { root.open-import(); }
+                rewind-2s => { root.rewind-2s(); }
+                toggle-play => { root.toggle-play(); }
+                play-active-cue => { root.play-active-cue(); }
+                cycle-speed => { root.cycle-speed(); }
+                toggle-mute => { root.toggle-mute(); }
+                step-volume(d) => { root.step-volume(d); }
+                text-edited(t) => { root.text-edited(t); }
+                set-active-color(h) => { root.set-active-color(h); }
+                set-active-align(a) => { root.set-active-align(a); }
+                toggle-raw-mode => { root.toggle-raw-mode(); }
+                fix-active-tags => { root.fix-active-tags(); }
+                clear-active-styles => { root.clear-active-styles(); }
+                open-styles-sheet => { root.open-styles-sheet(); }
+                nudge-start(ms) => { root.nudge-start(ms); }
+                nudge-end(ms) => { root.nudge-end(ms); }
+                set-start-playhead => { root.set-start-playhead(); }
+                set-end-playhead => { root.set-end-playhead(); }
+                mark-spot-toggle => { root.mark-spot-toggle(); }
+                insert-zwnj => { root.insert-zwnj(); }
+                auto-balance => { root.auto-balance(); }
+                split-cue => { root.split-cue(); }
+                cycle-sub-dir => { root.cycle-sub-dir(); }
+                toggle-online-waveform => { root.toggle-online-waveform(); }
+                zoom-in => { root.zoom-in(); }
+                zoom-out => { root.zoom-out(); }
+                toggle-snap-cut => { root.toggle-snap-cut(); }
+                toggle-snap-vad => { root.toggle-snap-vad(); }
+                scrub-ratio(r) => { root.scrub-ratio(r); }
+                scroll-timeline(r) => { root.scroll-timeline(r); }
+                scroll-timeline-down => { root.scroll-timeline-down(); }
+                scroll-timeline-up => { root.scroll-timeline-up(); }
+                waveform-down(rx, ry) => { root.waveform-down(rx, ry); }
+                waveform-move(r) => { root.waveform-move(r); }
+                waveform-up => { root.waveform-up(); }
+                waveform-cancel => { root.waveform-cancel(); }
+                waveform-resized(w, h) => { root.waveform-resized(w, h); }
+            }
+
+            // ── SLOT 3 (Bottom-Right in Mode 0, Full-Width Dock in Mode 1, Bottom in Mode 2) ──
+            DesktopPaneSlot {
+                x: ws-area.s3-x;
+                y: ws-area.s3-y;
+                width: ws-area.s3-w;
+                height: ws-area.s3-h;
+                slot-index: 3;
+                pane-kind: root.desktop-slot-3;
+                show-swap-h: root.desktop-layout-mode == 0;
+                show-swap-v: true;
+                is-drag-source: root.drag-moved-enough && root.drag-source == 3;
+                is-drop-target: ws-area.drop-target == 3 && root.drag-source != 3;
+                drop-banner-text: root.drag-source >= 0 ? root.swap-banner(root.drag-source, 3) : "";
+                is-persian: root.is-persian; ui-font-family: root.ui-font-family;
+                active-font-family: root.active-font-family; active-is-rtl: root.active-is-rtl;
+                sub-dir-mode: root.sub-dir-mode; list-density: root.list-density;
+                browse-filter: root.browse-filter; cues: root.cues;
+                browse-scroll-row: root.browse-scroll-row; browse-scroll-seq: root.browse-scroll-seq;
+                lock-timing: root.lock-timing; editor-auto-correct: root.editor-auto-correct;
+                rtl-player-punct-preview: root.rtl-player-punct-preview; spotting-armed: root.spotting-armed;
+                active-cue-id: root.active-cue-id; active-text <=> root.active-text;
+                active-player-preview: root.active-player-preview; active-ref-single-line: root.active-ref-single-line;
+                active-has-color: root.active-has-color; active-color: root.active-color; active-color-hex: root.active-color-hex;
+                active-is-italic: root.active-is-italic; active-is-bold: root.active-is-bold;
+                active-align: root.active-align; active-align-label: root.active-align-label;
+                active-has-ass-fx: root.active-has-ass-fx; active-ass-style-name: root.active-ass-style-name;
+                active-is-multi-span: root.active-is-multi-span; active-has-broken-tags: root.active-has-broken-tags;
+                active-raw-mode: root.active-raw-mode; active-tc-range: root.active-tc-range;
+                active-cps-label: root.active-cps-label; active-vu-percent: root.active-vu-percent; active-severity: root.active-severity;
+                video-frame-image: root.video-frame-image; has-video-frame: root.has-video-frame;
+                video-is-online: root.video-is-online; video-online-seekable: root.video-online-seekable;
+                video-online-status-label: root.video-online-status-label;
+                overlay-top-cues: root.overlay-top-cues; overlay-mid-cues: root.overlay-mid-cues;
+                overlay-bot-cues: root.overlay-bot-cues; overlay-pos-cues: root.overlay-pos-cues;
+                overlay-overlap-count: root.overlay-overlap-count; overlay-font-scale: root.overlay-font-scale;
+                overlay-bg-style: root.overlay-bg-style; is-playing: root.is-playing;
+                audio-volume-pct: root.audio-volume-pct; audio-muted: root.audio-muted;
+                playback-speed-label: root.playback-speed-label; playhead-tc: root.playhead-tc;
+                waveform-image: root.waveform-image; ruler-ticks: root.ruler-ticks; block-labels: root.block-labels;
+                has-waveform: root.has-waveform; online-wf-enabled: root.online-wf-enabled; online-wf-loading: root.online-wf-loading;
+                playhead-ratio: root.playhead-ratio; waveform-scroll-ratio: root.waveform-scroll-ratio;
+                waveform-thumb-ratio: root.waveform-thumb-ratio; zoom-label: root.zoom-label;
+                snap-cut: root.snap-cut; snap-vad: root.snap-vad;
+                drag-start(si, ax, ay) => { root.drag-source = si; root.drag-start-x = ax; root.drag-start-y = ay; root.drag-cur-x = ax; root.drag-cur-y = ay; }
+                drag-move(ax, ay) => { root.drag-cur-x = ax; root.drag-cur-y = ay; }
+                drag-end => { if (ws-area.drop-target >= 0 && ws-area.drop-target != root.drag-source) { root.swap-desktop-slots(root.drag-source, ws-area.drop-target); } root.drag-source = -1; }
+                drag-cancel => { root.drag-source = -1; }
+                swap-h(si) => { root.do-swap-h(si); }
+                swap-v(si) => { root.do-swap-v(si); }
+                set-browse-filter(f) => { root.set-browse-filter(f); }
+                select-cue(id) => { root.select-cue(id); }
+                open-import => { root.open-import(); }
+                rewind-2s => { root.rewind-2s(); }
+                toggle-play => { root.toggle-play(); }
+                play-active-cue => { root.play-active-cue(); }
+                cycle-speed => { root.cycle-speed(); }
+                toggle-mute => { root.toggle-mute(); }
+                step-volume(d) => { root.step-volume(d); }
+                text-edited(t) => { root.text-edited(t); }
+                set-active-color(h) => { root.set-active-color(h); }
+                set-active-align(a) => { root.set-active-align(a); }
+                toggle-raw-mode => { root.toggle-raw-mode(); }
+                fix-active-tags => { root.fix-active-tags(); }
+                clear-active-styles => { root.clear-active-styles(); }
+                open-styles-sheet => { root.open-styles-sheet(); }
+                nudge-start(ms) => { root.nudge-start(ms); }
+                nudge-end(ms) => { root.nudge-end(ms); }
+                set-start-playhead => { root.set-start-playhead(); }
+                set-end-playhead => { root.set-end-playhead(); }
+                mark-spot-toggle => { root.mark-spot-toggle(); }
+                insert-zwnj => { root.insert-zwnj(); }
+                auto-balance => { root.auto-balance(); }
+                split-cue => { root.split-cue(); }
+                cycle-sub-dir => { root.cycle-sub-dir(); }
+                toggle-online-waveform => { root.toggle-online-waveform(); }
+                zoom-in => { root.zoom-in(); }
+                zoom-out => { root.zoom-out(); }
+                toggle-snap-cut => { root.toggle-snap-cut(); }
+                toggle-snap-vad => { root.toggle-snap-vad(); }
+                scrub-ratio(r) => { root.scrub-ratio(r); }
+                scroll-timeline(r) => { root.scroll-timeline(r); }
+                scroll-timeline-down => { root.scroll-timeline-down(); }
+                scroll-timeline-up => { root.scroll-timeline-up(); }
+                waveform-down(rx, ry) => { root.waveform-down(rx, ry); }
+                waveform-move(r) => { root.waveform-move(r); }
+                waveform-up => { root.waveform-up(); }
+                waveform-cancel => { root.waveform-cancel(); }
+                waveform-resized(w, h) => { root.waveform-resized(w, h); }
+            }
+
+            // ── DRAGGABLE SPLITTERS (Mode 0: 2x2 SE Grid) ──
+            if root.desktop-layout-mode == 0: DesktopSplitterV {
+                x: ws-area.m0-tl-w;
+                y: 0px;
+                height: ws-area.m0-top-h;
+                ratio <=> root.desktop-top-split-x;
+                container-span: ws-area.ws-w - ws-area.sp;
+                committed => { root.commit-desktop-layout(root.desktop-top-split-x, root.desktop-bot-split-x, root.desktop-split-y, root.desktop-inspector-width); }
+            }
+            if root.desktop-layout-mode == 0: DesktopSplitterV {
+                x: ws-area.m0-bl-w;
+                y: ws-area.m0-bot-y;
+                height: ws-area.m0-bot-h;
+                ratio <=> root.desktop-bot-split-x;
+                container-span: ws-area.ws-w - ws-area.sp;
+                committed => { root.commit-desktop-layout(root.desktop-top-split-x, root.desktop-bot-split-x, root.desktop-split-y, root.desktop-inspector-width); }
+            }
+            if root.desktop-layout-mode == 0: DesktopSplitterH {
+                x: 0px;
+                y: ws-area.m0-top-h;
+                width: ws-area.ws-w;
+                ratio <=> root.desktop-split-y;
+                container-span: ws-area.ws-h - ws-area.sp;
+                committed => { root.commit-desktop-layout(root.desktop-top-split-x, root.desktop-bot-split-x, root.desktop-split-y, root.desktop-inspector-width); }
+            }
+
+            // ── DRAGGABLE SPLITTERS (Mode 1: Wide Full-Width Timeline) ──
+            if root.desktop-layout-mode == 1: DesktopSplitterV {
+                x: ws-area.m1-left-w;
+                y: ws-area.m1-upper-y;
+                height: ws-area.m1-main-h;
+                ratio <=> root.desktop-top-split-x;
+                container-span: ws-area.ws-w - ws-area.sp;
+                committed => { root.commit-desktop-layout(root.desktop-top-split-x, root.desktop-bot-split-x, root.desktop-split-y, root.desktop-inspector-width); }
+            }
+            if root.desktop-layout-mode == 1: DesktopSplitterH {
+                x: ws-area.m1-right-x;
+                y: ws-area.m1-upper-y + ws-area.m1-rtop-h;
+                width: ws-area.m1-right-w;
+                ratio <=> root.desktop-bot-split-x;
+                container-span: ws-area.m1-main-h - ws-area.sp;
+                committed => { root.commit-desktop-layout(root.desktop-top-split-x, root.desktop-bot-split-x, root.desktop-split-y, root.desktop-inspector-width); }
+            }
+            if root.desktop-layout-mode == 1: DesktopSplitterH {
+                x: 0px;
+                y: ws-area.m1-hsplit-y;
+                width: ws-area.ws-w;
+                ratio <=> root.desktop-split-y;
+                container-span: ws-area.ws-h - ws-area.sp;
+                inverted: root.desktop-wide-on-top;
+                committed => { root.commit-desktop-layout(root.desktop-top-split-x, root.desktop-bot-split-x, root.desktop-split-y, root.desktop-inspector-width); }
+            }
+
+            // ── DRAGGABLE SPLITTER (Mode 2: Timing Focus) ──
+            if root.desktop-layout-mode == 2: DesktopSplitterH {
+                x: 0px;
+                y: ws-area.m2-top-h;
+                width: ws-area.ws-w;
+                ratio <=> root.desktop-split-y;
+                container-span: ws-area.ws-h - ws-area.sp;
+                committed => { root.commit-desktop-layout(root.desktop-top-split-x, root.desktop-bot-split-x, root.desktop-split-y, root.desktop-inspector-width); }
+            }
+
+            // Floating Ghost Pill following mouse cursor during pane drag
+            if root.drag-moved-enough: Rectangle {
+                x: Math.clamp(ws-area.local-drag-x + 12px, 8px, Math.max(8px, ws-area.ws-w - self.width - 8px));
+                y: Math.clamp(ws-area.local-drag-y - 14px, 8px, Math.max(8px, ws-area.ws-h - self.height - 8px));
+                width: ghost-lbl.preferred-width + 24px;
+                height: 28px;
+                border-radius: 14px;
+                background: Tokens.bg-deep;
+                border-width: 1.5px;
+                border-color: Tokens.accent;
+                ghost-lbl := Text {
+                    width: parent.width;
+                    height: parent.height;
+                    text: "⋮⋮ " + root.pane-name(root.slot-pane-kind(root.drag-source));
+                    font-family: root.ui-font-family;
+                    font-size: 11px;
+                    font-weight: 600;
+                    color: Tokens.accent-text;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+
+            // Overlay QC Inspector on narrower desktop windows (840..1199px)
+            if root.inspector-open && !root.is-wide-push: Rectangle {
+                x: root.desktop-inspector-right ? Math.max(0px, ws-area.ws-w - 300px) : 0px;
+                y: 0px;
+                width: 300px;
+                height: parent.height;
+                border-width: 1px;
+                border-color: Tokens.border-strong;
+                TouchArea {}
+                DesktopQcInspectorPanel {
+                    width: 100%;
+                    height: 100%;
+                    is-persian: root.is-persian;
+                    ui-font-family: root.ui-font-family;
+                    issue-count: root.issue-count;
+                    qc-issues: root.qc-issues;
+                    show-side-flip: true;
+                    close => { root.toggle-inspector(); }
+                    flip-side => { root.toggle-desktop-inspector-side(); }
+                    jump-to-cue(id) => { root.jump-to-cue(id); }
+                }
+            }
+        }
+
+        // Right QC Inspector col-resize splitter
+        if root.inspector-open && root.is-wide-push && root.desktop-inspector-right: Rectangle {
+            width: Tokens.is-modern ? 8px : 6px;
+            background: transparent;
+            Rectangle {
+                x: (parent.width - self.width) / 2;
+                width: (insp-r-ta.has-hover || insp-r-ta.pressed) ? 2.5px : 1px;
+                height: parent.height;
+                background: insp-r-ta.pressed ? Tokens.accent : (insp-r-ta.has-hover ? Tokens.accent-border : Tokens.border-hairline);
+            }
+            insp-r-ta := TouchArea {
+                mouse-cursor: MouseCursor.col-resize;
+                pointer-event(ev) => {
+                    if (ev.kind == PointerEventKind.down) {
+                        root.insp-drag-start-x = self.absolute-position.x + self.mouse-x;
+                        root.insp-drag-start-w = root.desktop-inspector-width;
+                    } else if (ev.kind == PointerEventKind.up || ev.kind == PointerEventKind.cancel) {
+                        root.commit-desktop-layout(root.desktop-top-split-x, root.desktop-bot-split-x, root.desktop-split-y, root.desktop-inspector-width);
+                    }
+                }
+                moved => {
+                    if (self.pressed) {
+                        root.desktop-inspector-width = Math.clamp(
+                            root.insp-drag-start-w - ((self.absolute-position.x + self.mouse-x - root.insp-drag-start-x) / 1px),
+                            220.0,
+                            520.0
+                        );
+                    }
+                }
+            }
+        }
+
+        // Right-docked resizable QC Inspector (when wide push & right side)
+        if root.inspector-open && root.is-wide-push && root.desktop-inspector-right: DesktopQcInspectorPanel {
+            width: Math.clamp(root.desktop-inspector-width, 220.0, 520.0) * 1px;
+            is-persian: root.is-persian;
+            ui-font-family: root.ui-font-family;
+            issue-count: root.issue-count;
+            qc-issues: root.qc-issues;
+            show-side-flip: true;
+            close => { root.toggle-inspector(); }
+            flip-side => { root.toggle-desktop-inspector-side(); }
+            jump-to-cue(id) => { root.jump-to-cue(id); }
+        }
+    }
+}

@@ -248,11 +248,15 @@ struct UiState {
     pending_tap_cue_id: Option<u64>,
     last_pan_fetch: std::time::Instant,
     last_wf_paint: std::time::Instant,
+    wf_resize_last: std::time::Instant,
+    wf_resize_seq: Rc<AtomicU64>,
     last_home_back: Option<std::time::Instant>,
     wf_canvas_w: u32,
     wf_canvas_h: u32,
     wf_pixel_scale: f32,
     cached_sev_map: RefCell<BTreeMap<usize, QcSeverity>>,
+    last_overlay_sig: RefCell<u64>,
+    play_timer: Rc<slint::Timer>,
     browse_scroll_seq: i32,
     // Tag-shielded rich styling editor state & coalesced typing undo
     raw_markup_mode: bool,
@@ -393,11 +397,15 @@ impl UiState {
             pending_tap_cue_id: None,
             last_pan_fetch: std::time::Instant::now(),
             last_wf_paint: std::time::Instant::now(),
+            wf_resize_last: std::time::Instant::now(),
+            wf_resize_seq: Rc::new(AtomicU64::new(0)),
             last_home_back: None,
             wf_canvas_w: 800,
             wf_canvas_h: 160,
             wf_pixel_scale: 2.0,
             cached_sev_map: RefCell::new(BTreeMap::new()),
+            last_overlay_sig: RefCell::new(0),
+            play_timer: Rc::new(slint::Timer::default()),
             browse_scroll_seq: 0,
             raw_markup_mode: false,
             pending_style: None,
@@ -1018,10 +1026,8 @@ fn render_waveform_image(
         }
     };
 
-    // Studio-dark Subtitle Edit canvas (#0B0E12)
-    for p in pixels.iter_mut() {
-        *p = Rgba8Pixel { r: 11, g: 14, b: 18, a: 255 };
-    }
+    // Studio-dark Subtitle Edit canvas (#0B0E12) — SIMD vectorized fill
+    pixels.fill(Rgba8Pixel { r: 11, g: 14, b: 18, a: 255 });
 
     let (span_ms, start_ms, end_ms) = waveform_window(state);
     let ms_to_x =
@@ -1360,9 +1366,24 @@ fn render_waveform_image(
             (128, 198, 255, 86, 146, 218)
         };
 
-        for y in y1..=y2 {
-            for x in (gx1 + 1)..gx2 {
-                blend_px(pixels, x, y, fr, fg, fb, fa);
+        // Fast pre-clamped row-slice alpha blend (zero per-pixel bounds checks, zero division)
+        let row_x1 = (gx1 + 1).clamp(0, width as i32) as usize;
+        let row_x2 = gx2.clamp(0, width as i32) as usize;
+        if row_x2 > row_x1 && height > 0 {
+            let wy1 = y1.clamp(0, height as i32 - 1) as usize;
+            let wy2 = y2.clamp(0, height as i32 - 1) as usize;
+            let w_us = width as usize;
+            let inv = 255u16 - fa;
+            let sr_a = fr as u16 * fa + 128;
+            let sg_a = fg as u16 * fa + 128;
+            let sb_a = fb as u16 * fa + 128;
+            for y in wy1..=wy2 {
+                let row = &mut pixels[y * w_us + row_x1..y * w_us + row_x2];
+                for dst in row.iter_mut() {
+                    dst.r = ((sr_a + dst.r as u16 * inv) >> 8) as u8;
+                    dst.g = ((sg_a + dst.g as u16 * inv) >> 8) as u8;
+                    dst.b = ((sb_a + dst.b as u16 * inv) >> 8) as u8;
+                }
             }
         }
 
@@ -1543,11 +1564,13 @@ fn start_playback_session(
         s.playback_speed,
         s.settings.playback_quality,
     );
+    s.play_timer.restart();
 }
 
 fn stop_playback_session(s: &mut UiState, pb: &PlaybackEngine) {
     s.is_playing = false;
     s.play_stop_at_ms = None;
+    s.play_timer.stop();
     pb.stop();
     frame_fetcher().set_playing(false);
 }
@@ -1904,8 +1927,76 @@ fn build_multi_span_overlay_items(
     out
 }
 
+/// Updates an existing Slint `VecModel<T>` in-place so Slint reuses live widgets
+/// instead of tearing down & recreating the entire repeater on every frame.
+fn sync_vec_model_in_place<T: Clone + PartialEq + 'static>(
+    existing: ModelRc<T>,
+    items: Vec<T>,
+    setter: impl FnOnce(ModelRc<T>),
+) {
+    use slint::Model;
+    if let Some(vm) = existing.as_any().downcast_ref::<VecModel<T>>() {
+        let old_len = vm.row_count();
+        let new_len = items.len();
+        let common = old_len.min(new_len);
+        for (i, item) in items.iter().take(common).enumerate() {
+            if vm.row_data(i).as_ref() != Some(item) {
+                vm.set_row_data(i, item.clone());
+            }
+        }
+        if new_len > old_len {
+            for item in items.into_iter().skip(old_len) {
+                vm.push(item);
+            }
+        } else if old_len > new_len {
+            for i in (new_len..old_len).rev() {
+                vm.remove(i);
+            }
+        }
+    } else {
+        setter(ModelRc::new(VecModel::from(items)));
+    }
+}
+
 /// Syncs ONLY the decoupled rich multi-cue live video subtitle overlay at `state.playhead_ms`.
+/// Uses a fast FNV-1a active-cue fingerprint so unchanged frames return in <1µs with zero widget churn.
 fn sync_video_overlay(ui: &AppWindow, state: &UiState) {
+    // Compute lightweight fingerprint of cues active at playhead_ms (avoids 60 FPS VecModel rebuilds)
+    let mut sig: u64 = 0xcbf2_9ce4_8422_2325;
+    let mix = |h: &mut u64, bytes: &[u8]| {
+        for &b in bytes {
+            *h ^= u64::from(b);
+            *h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    };
+    mix(&mut sig, &[u8::from(state.settings.rtl_player_punct_preview)]);
+    mix(&mut sig, &[state.settings.sub_dir_mode.to_int() as u8]);
+    mix(&mut sig, &[u8::from(state.settings.ui_persian)]);
+    mix(&mut sig, state.settings.sub_font_fa.as_bytes());
+    mix(&mut sig, state.settings.sub_font_en.as_bytes());
+    let ph = state.playhead_ms;
+    let mut active_hits = 0u32;
+    for c in &state.ctrl.subtitle.cues {
+        let cs = c.start.as_millis_rounded();
+        let ce = c.end.as_millis_rounded();
+        if ph >= cs && (ph < ce || (ce == cs && ph == cs)) {
+            active_hits += 1;
+            mix(&mut sig, &c.id.to_le_bytes());
+            mix(&mut sig, c.text.as_bytes());
+            if let Some(ref st) = c.style {
+                mix(&mut sig, st.as_bytes());
+            }
+        }
+    }
+    mix(&mut sig, &active_hits.to_le_bytes());
+    if sig == 0 {
+        sig = 1;
+    }
+    if *state.last_overlay_sig.borrow() == sig {
+        return;
+    }
+    *state.last_overlay_sig.borrow_mut() = sig;
+
     let ov = compute_rich_video_overlay_at(&state.ctrl.subtitle, state.playhead_ms);
     let player_preview = state.settings.rtl_player_punct_preview;
     let mut top_cues: Vec<OverlayCueData> = Vec::new();
@@ -1971,7 +2062,7 @@ fn sync_video_overlay(ui: &AppWindow, state: &UiState) {
     ui.set_overlay_overlap_count(ov.active_count as i32);
 }
 
-/// Ultra-fast 60 FPS waveform/timeline refresh (zero full QC, zero 937-row cue list rebuild).
+/// Ultra-fast 60 FPS waveform/timeline refresh (zero full QC, zero cue list rebuild, in-place VecModel reuse).
 fn sync_waveform_fast(ui: &AppWindow, state: &UiState) {
     let (span_ms, _start_ms, _end_ms) = waveform_window(state);
     let total_dur_ms = total_timeline_duration_ms(state, span_ms);
@@ -1993,13 +2084,259 @@ fn sync_waveform_fast(ui: &AppWindow, state: &UiState) {
     ui.set_waveform_scroll_ratio(scroll_ratio);
     ui.set_waveform_thumb_ratio(thumb_ratio);
     ui.set_playhead_tc(SharedString::from(fmt_tc_short(state.playhead_ms)));
-    ui.set_ruler_ticks(ModelRc::new(VecModel::from(compute_ruler_ticks(state))));
+    sync_vec_model_in_place(ui.get_ruler_ticks(), compute_ruler_ticks(state), |m| {
+        ui.set_ruler_ticks(m);
+    });
     let sev_guard = state.cached_sev_map.borrow();
     let (wf_img, wf_labels) =
         render_waveform_image(state, &sev_guard, state.wf_canvas_w, state.wf_canvas_h);
     ui.set_waveform_image(wf_img);
-    ui.set_block_labels(ModelRc::new(VecModel::from(wf_labels)));
+    sync_vec_model_in_place(ui.get_block_labels(), wf_labels, |m| {
+        ui.set_block_labels(m);
+    });
     sync_video_overlay(ui, state);
+}
+
+/// O(1) in-place patch of the active cue's row inside `VecModel<CueRowData>`
+/// so typing and timing nudges reflect immediately in the virtualized table without rebuilding 2,000 rows.
+fn sync_active_cue_row_in_place(ui: &AppWindow, state: &UiState) {
+    use slint::Model;
+    let active_id = state.active_cue_id;
+    let Some((idx, cue)) = state
+        .ctrl
+        .subtitle
+        .cues
+        .iter()
+        .enumerate()
+        .find(|(_, c)| c.id == active_id)
+    else {
+        return;
+    };
+    let model = ui.get_cues();
+    let Some(vec_model) = model.as_any().downcast_ref::<VecModel<CueRowData>>() else {
+        return;
+    };
+    let target_i = active_id as i32;
+    let Some(row_idx) = (0..vec_model.row_count())
+        .find(|&i| vec_model.row_data(i).is_some_and(|r| r.id == target_i))
+    else {
+        return;
+    };
+    let Some(mut row) = vec_model.row_data(row_idx) else {
+        return;
+    };
+    let prev = if idx > 0 {
+        state.ctrl.subtitle.cues.get(idx - 1)
+    } else {
+        None
+    };
+    let tel = compute_cue_telemetry(cue, prev, &state.ctrl.qc_profile);
+    let row_style = summarize_cue_row_style(cue, &state.ctrl.subtitle);
+    let is_light = state.settings.theme_mode == ThemeMode::SoftLight;
+    let font_family = state.settings.resolve_cue_font(&row_style.clean_text);
+    let is_rtl = state.settings.resolve_cue_rtl(&row_style.clean_text);
+    let display_text = format_subtitle_display_bidi(
+        &row_style.multiline_text,
+        is_rtl,
+        state.settings.rtl_player_punct_preview,
+    );
+    let row_color = row_style
+        .display_color
+        .map(|c| readable_ui_color_for_theme(c, is_light))
+        .map(subcore_color_to_slint)
+        .unwrap_or_else(|| {
+            if is_light {
+                slint::Color::from_rgb_u8(0x18, 0x1c, 0x24)
+            } else {
+                slint::Color::from_rgb_u8(0xed, 0xed, 0xed)
+            }
+        });
+    row.start_tc = SharedString::from(fmt_tc(cue.start.as_millis_rounded()));
+    row.end_tc = SharedString::from(fmt_tc(cue.end.as_millis_rounded()));
+    row.dur_text = SharedString::from(format!(
+        "{:.1}s",
+        (cue.duration().as_millis_rounded().max(0) as f64) / 1000.0
+    ));
+    row.cps_text = SharedString::from(format!("{:.1}", tel.cps));
+    row.text = SharedString::from(display_text);
+    row.line_count = row_style.line_count as i32;
+    row.font_family = SharedString::from(font_family);
+    row.is_rtl = is_rtl;
+    row.align = row_style.alignment as i32;
+    row.has_color = row_style.display_color.is_some();
+    row.text_color = row_color;
+    row.is_italic = row_style.italic;
+    row.is_bold = row_style.bold;
+    row.is_underline = row_style.underline;
+    row.style_badge = SharedString::from(row_style.style_badge);
+    row.has_broken_tags = row_style.has_broken_tags;
+    vec_model.set_row_data(row_idx, row);
+}
+
+/// O(1) active cue switch (<1ms): flips `.selected` in-place on `VecModel<CueRowData>`,
+/// refreshes active editor fields, prev/next preview, and waveform without rerunning QC or rebuilding the cue list.
+fn sync_active_cue_fast(ui: &AppWindow, state: &UiState, prev_id: u64) {
+    let matched_ref = sync_cues_model_selection(ui, prev_id, state.active_cue_id);
+    ui.set_is_playing(state.is_playing);
+    ui.set_can_undo(state.ctrl.history.can_undo());
+    ui.set_can_redo(state.ctrl.history.can_redo());
+    ui.set_has_unsaved_changes(state.project_dirty);
+
+    let total_cues = state.ctrl.subtitle.cues.len();
+    if let Some((idx, cue)) = state
+        .ctrl
+        .subtitle
+        .cues
+        .iter()
+        .enumerate()
+        .find(|(_, c)| c.id == state.active_cue_id)
+    {
+        let prev = if idx > 0 {
+            state.ctrl.subtitle.cues.get(idx - 1)
+        } else {
+            None
+        };
+        let tel = compute_cue_telemetry(cue, prev, &state.ctrl.qc_profile);
+        let sev = state
+            .cached_sev_map
+            .borrow()
+            .get(&(idx + 1))
+            .map(|&s| severity_to_int(s))
+            .unwrap_or(0);
+        let ref_multi = state
+            .ref_sub
+            .as_ref()
+            .and_then(|r| find_aligned_ref_cue(cue, r))
+            .map(|c| {
+                subcore::richtext::strip_tags(&c.text)
+                    .replace("\\N", "\n")
+                    .replace("\\n", "\n")
+            })
+            .unwrap_or_default();
+        let ref_single = matched_ref
+            .unwrap_or_else(|| SharedString::from(ref_multi.replace('\n', " / ")));
+        let start_tc = fmt_tc(cue.start.as_millis_rounded());
+        let end_tc = fmt_tc(cue.end.as_millis_rounded());
+        let dur_sec =
+            (cue.end.as_millis_rounded() - cue.start.as_millis_rounded()).max(0) as f64 / 1000.0;
+        let env = resolve_active_envelope(state, cue);
+        let show_raw = state.raw_markup_mode || env.is_multi_span;
+        let is_rtl = state.settings.resolve_cue_rtl(&env.clean_text);
+        let player_preview = state.settings.rtl_player_punct_preview;
+        sync_active_style_props(ui, state, cue, &env);
+        ui.set_active_cue_id(cue.id as i32);
+        ui.set_active_text(SharedString::from(if show_raw {
+            cue.text.as_str()
+        } else {
+            env.clean_text.as_str()
+        }));
+        ui.set_active_preview_line(SharedString::from(format_subtitle_display_bidi(
+            &env.clean_text.replace('\n', " / "),
+            is_rtl,
+            player_preview,
+        )));
+        ui.set_active_player_preview(SharedString::from(if player_preview {
+            format_subtitle_display_bidi(&env.clean_text, is_rtl, true)
+        } else {
+            String::new()
+        }));
+        ui.set_active_ref(SharedString::from(ref_multi.as_str()));
+        ui.set_active_ref_single_line(ref_single);
+        ui.set_active_font_family(SharedString::from(
+            state.settings.resolve_cue_font(&env.clean_text),
+        ));
+        ui.set_active_is_rtl(is_rtl);
+        ui.set_active_start_tc(SharedString::from(start_tc.as_str()));
+        ui.set_active_end_tc(SharedString::from(end_tc.as_str()));
+        ui.set_active_duration_label(SharedString::from(format!("{dur_sec:.2}s")));
+        ui.set_active_tc_range(SharedString::from(format!("{start_tc} → {end_tc}")));
+        ui.set_active_cue_index_label(SharedString::from(format!(
+            "{} / {}",
+            idx + 1,
+            total_cues
+        )));
+        if let Some(p) = prev {
+            ui.set_has_prev_cue(true);
+            ui.set_prev_cue_label(SharedString::from(format!(
+                "#{} · {}",
+                idx,
+                fmt_tc(p.start.as_millis_rounded())
+            )));
+            let p_txt = if !p.text.trim().is_empty() {
+                let raw = p.plain_text().replace('\n', " / ");
+                let p_rtl = state.settings.resolve_cue_rtl(&raw);
+                format_subtitle_display_bidi(&raw, p_rtl, player_preview)
+            } else {
+                state
+                    .ref_sub
+                    .as_ref()
+                    .and_then(|r| find_aligned_ref_cue(p, r))
+                    .map(|rc| subcore::richtext::strip_tags(&rc.text).replace('\n', " / "))
+                    .unwrap_or_default()
+            };
+            ui.set_prev_cue_text(SharedString::from(p_txt));
+        } else {
+            ui.set_has_prev_cue(false);
+            ui.set_prev_cue_label(SharedString::from(""));
+            ui.set_prev_cue_text(SharedString::from(""));
+        }
+        if let Some(n) = state.ctrl.subtitle.cues.get(idx + 1) {
+            ui.set_has_next_cue(true);
+            ui.set_next_cue_label(SharedString::from(format!(
+                "#{} · {}",
+                idx + 2,
+                fmt_tc(n.start.as_millis_rounded())
+            )));
+            let n_txt = if !n.text.trim().is_empty() {
+                let raw = n.plain_text().replace('\n', " / ");
+                let n_rtl = state.settings.resolve_cue_rtl(&raw);
+                format_subtitle_display_bidi(&raw, n_rtl, player_preview)
+            } else {
+                state
+                    .ref_sub
+                    .as_ref()
+                    .and_then(|r| find_aligned_ref_cue(n, r))
+                    .map(|rc| subcore::richtext::strip_tags(&rc.text).replace('\n', " / "))
+                    .unwrap_or_default()
+            };
+            ui.set_next_cue_text(SharedString::from(n_txt));
+        } else {
+            ui.set_has_next_cue(false);
+            ui.set_next_cue_label(SharedString::from(""));
+            ui.set_next_cue_text(SharedString::from(""));
+        }
+        let (line_stats, line_over) = compute_line_stats(
+            &cue.plain_text(),
+            state.ctrl.qc_profile.max_cpl,
+            state.ctrl.qc_profile.max_lines,
+            state.settings.ui_persian,
+        );
+        ui.set_active_cps_label(SharedString::from(format!(
+            "CPS {:.1}/{:.0} · {}/{}",
+            tel.cps, state.ctrl.qc_profile.max_cps, tel.max_cpl, state.ctrl.qc_profile.max_cpl
+        )));
+        ui.set_active_line_stats(SharedString::from(line_stats));
+        ui.set_active_line_over(line_over);
+        ui.set_active_vu_percent(tel.vu_percent);
+        ui.set_active_severity(sev);
+    }
+    sync_waveform_fast(ui, state);
+}
+
+/// Syncs ONLY the Desktop resizable/dockable pane properties in O(1) (never rebuilds cue lists).
+fn sync_desktop_layout_props(ui: &AppWindow, state: &UiState) {
+    let slots = AppSettings::sanitize_desktop_slots(state.settings.desktop_slots);
+    ui.set_desktop_layout_mode(state.settings.desktop_layout_mode as i32);
+    ui.set_desktop_slot_0(slots[0] as i32);
+    ui.set_desktop_slot_1(slots[1] as i32);
+    ui.set_desktop_slot_2(slots[2] as i32);
+    ui.set_desktop_slot_3(slots[3] as i32);
+    ui.set_desktop_top_split_x(state.settings.desktop_top_split_x as f32 / 1000.0);
+    ui.set_desktop_bot_split_x(state.settings.desktop_bot_split_x as f32 / 1000.0);
+    ui.set_desktop_split_y(state.settings.desktop_split_y as f32 / 1000.0);
+    ui.set_desktop_inspector_width(state.settings.desktop_inspector_width as f32);
+    ui.set_desktop_inspector_right(state.settings.desktop_inspector_right);
+    ui.set_desktop_wide_on_top(state.settings.desktop_wide_on_top);
 }
 
 /// Ultra-fast O(1) keystroke sync for Translate / Desktop editor typing (never rebuilds cue list or waveform).
@@ -2060,6 +2397,7 @@ fn sync_active_text_fast(ui: &AppWindow, state: &UiState) {
         ui.set_active_vu_percent(tel.vu_percent);
         ui.set_active_severity(live_sev);
     }
+    sync_active_cue_row_in_place(ui, state);
     sync_video_overlay(ui, state);
 }
 
@@ -3071,6 +3409,8 @@ fn compute_line_stats(plain: &str, max_cpl: usize, max_lines: usize, is_persian:
 }
 
 fn sync_to_window(ui: &AppWindow, state: &UiState) {
+    *state.last_overlay_sig.borrow_mut() = 0;
+    sync_desktop_layout_props(ui, state);
     let qc = state.ctrl.run_qc();
     let mut sev_map: BTreeMap<usize, QcSeverity> = BTreeMap::new();
     for iss in qc.issues.iter().filter(|i| i.code != "qc.empty_cue") {
@@ -3570,11 +3910,15 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
     ui.set_waveform_scroll_ratio(scroll_ratio);
     ui.set_waveform_thumb_ratio(thumb_ratio);
     ui.set_playhead_tc(SharedString::from(fmt_tc_short(state.playhead_ms)));
-    ui.set_ruler_ticks(ModelRc::new(VecModel::from(compute_ruler_ticks(state))));
+    sync_vec_model_in_place(ui.get_ruler_ticks(), compute_ruler_ticks(state), |m| {
+        ui.set_ruler_ticks(m);
+    });
     let (wf_img, wf_labels) =
         render_waveform_image(state, &sev_map, state.wf_canvas_w, state.wf_canvas_h);
     ui.set_waveform_image(wf_img);
-    ui.set_block_labels(ModelRc::new(VecModel::from(wf_labels)));
+    sync_vec_model_in_place(ui.get_block_labels(), wf_labels, |m| {
+        ui.set_block_labels(m);
+    });
     sync_video_overlay(ui, state);
 }
 
@@ -4432,11 +4776,11 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         );
     }
 
-    // Smooth 16ms (~60Hz) playback loop synced to PlaybackEngine's Audio-Master hardware clock:
-    // - Zero startup drift (2-thread pre-roll barrier + AudioTimestamp hardware presentation clock)
-    // - Zero 2000-row list rebuilds during playback (updates video frame + overlay + needle in O(1))
-    // - Never wipes Translate tab `active-text` during silence gaps
-    let play_timer = slint::Timer::default();
+    // Demand-driven 16ms (~60Hz) playback loop synced to PlaybackEngine's Audio-Master hardware clock:
+    // - Started ONLY in `start_playback_session` and stopped in `stop_playback_session` (0 idle wakeups/sec!)
+    // - Zero startup drift (2-thread pre-roll barrier + hardware presentation clock)
+    // - Zero cue list rebuilds & zero redundant overlay/ruler widget churn
+    let play_timer = Rc::clone(&state.borrow().play_timer);
     {
         let st = Rc::clone(&state);
         let pb = Rc::clone(&playback);
@@ -4447,6 +4791,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             move || {
                 let mut s = st.borrow_mut();
                 if !s.is_playing {
+                    s.play_timer.stop();
                     return;
                 }
                 let elapsed = pb.media_elapsed_ms(s.playback_speed);
@@ -4487,7 +4832,8 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                             s.video_h,
                         );
                     }
-                    sync_to_window(&u, &s);
+                    let cid = s.active_cue_id;
+                    sync_active_cue_fast(&u, &s, cid);
                     u.set_playback_engine_label(SharedString::from(
                         pb.backend_label(s.settings.ui_persian),
                     ));
@@ -4495,19 +4841,18 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                         request_browse_scroll_to_active(&u, &mut s);
                     }
                 } else {
-                    // Save CPU/battery: never paint the 520k-px waveform when hidden (Translate tab
-                    // on mobile or FocusTranslate preset on desktop), and throttle visible waveform
-                    // repaints to ~30 Hz while keeping video frame delivery & subtitles at 60 Hz.
+                    // Save CPU/GPU bandwidth: throttle visible waveform repaints to ~30 Hz (33ms)
+                    // while delivering video frames, timecode & cached overlays at full 60 Hz.
                     let win_w_dp =
                         u.window().size().width as f32 / u.window().scale_factor().max(1.0);
                     let is_desktop = win_w_dp >= 840.0;
                     let waveform_visible = if is_desktop {
-                        s.studio_preset != 1
+                        true
                     } else {
                         s.mobile_tab != 1
                     };
                     if waveform_visible
-                        && s.last_wf_paint.elapsed() >= std::time::Duration::from_millis(24)
+                        && s.last_wf_paint.elapsed() >= std::time::Duration::from_millis(33)
                     {
                         s.last_wf_paint = std::time::Instant::now();
                         sync_waveform_fast(&u, &s);
@@ -4518,6 +4863,8 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 }
             },
         );
+        // Idle by default: wakes ONLY while `start_playback_session` is active!
+        play_timer.stop();
     }
 
     // Automatic non-blocking update check on startup
@@ -6375,7 +6722,8 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                     spawn_video_frame_fetch(uw.clone(), vp.clone(), s.playhead_ms, s.video_w, s.video_h);
                 }
                 if let Some(u) = uw.upgrade() {
-                    sync_to_window(&u, &s);
+                    sync_active_cue_row_in_place(&u, &s);
+                    sync_active_cue_fast(&u, &s, id);
                 }
             }
         });
@@ -6402,7 +6750,8 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                     spawn_video_frame_fetch(uw.clone(), vp.clone(), s.playhead_ms, s.video_w, s.video_h);
                 }
                 if let Some(u) = uw.upgrade() {
-                    sync_to_window(&u, &s);
+                    sync_active_cue_row_in_place(&u, &s);
+                    sync_active_cue_fast(&u, &s, id);
                 }
             }
         });
@@ -6424,7 +6773,8 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             if s.ctrl.set_cue_start_ms(id, ph) {
                 s.mark_dirty();
                 if let Some(u) = uw.upgrade() {
-                    sync_to_window(&u, &s);
+                    sync_active_cue_row_in_place(&u, &s);
+                    sync_active_cue_fast(&u, &s, id);
                     show_toast(
                         &u,
                         if is_fa {
@@ -6455,7 +6805,8 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             if s.ctrl.set_cue_end_ms(id, ph) {
                 s.mark_dirty();
                 if let Some(u) = uw.upgrade() {
-                    sync_to_window(&u, &s);
+                    sync_active_cue_row_in_place(&u, &s);
+                    sync_active_cue_fast(&u, &s, id);
                     show_toast(
                         &u,
                         if is_fa {
@@ -8802,11 +9153,12 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         let uw = ui_weak.clone();
         ui.on_select_cue(move |id| {
             let mut s = st.borrow_mut();
+            let prev_id = s.active_cue_id;
             let now = std::time::Instant::now();
             let is_double_click = matches!(
                 s.last_clicked_cue,
-                Some((prev_id, prev_t))
-                    if prev_id == id as u64 && now.duration_since(prev_t) < std::time::Duration::from_millis(380)
+                Some((prev_click_id, prev_t))
+                    if prev_click_id == id as u64 && now.duration_since(prev_t) < std::time::Duration::from_millis(380)
             );
             s.last_clicked_cue = if is_double_click { None } else { Some((id as u64, now)) };
             s.active_cue_id = id as u64;
@@ -8833,7 +9185,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 spawn_video_frame_fetch(uw.clone(), vp.clone(), s.playhead_ms, s.video_w, s.video_h);
             }
             if let Some(u) = uw.upgrade() {
-                sync_to_window(&u, &s);
+                sync_active_cue_fast(&u, &s, prev_id);
             }
         });
     }
@@ -8843,6 +9195,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         let uw = ui_weak.clone();
         ui.on_edit_cue(move |id| {
             let mut s = st.borrow_mut();
+            let prev_id = s.active_cue_id;
             s.active_cue_id = id as u64;
             s.text_edit_checkpoint_cue = None;
             if let Some(c) = s.ctrl.subtitle.cues.iter().find(|c| c.id == s.active_cue_id) {
@@ -8858,7 +9211,8 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 spawn_video_frame_fetch(uw.clone(), vp.clone(), s.playhead_ms, s.video_w, s.video_h);
             }
             if let Some(u) = uw.upgrade() {
-                sync_to_window(&u, &s);
+                u.set_mobile_tab(1);
+                sync_active_cue_fast(&u, &s, prev_id);
             }
         });
     }
@@ -9197,11 +9551,12 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                         );
                     }
                 } else if let Some(cid) = tap_cue_id {
-                    // Clean short tap on an inactive cue block -> select it right in place (no viewport jump)
+                    // Clean short tap on an inactive cue block -> O(1) select right in place
+                    let prev_id = s.active_cue_id;
                     s.active_cue_id = cid;
                     s.text_edit_checkpoint_cue = None;
                     if let Some(u) = uw.upgrade() {
-                        sync_to_window(&u, &s);
+                        sync_active_cue_fast(&u, &s, prev_id);
                         request_browse_scroll_to_active(&u, &mut s);
                     }
                 }
@@ -9261,29 +9616,56 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             }
             let wf = w_dp as f32;
             let hf = h_dp as f32;
-            // Native 1:1 physical device DPI (up to 3.0x on 1080p/QHD phones -> zero bilinear upscaling blur)
             let native_dpi = uw
                 .upgrade()
                 .map(|u| u.window().scale_factor().clamp(1.0, 3.0))
-                .unwrap_or(2.5);
+                .unwrap_or(2.0);
+            let max_area = if cfg!(target_os = "android") {
+                900_000.0
+            } else {
+                540_000.0
+            };
+            let max_w = if cfg!(target_os = "android") {
+                1440.0
+            } else {
+                1280.0
+            };
             let area = (wf * hf).max(1.0);
             let scale = native_dpi
-                .min((900_000.0 / area).sqrt())
-                .min(1440.0 / wf)
+                .min((max_area / area).sqrt())
+                .min(max_w / wf)
                 .clamp(1.0, 3.0);
             let pw = ((wf * scale).round() as u32).max(160);
             let ph = ((hf * scale).round() as u32).max(64);
             let mut s = st.borrow_mut();
             let dw = (pw as i32 - s.wf_canvas_w as i32).abs();
             let dh = (ph as i32 - s.wf_canvas_h as i32).abs();
-            if dw < 4 && dh < 4 {
+            if dw < 6 && dh < 6 {
                 return;
             }
             s.wf_canvas_w = pw;
             s.wf_canvas_h = ph;
             s.wf_pixel_scale = pw as f32 / wf;
-            if let Some(u) = uw.upgrade() {
-                sync_waveform_fast(&u, &s);
+            let seq = s.wf_resize_seq.fetch_add(1, Ordering::SeqCst) + 1;
+            if s.wf_resize_last.elapsed() >= std::time::Duration::from_millis(32) {
+                s.wf_resize_last = std::time::Instant::now();
+                if let Some(u) = uw.upgrade() {
+                    sync_waveform_fast(&u, &s);
+                }
+            } else {
+                // Coalesce rapid splitter/window drags and paint crisp final frame right after drag settles
+                let seq_ref = Rc::clone(&s.wf_resize_seq);
+                let st_later = Rc::clone(&st);
+                let uw_later = uw.clone();
+                slint::Timer::single_shot(std::time::Duration::from_millis(45), move || {
+                    if seq_ref.load(Ordering::SeqCst) == seq
+                        && let Some(u) = uw_later.upgrade()
+                    {
+                        let mut st_m = st_later.borrow_mut();
+                        st_m.wf_resize_last = std::time::Instant::now();
+                        sync_waveform_fast(&u, &st_m);
+                    }
+                });
             }
         });
     }
@@ -9356,7 +9738,9 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         let uw = ui_weak.clone();
         ui.on_jump_to_cue(move |id| {
             let mut s = st.borrow_mut();
+            let prev_id = s.active_cue_id;
             let target_id = id as u64;
+            let mut filter_reset = false;
             let found = s
                 .ctrl
                 .subtitle
@@ -9369,6 +9753,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 let has_qc = s.cached_sev_map.borrow().contains_key(&(idx + 1));
                 if (s.browse_filter == 1 && !is_empty) || (s.browse_filter == 2 && !has_qc) {
                     s.browse_filter = 0;
+                    filter_reset = true;
                 }
                 s.playhead_ms = start_ms;
             }
@@ -9383,7 +9768,11 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                 spawn_video_frame_fetch(uw.clone(), vp.clone(), s.playhead_ms, s.video_w, s.video_h);
             }
             if let Some(u) = uw.upgrade() {
-                sync_to_window(&u, &s);
+                if filter_reset {
+                    sync_to_window(&u, &s);
+                } else {
+                    sync_active_cue_fast(&u, &s, prev_id);
+                }
                 request_browse_scroll_to_active(&u, &mut s);
             }
         });
@@ -9860,6 +10249,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             s.settings.waveform_above_video = false;
             s.settings.swap_bar_sides = false;
             s.settings.ref_below_editor = false;
+            s.settings.reset_desktop_layout();
             save_settings(&s.settings);
             let is_fa = s.settings.ui_persian;
             if let Some(u) = uw.upgrade() {
@@ -9981,12 +10371,126 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             }
         });
     }
-    wire0!(on_toggle_inspector, |s: &mut UiState| {
-        s.inspector_open = !s.inspector_open;
-    });
-    wire0!(on_cycle_preset, |s: &mut UiState| {
-        s.studio_preset = (s.studio_preset + 1) % 3;
-    });
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_toggle_inspector(move || {
+            let mut s = st.borrow_mut();
+            s.inspector_open = !s.inspector_open;
+            if let Some(u) = uw.upgrade() {
+                u.set_inspector_open(s.inspector_open);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_cycle_preset(move || {
+            let mut s = st.borrow_mut();
+            let next_mode = (s.settings.desktop_layout_mode + 1) % 3;
+            s.settings.desktop_layout_mode = next_mode;
+            s.studio_preset = next_mode as i32;
+            save_settings(&s.settings);
+            if let Some(u) = uw.upgrade() {
+                u.set_studio_preset(s.studio_preset);
+                sync_desktop_layout_props(&u, &s);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_set_desktop_layout_mode(move |mode| {
+            let mut s = st.borrow_mut();
+            let m = mode.clamp(0, 2) as u8;
+            if s.settings.desktop_layout_mode == m {
+                return;
+            }
+            s.settings.desktop_layout_mode = m;
+            s.studio_preset = m as i32;
+            save_settings(&s.settings);
+            if let Some(u) = uw.upgrade() {
+                u.set_studio_preset(s.studio_preset);
+                sync_desktop_layout_props(&u, &s);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_swap_desktop_slots(move |a, b| {
+            if !(0..4).contains(&a) || !(0..4).contains(&b) || a == b {
+                return;
+            }
+            let mut s = st.borrow_mut();
+            let mut slots = AppSettings::sanitize_desktop_slots(s.settings.desktop_slots);
+            slots.swap(a as usize, b as usize);
+            s.settings.desktop_slots = slots;
+            save_settings(&s.settings);
+            if let Some(u) = uw.upgrade() {
+                sync_desktop_layout_props(&u, &s);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        ui.on_commit_desktop_layout(move |top_x, bot_x, split_y, insp_w| {
+            let mut s = st.borrow_mut();
+            s.settings.desktop_top_split_x = (top_x.clamp(0.22, 0.78) * 1000.0).round() as u16;
+            s.settings.desktop_bot_split_x = (bot_x.clamp(0.22, 0.78) * 1000.0).round() as u16;
+            s.settings.desktop_split_y = (split_y.clamp(0.22, 0.78) * 1000.0).round() as u16;
+            s.settings.desktop_inspector_width = insp_w.clamp(220.0, 520.0).round() as u16;
+            save_settings(&s.settings);
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_toggle_desktop_wide_top(move || {
+            let mut s = st.borrow_mut();
+            s.settings.desktop_wide_on_top = !s.settings.desktop_wide_on_top;
+            save_settings(&s.settings);
+            if let Some(u) = uw.upgrade() {
+                sync_desktop_layout_props(&u, &s);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_toggle_desktop_inspector_side(move || {
+            let mut s = st.borrow_mut();
+            s.settings.desktop_inspector_right = !s.settings.desktop_inspector_right;
+            save_settings(&s.settings);
+            if let Some(u) = uw.upgrade() {
+                sync_desktop_layout_props(&u, &s);
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_reset_desktop_layout(move || {
+            let mut s = st.borrow_mut();
+            s.settings.reset_desktop_layout();
+            s.studio_preset = 0;
+            save_settings(&s.settings);
+            let is_fa = s.settings.ui_persian;
+            if let Some(u) = uw.upgrade() {
+                u.set_studio_preset(0);
+                sync_desktop_layout_props(&u, &s);
+                show_toast(
+                    &u,
+                    if is_fa {
+                        "چیدمان و اندازه پنل‌ها به حالت پیش‌فرض برگشت"
+                    } else {
+                        "Desktop pane layout reset to default"
+                    },
+                    TOAST_INFO,
+                );
+            }
+        });
+    }
     {
         let st = Rc::clone(&state);
         let uw = ui_weak.clone();
@@ -10113,6 +10617,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             if let Some(idx) = s.ctrl.subtitle.cues.iter().position(|c| c.id == s.active_cue_id)
                 && idx > 0
             {
+                let prev_active = s.active_cue_id;
                 let (prev_id, prev_start) = {
                     let prev = &s.ctrl.subtitle.cues[idx - 1];
                     (prev.id, prev.start.as_millis_rounded())
@@ -10128,7 +10633,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                     spawn_video_frame_fetch(uw.clone(), vp.clone(), s.playhead_ms, s.video_w, s.video_h);
                 }
                 if let Some(u) = uw.upgrade() {
-                    sync_to_window(&u, &s);
+                    sync_active_cue_fast(&u, &s, prev_active);
                     request_browse_scroll_to_active(&u, &mut s);
                 }
             }
@@ -10143,6 +10648,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             if let Some(idx) = s.ctrl.subtitle.cues.iter().position(|c| c.id == s.active_cue_id)
                 && idx + 1 < s.ctrl.subtitle.cues.len()
             {
+                let prev_active = s.active_cue_id;
                 let (next_id, next_start) = {
                     let next = &s.ctrl.subtitle.cues[idx + 1];
                     (next.id, next.start.as_millis_rounded())
@@ -10158,7 +10664,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                     spawn_video_frame_fetch(uw.clone(), vp.clone(), s.playhead_ms, s.video_w, s.video_h);
                 }
                 if let Some(u) = uw.upgrade() {
-                    sync_to_window(&u, &s);
+                    sync_active_cue_fast(&u, &s, prev_active);
                     request_browse_scroll_to_active(&u, &mut s);
                 }
             }

@@ -6,10 +6,10 @@
     Powered by Rust <code>1.101.0</code> (Edition 2024) · Slint <code>1.19.1</code> · FFmpeg <code>9.1</code> · <code>SE-Core v0.1.3</code>
   </p>
   <p>
-    <strong>🌐 English</strong> &nbsp;·&nbsp; <a href="README.fa.md">فارسی (Persian)</a> &nbsp;·&nbsp; <a href="https://github.com/ImNickFery/SubsEditor/releases/latest">⬇️ Latest Release (V0.2.2)</a>
+    <strong>🌐 English</strong> &nbsp;·&nbsp; <a href="README.fa.md">فارسی (Persian)</a> &nbsp;·&nbsp; <a href="https://github.com/ImNickFery/SubsEditor/releases/latest">⬇️ Latest Release (V0.2.3)</a>
   </p>
   <p>
-    <a href="https://github.com/ImNickFery/SubsEditor/releases/latest"><img src="https://img.shields.io/badge/Release-V0.2.2-10b981?style=flat&labelColor=1e293b" alt="Release V0.2.2" /></a>
+    <a href="https://github.com/ImNickFery/SubsEditor/releases/latest"><img src="https://img.shields.io/badge/Release-V0.2.3-10b981?style=flat&labelColor=1e293b" alt="Release V0.2.3" /></a>
     <img src="https://img.shields.io/badge/Rust-1.101.0-f97316?style=flat&labelColor=1e293b&logo=rust&logoColor=white" alt="Rust 1.101.0" />
     <img src="https://img.shields.io/badge/UI-Slint%201.19.1-3b82f6?style=flat&labelColor=1e293b" alt="Slint 1.19.1" />
     <img src="https://img.shields.io/badge/FFmpeg-9.1-22c55e?style=flat&labelColor=1e293b&logo=ffmpeg&logoColor=white" alt="FFmpeg 9.1" />
@@ -35,14 +35,14 @@ Grab the latest release from [**GitHub Releases**](https://github.com/ImNickFery
 
 | Release File | Platform / Architecture | Best For |
 |---|---|---|
-| **`SubsEditor-V0.2.2-windows-x86_64-setup.exe`** | Windows 10 / 11 (64-bit Installer) | **Single `.exe` installer** bundling `SubsEditor.exe` + `ffmpeg.exe`, shortcuts, Windows *"Open with"* file associations &amp; full Subtitle Edit toolset |
-| **`SubsEditor-V0.2.2-android-universal.apk`** | Android — All 4 ABIs (`arm64-v8a` + `armeabi-v7a` + `x86_64` + `x86`) | **Not sure which CPU you have?** Works on every Android device |
-| **`SubsEditor-V0.2.2-android-arm64-v8a.apk`** | Android — 64-bit ARM (`arm64-v8a`) | Modern Android phones &amp; tablets *(smallest &amp; fastest)* |
-| **`SubsEditor-V0.2.2-android-armeabi-v7a.apk`** | Android — 32-bit ARM (`armeabi-v7a`) | Older 32-bit Android phones |
-| **`SubsEditor-V0.2.2-android-x86_64.apk`** | Android — 64-bit x86 (`x86_64`) | Android emulators (MuMuPlayer, WSA) &amp; x86_64 Chromebooks |
-| **`SubsEditor-V0.2.2-android-x86.apk`** | Android — 32-bit x86 (`x86`) | 32-bit Android emulators &amp; Intel tablets |
+| **`SubsEditor-V0.2.3-windows-x86_64-setup.exe`** | Windows 10 / 11 (64-bit Installer) | **Single `.exe` installer** bundling `SubsEditor.exe` + `ffmpeg.exe`, shortcuts, Windows *"Open with"* file associations &amp; full Subtitle Edit toolset |
+| **`SubsEditor-V0.2.3-android-universal.apk`** | Android — All 4 ABIs (`arm64-v8a` + `armeabi-v7a` + `x86_64` + `x86`) | **Not sure which CPU you have?** Works on every Android device |
+| **`SubsEditor-V0.2.3-android-arm64-v8a.apk`** | Android — 64-bit ARM (`arm64-v8a`) | Modern Android phones &amp; tablets *(smallest &amp; fastest)* |
+| **`SubsEditor-V0.2.3-android-armeabi-v7a.apk`** | Android — 32-bit ARM (`armeabi-v7a`) | Older 32-bit Android phones |
+| **`SubsEditor-V0.2.3-android-x86_64.apk`** | Android — 64-bit x86 (`x86_64`) | Android emulators (MuMuPlayer, WSA) &amp; x86_64 Chromebooks |
+| **`SubsEditor-V0.2.3-android-x86.apk`** | Android — 32-bit x86 (`x86`) | 32-bit Android emulators &amp; Intel tablets |
 
-> 💡 **Tip:** Future Android updates (`V0.2.2`, `V0.3.0`, …) are detected automatically and installed **directly inside the app** from the Home update banner or `Settings → Updates` (with cached APK reuse and native Android 10–15 system installer dialog).
+> 💡 **Tip:** Future Android updates (`V0.2.3`, `V0.3.0`, …) are detected automatically and installed **directly inside the app** from the Home update banner or `Settings → Updates` (with cached APK reuse and native Android 10–15 system installer dialog).
 
 ---
 
