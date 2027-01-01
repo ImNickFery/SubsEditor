@@ -520,7 +520,9 @@ export component EditorScreen inherits Rectangle {
     in property <bool> has-unsaved-changes: false;
     in property <bool> has-disk-sub-path: false;
     in property <bool> rtl-player-punct-preview: false;
-    in property <string> current-version: "V0.2.4";
+    in property <bool> show-ref-on-video: false;
+    in property <bool> ref-video-on-top: true;
+    in property <string> current-version: "V0.2.5";
     in property <int> list-density: 1; // 0=Compact, 1=Balanced, 2=Comfortable
     in property <int> video-stage-size: 1; // 0=Compact, 1=Default, 2=Large
     in property <int> compact-wf-size: 1; // 0=Compact, 1=Default, 2=Large
@@ -669,6 +671,8 @@ export component EditorScreen inherits Rectangle {
     callback open-export();
     callback open-bulk-delete();
     callback toggle-rtl-player-punct-preview();
+    callback toggle-show-ref-on-video();
+    callback set-ref-video-on-top(bool);
     callback open-sync();
     callback open-search();
     callback open-goto();
@@ -3619,6 +3623,123 @@ export component EditorScreen inherits Rectangle {
                                 }
                             }
                             d-pp := TouchArea { clicked => { root.toggle-rtl-player-punct-preview(); } }
+                        }
+
+                        // 7c. Dual / Bilingual Subtitle Overlay on Video Player (Default: OFF)
+                        Rectangle {
+                            height: Math.max(42px, 42px * Math.min(1.16, Tokens.fs));
+                            border-radius: Tokens.radius-md;
+                            background: d-dual.pressed ? Tokens.bg-active : (root.show-ref-on-video ? Tokens.chip-ok-bg : transparent);
+                            animate background { duration: 100ms; }
+                            HorizontalLayout {
+                                padding-left: 10px; padding-right: 10px; spacing: 12px;
+                                if !root.is-persian: Rectangle {
+                                    width: 22px;
+                                    LayersIcon {
+                                        width: 17px; height: 17px;
+                                        x: (parent.width - self.width) / 2;
+                                        y: (parent.height - self.height) / 2;
+                                        icon-color: root.show-ref-on-video ? Tokens.qc-ok : Tokens.text-secondary;
+                                    }
+                                }
+                                if root.is-persian: Rectangle {
+                                    height: 22px;
+                                    y: (parent.height - self.height) / 2;
+                                    border-radius: Tokens.radius-sm;
+                                    background: root.show-ref-on-video ? Tokens.qc-ok : Tokens.bg-raised;
+                                    border-width: root.show-ref-on-video ? 0px : 1px;
+                                    border-color: Tokens.border-hairline;
+                                    HorizontalLayout {
+                                        padding-left: 8px; padding-right: 8px;
+                                        Text {
+                                            text: root.show-ref-on-video ? "روشن" : "خاموش";
+                                            font-family: root.ui-font-family;
+                                            font-size: 10.5px;
+                                            font-weight: 500;
+                                            color: root.show-ref-on-video ? Tokens.text-on-primary : Tokens.text-muted;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
+                                Text {
+                                    text: root.is-persian ? "زیرنویس دوزبانه روی پلیر" : "Dual subtitles on player";
+                                    font-family: root.ui-font-family;
+                                    font-size: 13px * Math.min(1.14, Tokens.fs);
+                                    color: Tokens.text-primary;
+                                    horizontal-stretch: 1;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                    horizontal-alignment: root.is-persian ? right : left;
+                                }
+                                if !root.is-persian: Rectangle {
+                                    height: 22px;
+                                    y: (parent.height - self.height) / 2;
+                                    border-radius: Tokens.radius-sm;
+                                    background: root.show-ref-on-video ? Tokens.qc-ok : Tokens.bg-raised;
+                                    border-width: root.show-ref-on-video ? 0px : 1px;
+                                    border-color: Tokens.border-hairline;
+                                    HorizontalLayout {
+                                        padding-left: 8px; padding-right: 8px;
+                                        Text {
+                                            text: root.show-ref-on-video ? "On" : "Off";
+                                            font-size: 10.5px;
+                                            font-weight: 500;
+                                            color: root.show-ref-on-video ? Tokens.text-on-primary : Tokens.text-muted;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
+                                if root.is-persian: Rectangle {
+                                    width: 22px;
+                                    LayersIcon {
+                                        width: 17px; height: 17px;
+                                        x: (parent.width - self.width) / 2;
+                                        y: (parent.height - self.height) / 2;
+                                        icon-color: root.show-ref-on-video ? Tokens.qc-ok : Tokens.text-secondary;
+                                    }
+                                }
+                            }
+                            d-dual := TouchArea { clicked => { root.toggle-show-ref-on-video(); } }
+                        }
+
+                        if root.show-ref-on-video: HorizontalLayout {
+                            padding-left: 10px; padding-right: 10px;
+                            padding-bottom: 4px;
+                            spacing: 6px;
+                            Rectangle {
+                                horizontal-stretch: 1; min-width: 0px;
+                                height: 28px;
+                                border-radius: Tokens.radius-sm;
+                                background: root.ref-video-on-top ? Tokens.accent-soft : Tokens.bg-raised;
+                                border-width: 1px;
+                                border-color: root.ref-video-on-top ? Tokens.accent-border : Tokens.border-hairline;
+                                Text {
+                                    text: root.is-persian ? "اصلی بالا · فارسی پایین" : "Orig Top · Sub Bot";
+                                    font-family: root.ui-font-family;
+                                    font-size: 10px;
+                                    font-weight: root.ref-video-on-top ? 600 : 400;
+                                    color: root.ref-video-on-top ? Tokens.accent-text : Tokens.text-secondary;
+                                    horizontal-alignment: center; vertical-alignment: center; overflow: elide;
+                                }
+                                TouchArea { clicked => { root.set-ref-video-on-top(true); } }
+                            }
+                            Rectangle {
+                                horizontal-stretch: 1; min-width: 0px;
+                                height: 28px;
+                                border-radius: Tokens.radius-sm;
+                                background: !root.ref-video-on-top ? Tokens.accent-soft : Tokens.bg-raised;
+                                border-width: 1px;
+                                border-color: !root.ref-video-on-top ? Tokens.accent-border : Tokens.border-hairline;
+                                Text {
+                                    text: root.is-persian ? "فارسی بالا · اصلی پایین" : "Sub Top · Orig Bot";
+                                    font-family: root.ui-font-family;
+                                    font-size: 10px;
+                                    font-weight: !root.ref-video-on-top ? 600 : 400;
+                                    color: !root.ref-video-on-top ? Tokens.accent-text : Tokens.text-secondary;
+                                    horizontal-alignment: center; vertical-alignment: center; overflow: elide;
+                                }
+                                TouchArea { clicked => { root.set-ref-video-on-top(false); } }
+                            }
                         }
 
                         // 8. Quality control issues (semantic amber ONLY when > 0)

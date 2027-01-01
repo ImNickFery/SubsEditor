@@ -11,15 +11,19 @@ component StyledOverlayPill inherits Rectangle {
         : (root.bg-style == 2
             ? #000000f4
             : (root.bg-style == 3 ? #00000038 : #000000cc));
-    border-width: root.bg-style == 3 ? 1px : 0px;
-    border-color: #ffffff2e;
+    border-width: root.cue.is-ref ? 1px : (root.bg-style == 3 ? 1px : 0px);
+    border-color: root.cue.is-ref ? #60a5fa55 : #ffffff2e;
     clip: true;
+
+    private property <length> eff-font-size: root.cue.is-ref
+        ? Math.max(9.5px, root.font-size * 0.86)
+        : root.font-size;
 
     VerticalLayout {
         padding-left: 11px;
         padding-right: 11px;
-        padding-top: 4px;
-        padding-bottom: 4px;
+        padding-top: root.cue.is-ref ? 3px : 4px;
+        padding-bottom: root.cue.is-ref ? 3px : 4px;
         spacing: 2px;
 
         for ln in root.cue.lines: VerticalLayout {
@@ -32,7 +36,7 @@ component StyledOverlayPill inherits Rectangle {
                 font-italic: ln.italic;
                 font-weight: ln.bold ? 700 : 400;
                 color: ln.color;
-                font-size: root.font-size;
+                font-size: root.eff-font-size;
                 wrap: word-wrap;
                 horizontal-alignment: root.cue.align-h == 0 ? left : (root.cue.align-h == 2 ? right : center);
             }
@@ -55,7 +59,7 @@ component StyledOverlayPill inherits Rectangle {
                         font-italic: sp.italic;
                         font-weight: sp.bold ? 700 : 400;
                         color: sp.color;
-                        font-size: root.font-size;
+                        font-size: root.eff-font-size;
                         min-width: 0px;
                         overflow: elide;
                     }

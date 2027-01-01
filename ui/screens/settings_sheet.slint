@@ -226,6 +226,8 @@ export component SettingsSheet inherits Rectangle {
     in property <int> waveform-theme: 0; // 0=Emerald, 1=Accent, 2=Ocean, 3=Amber
     in property <int> overlay-size-preset: 1; // 0=Small, 1=Medium, 2=Large, 3=XL
     in property <int> overlay-bg-style: 0; // 0=DarkBox, 1=SubtleTint, 2=SolidBlack, 3=CleanOutline
+    in property <bool> show-ref-on-video: false;
+    in property <bool> ref-video-on-top: true;
     in property <string> active-font-family: "Vazirmatn";
     in property <bool> nav-bar-top: false;
     in property <bool> waveform-above-video: false;
@@ -245,7 +247,7 @@ export component SettingsSheet inherits Rectangle {
     in-out property <int> active-tab: 0;
 
     // Auto-update state
-    in property <string> current-version: "V0.2.4";
+    in property <string> current-version: "V0.2.5";
     in property <bool> auto-check-updates: true;
     in property <bool> update-available: false;
     in property <string> update-tag: "";
@@ -265,6 +267,8 @@ export component SettingsSheet inherits Rectangle {
     callback pick-sub-font-en(int);
     callback set-sub-dir-mode(int);
     callback toggle-rtl-player-punct-preview();
+    callback toggle-show-ref-on-video();
+    callback set-ref-video-on-top(bool);
     callback toggle-follow-timeline();
     callback toggle-editor-auto-correct();
     callback set-playback-quality(int);
@@ -1664,40 +1668,104 @@ export component SettingsSheet inherits Rectangle {
                                     padding: 12px;
                                     spacing: 10px;
 
-                                    // Live Cinema Mini-Preview
+                                    // Live Cinema Mini-Preview (updates live for size, box style, and dual-subtitle stacking order)
                                     Rectangle {
-                                        height: 64px;
+                                        height: root.show-ref-on-video ? 94px : 64px;
                                         border-radius: Tokens.radius-md;
                                         background: @linear-gradient(180deg, #1b2230 0%, #0b0e14 100%);
                                         border-width: 1px;
                                         border-color: #ffffff1c;
                                         clip: true;
 
-                                        Rectangle {
-                                            width: Math.min(parent.width - 20px, ov-prev-txt.preferred-width + 24px);
-                                            height: Math.min(parent.height - 12px, ov-prev-txt.preferred-height + 10px);
-                                            x: (parent.width - self.width) / 2;
-                                            y: (parent.height - self.height) / 2;
-                                            border-radius: Tokens.radius-xs;
-                                            background: root.overlay-bg-style == 1
-                                                ? #00000078
-                                                : (root.overlay-bg-style == 2
-                                                    ? #000000f4
-                                                    : (root.overlay-bg-style == 3 ? #00000038 : #000000cc));
-                                            border-width: root.overlay-bg-style == 3 ? 1px : 0px;
-                                            border-color: #ffffff2e;
-                                            clip: true;
-                                            ov-prev-txt := Text {
-                                                x: 12px;
-                                                width: parent.width - 24px;
-                                                height: parent.height;
-                                                text: root.is-persian ? "نمونه نمایش زیرنویس روی ویدیو" : "Sample live subtitle preview";
-                                                font-family: root.active-font-family;
-                                                font-size: 13px * root.overlay-preview-scale;
-                                                color: #ffffff;
-                                                horizontal-alignment: center;
-                                                vertical-alignment: center;
-                                                overflow: elide;
+                                        VerticalLayout {
+                                            alignment: center;
+                                            padding-left: 10px; padding-right: 10px;
+                                            padding-top: 6px; padding-bottom: 6px;
+                                            spacing: 4px;
+
+                                            if root.show-ref-on-video && root.ref-video-on-top: HorizontalLayout {
+                                                alignment: center;
+                                                Rectangle {
+                                                    max-width: parent.width;
+                                                    height: Math.min(34px, ov-ref-top.preferred-height + 8px);
+                                                    border-radius: Tokens.radius-xs;
+                                                    background: root.overlay-bg-style == 1
+                                                        ? #00000078
+                                                        : (root.overlay-bg-style == 2
+                                                            ? #000000f4
+                                                            : (root.overlay-bg-style == 3 ? #00000038 : #000000cc));
+                                                    border-width: 1px;
+                                                    border-color: #60a5fa55;
+                                                    clip: true;
+                                                    HorizontalLayout {
+                                                        padding-left: 10px; padding-right: 10px;
+                                                        ov-ref-top := Text {
+                                                            text: "Original subtitle line (Reference)";
+                                                            font-size: Math.max(9.5px, 13px * root.overlay-preview-scale * 0.86);
+                                                            color: #dbeafe;
+                                                            horizontal-alignment: center;
+                                                            vertical-alignment: center;
+                                                            overflow: elide;
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            HorizontalLayout {
+                                                alignment: center;
+                                                Rectangle {
+                                                    max-width: parent.width;
+                                                    height: Math.min(44px, ov-prev-txt.preferred-height + 10px);
+                                                    border-radius: Tokens.radius-xs;
+                                                    background: root.overlay-bg-style == 1
+                                                        ? #00000078
+                                                        : (root.overlay-bg-style == 2
+                                                            ? #000000f4
+                                                            : (root.overlay-bg-style == 3 ? #00000038 : #000000cc));
+                                                    border-width: root.overlay-bg-style == 3 ? 1px : 0px;
+                                                    border-color: #ffffff2e;
+                                                    clip: true;
+                                                    HorizontalLayout {
+                                                        padding-left: 12px; padding-right: 12px;
+                                                        ov-prev-txt := Text {
+                                                            text: root.is-persian ? "نمونه نمایش زیرنویس روی ویدیو" : "Sample live subtitle preview";
+                                                            font-family: root.active-font-family;
+                                                            font-size: 13px * root.overlay-preview-scale;
+                                                            color: #ffffff;
+                                                            horizontal-alignment: center;
+                                                            vertical-alignment: center;
+                                                            overflow: elide;
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            if root.show-ref-on-video && !root.ref-video-on-top: HorizontalLayout {
+                                                alignment: center;
+                                                Rectangle {
+                                                    max-width: parent.width;
+                                                    height: Math.min(34px, ov-ref-bot.preferred-height + 8px);
+                                                    border-radius: Tokens.radius-xs;
+                                                    background: root.overlay-bg-style == 1
+                                                        ? #00000078
+                                                        : (root.overlay-bg-style == 2
+                                                            ? #000000f4
+                                                            : (root.overlay-bg-style == 3 ? #00000038 : #000000cc));
+                                                    border-width: 1px;
+                                                    border-color: #60a5fa55;
+                                                    clip: true;
+                                                    HorizontalLayout {
+                                                        padding-left: 10px; padding-right: 10px;
+                                                        ov-ref-bot := Text {
+                                                            text: "Original subtitle line (Reference)";
+                                                            font-size: Math.max(9.5px, 13px * root.overlay-preview-scale * 0.86);
+                                                            color: #dbeafe;
+                                                            horizontal-alignment: center;
+                                                            vertical-alignment: center;
+                                                            overflow: elide;
+                                                        }
+                                                    }
+                                                }
                                             }
                                         }
                                     }
@@ -1795,6 +1863,69 @@ export component SettingsSheet inherits Rectangle {
                                                     border-width: root.overlay-bg-style == 3 ? 1px : 0px; border-color: Tokens.accent-border;
                                                     Text { text: root.is-persian ? "شفاف" : "Clean"; font-family: root.ui-font-family; font-size: 10px; font-weight: root.overlay-bg-style == 3 ? 600 : 400; color: root.overlay-bg-style == 3 ? Tokens.accent-text : Tokens.text-secondary; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
                                                     TouchArea { clicked => { root.set-overlay-bg-style(3); } }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // Dual / Bilingual Subtitle Overlay on Video Player (Default: OFF)
+                                    Rectangle { height: 1px; background: Tokens.border-hairline; }
+                                    SettingsToggleRow {
+                                        is-persian: root.is-persian;
+                                        ui-font-family: root.ui-font-family;
+                                        title: root.is-persian
+                                            ? "نمایش هم‌زمان زیرنویس اصلی روی پلیر"
+                                            : "Show original subtitle on player";
+                                        subtitle: root.is-persian
+                                            ? "زیرنویس فارسی و زبان اصلی (مرجع) به‌صورت هم‌زمان روی ویدیو نمایش داده شوند"
+                                            : "Display both translated and original reference subtitles together on the video player";
+                                        checked: root.show-ref-on-video;
+                                        toggled => { root.toggle-show-ref-on-video(); }
+                                    }
+
+                                    if root.show-ref-on-video: VerticalLayout {
+                                        spacing: 5px;
+                                        Text {
+                                            text: root.is-persian ? "چیدمان دو زیرنویس روی ویدیو" : "Dual subtitle stacking order";
+                                            font-family: root.ui-font-family;
+                                            font-size: 11px;
+                                            color: Tokens.text-secondary;
+                                            horizontal-alignment: root.is-persian ? right : left;
+                                        }
+                                        Rectangle {
+                                            border-radius: Tokens.radius-md;
+                                            background: Tokens.bg-card;
+                                            border-width: 1px; border-color: Tokens.border-hairline;
+                                            height: 36px;
+                                            HorizontalLayout {
+                                                padding: 3px; spacing: 3px;
+                                                Rectangle {
+                                                    horizontal-stretch: 1; min-width: 0px; border-radius: Tokens.radius-sm;
+                                                    background: root.ref-video-on-top ? Tokens.accent-soft : transparent;
+                                                    border-width: root.ref-video-on-top ? 1px : 0px; border-color: Tokens.accent-border;
+                                                    Text {
+                                                        text: root.is-persian ? "اصلی بالا · فارسی پایین" : "Original Top · Sub Bottom";
+                                                        font-family: root.ui-font-family;
+                                                        font-size: 10px;
+                                                        font-weight: root.ref-video-on-top ? 600 : 400;
+                                                        color: root.ref-video-on-top ? Tokens.accent-text : Tokens.text-secondary;
+                                                        horizontal-alignment: center; vertical-alignment: center; overflow: elide;
+                                                    }
+                                                    TouchArea { clicked => { root.set-ref-video-on-top(true); } }
+                                                }
+                                                Rectangle {
+                                                    horizontal-stretch: 1; min-width: 0px; border-radius: Tokens.radius-sm;
+                                                    background: !root.ref-video-on-top ? Tokens.accent-soft : transparent;
+                                                    border-width: !root.ref-video-on-top ? 1px : 0px; border-color: Tokens.accent-border;
+                                                    Text {
+                                                        text: root.is-persian ? "فارسی بالا · اصلی پایین" : "Sub Top · Original Bottom";
+                                                        font-family: root.ui-font-family;
+                                                        font-size: 10px;
+                                                        font-weight: !root.ref-video-on-top ? 600 : 400;
+                                                        color: !root.ref-video-on-top ? Tokens.accent-text : Tokens.text-secondary;
+                                                        horizontal-alignment: center; vertical-alignment: center; overflow: elide;
+                                                    }
+                                                    TouchArea { clicked => { root.set-ref-video-on-top(false); } }
                                                 }
                                             }
                                         }

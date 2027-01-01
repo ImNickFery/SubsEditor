@@ -2055,6 +2055,8 @@ fn sync_video_overlay(ui: &AppWindow, state: &UiState) {
         }
     };
     mix(&mut sig, &[u8::from(state.settings.rtl_player_punct_preview)]);
+    mix(&mut sig, &[u8::from(state.settings.show_ref_on_video)]);
+    mix(&mut sig, &[u8::from(state.settings.ref_video_on_top)]);
     mix(&mut sig, &[state.settings.sub_dir_mode.to_int() as u8]);
     mix(&mut sig, &[u8::from(state.settings.ui_persian)]);
     mix(&mut sig, state.settings.sub_font_fa.as_bytes());
@@ -2074,6 +2076,24 @@ fn sync_video_overlay(ui: &AppWindow, state: &UiState) {
         }
     }
     mix(&mut sig, &active_hits.to_le_bytes());
+    if state.settings.show_ref_on_video
+        && let Some(ref ref_sub) = state.ref_sub
+    {
+        let mut ref_hits = 0u32;
+        for c in &ref_sub.cues {
+            let cs = c.start.as_millis_rounded();
+            let ce = c.end.as_millis_rounded();
+            if ph >= cs && (ph < ce || (ce == cs && ph == cs)) {
+                ref_hits += 1;
+                mix(&mut sig, &c.id.to_le_bytes());
+                mix(&mut sig, c.text.as_bytes());
+                if let Some(ref st) = c.style {
+                    mix(&mut sig, st.as_bytes());
+                }
+            }
+        }
+        mix(&mut sig, &ref_hits.to_le_bytes());
+    }
     if sig == 0 {
         sig = 1;
     }
@@ -2084,9 +2104,9 @@ fn sync_video_overlay(ui: &AppWindow, state: &UiState) {
 
     let ov = compute_rich_video_overlay_at(&state.ctrl.subtitle, state.playhead_ms);
     let player_preview = state.settings.rtl_player_punct_preview;
-    let mut top_cues: Vec<OverlayCueData> = Vec::new();
-    let mut mid_cues: Vec<OverlayCueData> = Vec::new();
-    let mut bot_cues: Vec<OverlayCueData> = Vec::new();
+    let mut prim_top: Vec<OverlayCueData> = Vec::new();
+    let mut prim_mid: Vec<OverlayCueData> = Vec::new();
+    let mut prim_bot: Vec<OverlayCueData> = Vec::new();
     let mut pos_cues: Vec<OverlayCueData> = Vec::new();
 
     for rc in ov.cues {
@@ -2126,6 +2146,7 @@ fn sync_video_overlay(ui: &AppWindow, state: &UiState) {
             pos_x: rc.pos_x_ratio,
             pos_y: rc.pos_y_ratio,
             font_family: SharedString::from(font_family),
+            is_ref: false,
             lines: ModelRc::new(VecModel::from(lines)),
         };
 
@@ -2133,12 +2154,106 @@ fn sync_video_overlay(ui: &AppWindow, state: &UiState) {
             pos_cues.push(item);
         } else {
             match rc.align_v {
-                2 => top_cues.push(item),
-                1 => mid_cues.push(item),
-                _ => bot_cues.push(item),
+                2 => prim_top.push(item),
+                1 => prim_mid.push(item),
+                _ => prim_bot.push(item),
             }
         }
     }
+
+    let mut ref_top: Vec<OverlayCueData> = Vec::new();
+    let mut ref_mid: Vec<OverlayCueData> = Vec::new();
+    let mut ref_bot: Vec<OverlayCueData> = Vec::new();
+
+    if state.settings.show_ref_on_video
+        && let Some(ref ref_sub) = state.ref_sub
+    {
+        let ref_ov = compute_rich_video_overlay_at(ref_sub, state.playhead_ms);
+        let ref_soft_tint = subcore::model::Color::rgb(0xDB, 0xEA, 0xFE);
+        let tint_ref_color = |c: subcore::model::Color| {
+            if c.r >= 248 && c.g >= 248 && c.b >= 248 {
+                ref_soft_tint
+            } else {
+                c
+            }
+        };
+        for rc in ref_ov.cues {
+            let font_family = resolve_reference_font(&rc.plain_text, &state.settings);
+            let lines: Vec<OverlayLineData> = rc
+                .lines
+                .iter()
+                .filter(|ln| !ln.spans.is_empty())
+                .map(|ln| {
+                    let first = &ln.spans[0];
+                    let line_plain = ln.plain_text();
+                    let line_is_rtl = detect_bidi_direction(&line_plain) == TextDirection::Rtl;
+                    let has_multi = ln.has_multi_spans();
+                    let span_items = if has_multi {
+                        let tinted: Vec<sub_app_core::RichOverlaySpan> = ln
+                            .spans
+                            .iter()
+                            .map(|sp| sub_app_core::RichOverlaySpan {
+                                text: sp.text.clone(),
+                                color: tint_ref_color(sp.color),
+                                bold: sp.bold,
+                                italic: sp.italic,
+                                underline: sp.underline,
+                            })
+                            .collect();
+                        build_multi_span_overlay_items(&tinted, line_is_rtl, false)
+                    } else {
+                        Vec::new()
+                    };
+                    let display_line = format_subtitle_display_bidi(&line_plain, line_is_rtl, false);
+                    OverlayLineData {
+                        text: SharedString::from(display_line),
+                        color: subcore_color_to_slint(tint_ref_color(first.color)),
+                        bold: first.bold,
+                        italic: first.italic,
+                        underline: first.underline,
+                        has_multi_spans: has_multi,
+                        spans: ModelRc::new(VecModel::from(span_items)),
+                    }
+                })
+                .collect();
+
+            // Anchor reference cues into the vertical overlay stack (never colliding on top of `\pos` primary cues)
+            let align_v = if rc.has_pos { 0 } else { rc.align_v };
+            let align_h = if rc.has_pos { 1 } else { rc.align_h };
+            let item = OverlayCueData {
+                align_h,
+                align_v,
+                has_pos: false,
+                pos_x: 0.5,
+                pos_y: 0.9,
+                font_family: SharedString::from(font_family),
+                is_ref: true,
+                lines: ModelRc::new(VecModel::from(lines)),
+            };
+            match align_v {
+                2 => ref_top.push(item),
+                1 => ref_mid.push(item),
+                _ => ref_bot.push(item),
+            }
+        }
+    }
+
+    let merge_stack = |mut prim: Vec<OverlayCueData>, mut ref_c: Vec<OverlayCueData>| {
+        if ref_c.is_empty() {
+            return prim;
+        }
+        if state.settings.ref_video_on_top {
+            ref_c.append(&mut prim);
+            ref_c
+        } else {
+            prim.append(&mut ref_c);
+            prim
+        }
+    };
+
+    let top_cues = merge_stack(prim_top, ref_top);
+    let mid_cues = merge_stack(prim_mid, ref_mid);
+    let bot_cues = merge_stack(prim_bot, ref_bot);
 
     ui.set_overlay_top_cues(ModelRc::new(VecModel::from(top_cues)));
     ui.set_overlay_mid_cues(ModelRc::new(VecModel::from(mid_cues)));
@@ -3795,6 +3910,8 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
     ui.set_sub_font_en_idx(AppSettings::index_of_en_font(&state.settings.sub_font_en));
     ui.set_sub_dir_mode(state.settings.sub_dir_mode.to_int());
     ui.set_rtl_player_punct_preview(state.settings.rtl_player_punct_preview);
+    ui.set_show_ref_on_video(state.settings.show_ref_on_video);
+    ui.set_ref_video_on_top(state.settings.ref_video_on_top);
     ui.set_has_unsaved_changes(state.project_dirty);
     ui.set_has_disk_sub_path(state.disk_sub_path.is_some());
     if let Some(ref dp) = state.disk_sub_path {
@@ -5767,6 +5884,75 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
                         "نمایش علائم نگارشی به حالت استاندارد برگشت"
                     } else {
                         "Standard RTL punctuation preview restored"
+                    },
+                    TOAST_INFO,
+                );
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_toggle_show_ref_on_video(move || {
+            let mut s = st.borrow_mut();
+            s.settings.show_ref_on_video = !s.settings.show_ref_on_video;
+            save_settings(&s.settings);
+            let on = s.settings.show_ref_on_video;
+            let has_ref = s.ref_sub.is_some();
+            let is_fa = s.settings.ui_persian;
+            if let Some(u) = uw.upgrade() {
+                u.set_show_ref_on_video(on);
+                sync_video_overlay(&u, &s);
+                show_toast(
+                    &u,
+                    if on {
+                        if has_ref {
+                            if is_fa {
+                                "نمایش هم‌زمان زیرنویس اصلی و ترجمه روی پلیر روشن شد"
+                            } else {
+                                "Dual subtitles on player ON"
+                            }
+                        } else if is_fa {
+                            "نمایش دوزبانه روشن شد — برای دیدن زبان اصلی، زیرنویس مرجع را وارد کنید"
+                        } else {
+                            "Dual subtitles ON — attach an original reference subtitle to preview both"
+                        }
+                    } else if is_fa {
+                        "نمایش زیرنویس اصلی روی پلیر خاموش شد"
+                    } else {
+                        "Dual subtitles on player OFF"
+                    },
+                    TOAST_INFO,
+                );
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_set_ref_video_on_top(move |on_top| {
+            let mut s = st.borrow_mut();
+            if s.settings.ref_video_on_top == on_top {
+                return;
+            }
+            s.settings.ref_video_on_top = on_top;
+            save_settings(&s.settings);
+            let is_fa = s.settings.ui_persian;
+            if let Some(u) = uw.upgrade() {
+                u.set_ref_video_on_top(on_top);
+                sync_video_overlay(&u, &s);
+                show_toast(
+                    &u,
+                    if on_top {
+                        if is_fa {
+                            "چیدمان پلیر: زبان اصلی بالا · فارسی پایین"
+                        } else {
+                            "Player stack: Original Top · Translation Bottom"
+                        }
+                    } else if is_fa {
+                        "چیدمان پلیر: فارسی بالا · زبان اصلی پایین"
+                    } else {
+                        "Player stack: Translation Top · Original Bottom"
                     },
                     TOAST_INFO,
                 );

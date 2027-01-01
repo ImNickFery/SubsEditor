@@ -979,6 +979,11 @@ pub struct AppSettings {
     /// Simulate LTR-paragraph media-player punctuation ordering (`-`, `؟`, `.`) on Persian RTL previews.
     /// Strictly visual display simulation — never mutates stored subtitle text or saved files.
     pub rtl_player_punct_preview: bool,
+    /// Display the aligned original/reference subtitle simultaneously alongside the translation on the video player (default: OFF).
+    pub show_ref_on_video: bool,
+    /// Dual-subtitle vertical order on the video player when `show_ref_on_video` is ON:
+    /// `true` = original/reference on top & translation on bottom; `false` = translation on top & original on bottom.
+    pub ref_video_on_top: bool,
     /// Automatically inherit color, italic/bold/underline, alignment, and ASS style from aligned bilingual reference cues.
     pub auto_inherit_ref_style: bool,
     /// Automatically track & scroll the subtitle list as the waveform timeline moves or plays.
@@ -1051,6 +1056,8 @@ impl Default for AppSettings {
             sub_font_en: String::new(),
             sub_dir_mode: TextDirection::Auto,
             rtl_player_punct_preview: false,
+            show_ref_on_video: false,
+            ref_video_on_top: true,
             auto_inherit_ref_style: true,
             follow_timeline: true,
             editor_auto_correct: false,
@@ -1189,7 +1196,7 @@ impl AppSettings {
         let clean = |s: &str| s.replace(['\r', '\n'], "");
         let slots = Self::sanitize_desktop_slots(self.desktop_slots);
         format!(
-            "ui_persian={}\nui_font_fa={}\nui_font_en={}\nsub_font_fa={}\nsub_font_en={}\nsub_dir_mode={}\nrtl_player_punct_preview={}\nauto_inherit_ref_style={}\nfollow_timeline={}\neditor_auto_correct={}\nplayback_quality={}\nui_style={}\naccent_color={}\ntheme_mode={}\ncorner_style={}\nui_scale={}\nlist_density={}\nvideo_stage_size={}\ncompact_wf_size={}\nwaveform_theme={}\noverlay_size={}\noverlay_bg_style={}\nnav_bar_top={}\nwaveform_above_video={}\nswap_bar_sides={}\nref_below_editor={}\ndesktop_layout_mode={}\ndesktop_slots={},{},{},{}\ndesktop_top_split_x={}\ndesktop_bot_split_x={}\ndesktop_split_y={}\ndesktop_inspector_width={}\ndesktop_inspector_right={}\ndesktop_wide_on_top={}\nauto_check_updates={}\nupdate_url={}\nupdate_token={}\n",
+            "ui_persian={}\nui_font_fa={}\nui_font_en={}\nsub_font_fa={}\nsub_font_en={}\nsub_dir_mode={}\nrtl_player_punct_preview={}\nshow_ref_on_video={}\nref_video_on_top={}\nauto_inherit_ref_style={}\nfollow_timeline={}\neditor_auto_correct={}\nplayback_quality={}\nui_style={}\naccent_color={}\ntheme_mode={}\ncorner_style={}\nui_scale={}\nlist_density={}\nvideo_stage_size={}\ncompact_wf_size={}\nwaveform_theme={}\noverlay_size={}\noverlay_bg_style={}\nnav_bar_top={}\nwaveform_above_video={}\nswap_bar_sides={}\nref_below_editor={}\ndesktop_layout_mode={}\ndesktop_slots={},{},{},{}\ndesktop_top_split_x={}\ndesktop_bot_split_x={}\ndesktop_split_y={}\ndesktop_inspector_width={}\ndesktop_inspector_right={}\ndesktop_wide_on_top={}\nauto_check_updates={}\nupdate_url={}\nupdate_token={}\n",
             self.ui_persian,
             clean(&self.ui_font_fa),
             clean(&self.ui_font_en),
@@ -1197,6 +1204,8 @@ impl AppSettings {
             clean(&self.sub_font_en),
             self.sub_dir_mode.as_str(),
             self.rtl_player_punct_preview,
+            self.show_ref_on_video,
+            self.ref_video_on_top,
             self.auto_inherit_ref_style,
             self.follow_timeline,
             self.editor_auto_correct,
@@ -1251,6 +1260,8 @@ impl AppSettings {
                 "rtl_player_punct_preview" => {
                     s.rtl_player_punct_preview = v == "true" || v == "1"
                 }
+                "show_ref_on_video" => s.show_ref_on_video = v == "true" || v == "1",
+                "ref_video_on_top" => s.ref_video_on_top = v == "true" || v == "1",
                 "auto_inherit_ref_style" => s.auto_inherit_ref_style = v == "true" || v == "1",
                 "follow_timeline" => s.follow_timeline = v == "true" || v == "1",
                 "editor_auto_correct" => s.editor_auto_correct = v == "true" || v == "1",
@@ -1364,6 +1375,8 @@ mod tests {
             sub_font_en: "Vazirmatn".to_string(),
             sub_dir_mode: TextDirection::Rtl,
             rtl_player_punct_preview: true,
+            show_ref_on_video: true,
+            ref_video_on_top: false,
             auto_inherit_ref_style: false,
             follow_timeline: false,
             editor_auto_correct: true,

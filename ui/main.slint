@@ -109,6 +109,8 @@ export component AppWindow inherits Window {
     in property <bool> active-is-rtl: false;
     in property <int> sub-dir-mode: 0; // 0=Auto, 1=RTL, 2=LTR
     in property <bool> rtl-player-punct-preview: false;
+    in property <bool> show-ref-on-video: false;
+    in property <bool> ref-video-on-top: true;
     in property <string> active-player-preview: "";
     in property <bool> has-unsaved-changes: false;
     in property <bool> has-disk-sub-path: false;
@@ -708,6 +710,8 @@ export component AppWindow inherits Window {
     callback goto-first-untranslated();
     callback save-in-place();
     callback toggle-rtl-player-punct-preview();
+    callback toggle-show-ref-on-video();
+    callback set-ref-video-on-top(bool);
     callback open-bulk-delete();
     callback close-bulk-delete();
     callback delete-cues-set-tab(int);
@@ -1005,6 +1009,8 @@ export component AppWindow inherits Window {
                 has-unsaved-changes: root.has-unsaved-changes;
                 has-disk-sub-path: root.has-disk-sub-path;
                 rtl-player-punct-preview: root.rtl-player-punct-preview;
+                show-ref-on-video: root.show-ref-on-video;
+                ref-video-on-top: root.ref-video-on-top;
                 current-version: root.current-version;
                 list-density: root.list-density;
                 video-stage-size: root.video-stage-size;
@@ -1136,6 +1142,8 @@ export component AppWindow inherits Window {
                 open-export => { root.open-export(); }
                 open-bulk-delete => { root.open-bulk-delete(); }
                 toggle-rtl-player-punct-preview => { root.toggle-rtl-player-punct-preview(); }
+                toggle-show-ref-on-video => { root.toggle-show-ref-on-video(); }
+                set-ref-video-on-top(top) => { root.set-ref-video-on-top(top); }
                 open-sync => { root.open-sync(); }
                 open-search => { root.open-search(); }
                 open-goto => { root.open-goto(); }
@@ -1215,6 +1223,8 @@ export component AppWindow inherits Window {
                 has-unsaved-changes: root.has-unsaved-changes;
                 has-disk-sub-path: root.has-disk-sub-path;
                 rtl-player-punct-preview: root.rtl-player-punct-preview;
+                show-ref-on-video: root.show-ref-on-video;
+                ref-video-on-top: root.ref-video-on-top;
                 current-version: root.current-version;
                 list-density: root.list-density;
                 video-stage-size: root.video-stage-size;
@@ -1346,6 +1356,8 @@ export component AppWindow inherits Window {
                 open-export => { root.open-export(); }
                 open-bulk-delete => { root.open-bulk-delete(); }
                 toggle-rtl-player-punct-preview => { root.toggle-rtl-player-punct-preview(); }
+                toggle-show-ref-on-video => { root.toggle-show-ref-on-video(); }
+                set-ref-video-on-top(top) => { root.set-ref-video-on-top(top); }
                 open-sync => { root.open-sync(); }
                 open-search => { root.open-search(); }
                 open-goto => { root.open-goto(); }
@@ -1681,6 +1693,8 @@ export component AppWindow inherits Window {
                 sub-font-en-idx: root.sub-font-en-idx;
                 sub-dir-mode: root.sub-dir-mode;
                 rtl-player-punct-preview: root.rtl-player-punct-preview;
+                show-ref-on-video: root.show-ref-on-video;
+                ref-video-on-top: root.ref-video-on-top;
                 follow-timeline: root.follow-timeline;
                 editor-auto-correct: root.editor-auto-correct;
                 playback-quality: root.playback-quality;
@@ -1720,6 +1734,8 @@ export component AppWindow inherits Window {
                 pick-sub-font-en(i) => { root.pick-sub-font-en(i); }
                 set-sub-dir-mode(m) => { root.set-sub-dir-mode(m); }
                 toggle-rtl-player-punct-preview => { root.toggle-rtl-player-punct-preview(); }
+                toggle-show-ref-on-video => { root.toggle-show-ref-on-video(); }
+                set-ref-video-on-top(top) => { root.set-ref-video-on-top(top); }
                 toggle-follow-timeline => { root.toggle-follow-timeline(); }
                 toggle-editor-auto-correct => { root.toggle-editor-auto-correct(); }
                 set-playback-quality(q) => { root.set-playback-quality(q); }
