@@ -35,7 +35,7 @@ Grab the latest release from [**GitHub Releases**](https://github.com/ImNickFery
 
 | Release File | Platform / Architecture | Best For |
 |---|---|---|
-| **`SubsEditor-V0.2.2-windows-x86_64.zip`** | Windows 10 / 11 (64-bit Portable) | **`SubsEditor.exe` + bundled `ffmpeg.exe`** — native WASAPI audio, native Windows Explorer dialogs &amp; full Subtitle Edit toolset |
+| **`SubsEditor-V0.2.2-windows-x86_64-setup.exe`** | Windows 10 / 11 (64-bit Installer) | **Single `.exe` installer** bundling `SubsEditor.exe` + `ffmpeg.exe`, shortcuts, Windows *"Open with"* file associations &amp; full Subtitle Edit toolset |
 | **`SubsEditor-V0.2.2-android-universal.apk`** | Android — All 4 ABIs (`arm64-v8a` + `armeabi-v7a` + `x86_64` + `x86`) | **Not sure which CPU you have?** Works on every Android device |
 | **`SubsEditor-V0.2.2-android-arm64-v8a.apk`** | Android — 64-bit ARM (`arm64-v8a`) | Modern Android phones &amp; tablets *(smallest &amp; fastest)* |
 | **`SubsEditor-V0.2.2-android-armeabi-v7a.apk`** | Android — 32-bit ARM (`armeabi-v7a`) | Older 32-bit Android phones |

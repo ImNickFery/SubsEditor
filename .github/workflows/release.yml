@@ -637,9 +637,9 @@ jobs:
           name: android-universal
           path: ${{ steps.ver.outputs.universal_name }}
 
-  # ── Stage 2B: Windows x86_64 Portable Release Package (Always on tags or dispatch) ──
+  # ── Stage 2B: Windows x86_64 Single-File Installer EXE (with bundled FFmpeg) ─
   build-windows:
-    name: Stage 2 · Windows x86_64 Portable Bundle
+    name: Stage 2 · Windows x86_64 Setup EXE
     if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
     needs: [ci-verify, ci-verify-windows]
     runs-on: windows-latest
@@ -681,7 +681,7 @@ jobs:
           Copy-Item $ff.FullName "win-ffmpeg\ffmpeg.exe" -Force
           Get-Item "win-ffmpeg\ffmpeg.exe"
 
-      - name: Build SubsEditor.exe & package Windows portable ZIP
+      - name: Build SubsEditor.exe & compile single-file Setup EXE (Inno Setup 6)
         id: pkg
         shell: pwsh
         run: |
@@ -693,22 +693,51 @@ jobs:
           } else {
             $TAG = "V0.2.2"
           }
+          $VER_RAW = $TAG -replace '^[vV]', ''
+          $VER_CORE = ($VER_RAW -split '[-+]')[0]
           $env:SUBS_APP_VERSION = $TAG
-          cargo build --release -p sub_app_ui --bin subs-editor --target x86_64-pc-windows-msvc
-          $bundleDir = "SubsEditor-$TAG-windows-x86_64"
-          New-Item -ItemType Directory -Force -Path $bundleDir | Out-Null
-          Copy-Item "target\x86_64-pc-windows-msvc\release\subs-editor.exe" "$bundleDir\SubsEditor.exe" -Force
-          Copy-Item "win-ffmpeg\ffmpeg.exe" "$bundleDir\ffmpeg.exe" -Force
-          $zipName = "SubsEditor-$TAG-windows-x86_64.zip"
-          Compress-Archive -Path "$bundleDir\*" -DestinationPath $zipName -Force
-          Get-Item $zipName
-          "zip_name=$zipName" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
 
-      - name: Upload Windows Portable ZIP artifact
+          cargo build --release -p sub_app_ui --bin subs-editor --target x86_64-pc-windows-msvc
+
+          $iscc = @(
+            "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
+            "C:\Program Files\Inno Setup 6\ISCC.exe"
+          ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) {
+            $cmd = Get-Command iscc -ErrorAction SilentlyContinue
+            if ($cmd) { $iscc = $cmd.Source }
+          }
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+            $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          }
+          if (-not (Test-Path $iscc)) { throw "Inno Setup 6 ISCC.exe not found" }
+
+          $baseName = "SubsEditor-$TAG-windows-x86_64-setup"
+          $outDir = (Resolve-Path ".").Path
+          $exeSrc = (Resolve-Path "target\x86_64-pc-windows-msvc\release\subs-editor.exe").Path
+          $ffSrc = (Resolve-Path "win-ffmpeg\ffmpeg.exe").Path
+
+          & $iscc `
+            "/DMyAppVersion=$VER_CORE" `
+            "/DMyAppTag=$TAG" `
+            "/DSourceExe=$exeSrc" `
+            "/DSourceFfmpeg=$ffSrc" `
+            "/DOutputDir=$outDir" `
+            "/DOutputBaseName=$baseName" `
+            "installer\windows\subs_editor.iss"
+          if ($LASTEXITCODE -ne 0) { throw "ISCC.exe failed with exit code $LASTEXITCODE" }
+
+          $setupExe = "$baseName.exe"
+          if (-not (Test-Path $setupExe)) { throw "Expected installer $setupExe not found" }
+          Get-Item $setupExe | Select-Object Name, Length
+          "setup_exe=$setupExe" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Upload Windows Setup EXE artifact
         uses: actions/upload-artifact@v7
         with:
           name: desktop-windows-x86_64
-          path: ${{ steps.pkg.outputs.zip_name }}
+          path: ${{ steps.pkg.outputs.setup_exe }}
 
   # ── Stage 2C: Linux / macOS Desktop Binaries (On-demand via workflow_dispatch) ─
   build-desktop:
@@ -854,10 +883,10 @@ jobs:
           body: |
             ## 🎬 Subs Editor `${{ steps.meta.outputs.tag }}` — 100% Pure Rust + Slint
 
-            ### 💻 Desktop Edition (Windows Portable)
+            ### 💻 Desktop Edition (Windows Single-File Installer)
             | File | Platform | Includes |
             |---|---|---|
-            | **`SubsEditor-${{ steps.meta.outputs.tag }}-windows-x86_64.zip`** | Windows 10 / 11 (64-bit) | `SubsEditor.exe` + bundled `ffmpeg.exe` + native WASAPI audio + native Windows Explorer dialogs + full Subtitle Edit toolset (Fix Common Errors, Persian ZWNJ Studio, Point Sync, Batch Convert, Statistics, ASSA Resampler) |
+            | **`SubsEditor-${{ steps.meta.outputs.tag }}-windows-x86_64-setup.exe`** | Windows 10 / 11 (64-bit Installer) | Single `.exe` installer bundling **`SubsEditor.exe` + `ffmpeg.exe`**, Start Menu/Desktop shortcuts, Windows Explorer *"Open with Subs Editor"* associations (`.srt`, `.ass`, `.vtt`, `.stl`, `.pac`, …), native WASAPI audio & full Subtitle Edit toolset |
 
             ### 📱 Which Android APK should I download?
             | File | Architecture | Recommended For |

@@ -37,7 +37,7 @@
 
 | نام فایل | پلتفرم / معماری پردازنده | مناسب برای |
 |---|---|---|
-| **`SubsEditor-V0.2.2-windows-x86_64.zip`** | ویندوز ۱۰ / ۱۱ (۶۴ بیتی پورتابل) | **`SubsEditor.exe` + `ffmpeg.exe` داخلی** — پخش صدای بومی WASAPI، فایل‌دیالوگ ویندوز و تمام ابزارهای Subtitle Edit |
+| **`SubsEditor-V0.2.2-windows-x86_64-setup.exe`** | ویندوز ۱۰ / ۱۱ (۶۴ بیتی نصبی تک‌فایل) | **فایل نصبی `.exe` کامل** شامل `SubsEditor.exe` + `ffmpeg.exe` داخلی، میانبرها، اتصال «باز کردن با Subs Editor» در ویندوز و تمام ابزارهای Subtitle Edit |
 | **`SubsEditor-V0.2.2-android-universal.apk`** | اندروید — همه ۴ معماری (`arm64-v8a` + `armeabi-v7a` + `x86_64` + `x86`) | **مطمئن نیستید؟** روی همه گوشی‌ها، تبلت‌ها و شبیه‌سازها نصب می‌شود |
 | **`SubsEditor-V0.2.2-android-arm64-v8a.apk`** | اندروید — ۶۴ بیتی ARM (`arm64-v8a`) | گوشی‌ها و تبلت‌های جدید اندروید *(کم‌حجم‌ترین نسخه)* |
 | **`SubsEditor-V0.2.2-android-armeabi-v7a.apk`** | اندروید — ۳۲ بیتی ARM (`armeabi-v7a`) | گوشی‌های قدیمی‌تر ۳۲ بیتی اندروید |
