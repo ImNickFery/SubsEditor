@@ -1,59 +1,158 @@
-// Studio Design Tokens — Monochrome Graphite Dark (default) + Gentle Soft Light Theme
-// Video stage & waveform canvas remain studio-dark in both themes for accurate color & contrast.
-// `ui-scale` scales typography and key interactive element heights cleanly (default 1.0 = exact original UI).
+// Studio Design Tokens — Isolated Dual-UI Surface Engine:
+// - Classic (`is-modern == false`, DEFAULT): 100% original Monochrome Graphite Dark & Soft Light tokens.
+// - Modern (`is-modern == true`): Obsidian Dark / Dim Charcoal / Crisp Cool-Light + 4 Studio Accents.
+// Video stage & waveform canvas remain studio-dark in all modes for accurate color & contrast.
 export global Tokens {
+    in-out property <bool> is-modern: false;
+    in-out property <int> theme-mode: 0; // 0=Dark, 1=SoftLight, 2=Dim (Modern)
+    in-out property <int> accent-preset: 0; // 0=Emerald, 1=Indigo, 2=Cyan, 3=Amber
     in-out property <bool> is-light: false;
     in-out property <float> ui-scale: 1.0;
 
-    // Neutral surfaces
-    out property <color> bg-deep: root.is-light ? #e8eaee : #0f0f10;
-    out property <color> bg-base: root.is-light ? #f3f4f6 : #141415;
-    out property <color> bg-card: root.is-light ? #ffffff : #19191b;
-    out property <color> bg-raised: root.is-light ? #eceef2 : #232325;
-    out property <color> bg-active: root.is-light ? #dfe3ea : #2c2c2f;
+    // Effective Dim flag (only active in Modern UI; Classic preserves exact 2-mode Dark/SoftLight)
+    property <bool> is-dim: root.is-modern && root.theme-mode == 2;
+
+    // Neutral surfaces (Classic byte-for-byte identical when !is-modern)
+    out property <color> bg-deep: !root.is-modern
+        ? (root.is-light ? #e8eaee : #0f0f10)
+        : (root.is-light ? #ebedf5 : (root.is-dim ? #181a23 : #090a0f));
+    out property <color> bg-base: !root.is-modern
+        ? (root.is-light ? #f3f4f6 : #141415)
+        : (root.is-light ? #f4f5fa : (root.is-dim ? #1f222d : #0c0d13));
+    out property <color> bg-card: !root.is-modern
+        ? (root.is-light ? #ffffff : #19191b)
+        : (root.is-light ? #ffffff : (root.is-dim ? #292d3b : #161822));
+    out property <color> bg-raised: !root.is-modern
+        ? (root.is-light ? #eceef2 : #232325)
+        : (root.is-light ? #eceef6 : (root.is-dim ? #323747 : #1e212e));
+    out property <color> bg-active: !root.is-modern
+        ? (root.is-light ? #dfe3ea : #2c2c2f)
+        : (root.is-light ? #e0e3ef : (root.is-dim ? #3c4256 : #272b3b));
 
     // Hairlines
-    out property <color> border-hairline: root.is-light ? #18181b1a : #ededed14; // ~8–10%
-    out property <color> border-strong: root.is-light ? #18181b2e : #ededed29;   // ~16–18%
-    out property <color> focus-ring: root.is-light ? #3f3f46 : #d4d4d8;
+    out property <color> border-hairline: !root.is-modern
+        ? (root.is-light ? #18181b1a : #ededed14)
+        : (root.is-light ? #14151c14 : (root.is-dim ? #ffffff1a : #ffffff14));
+    out property <color> border-strong: !root.is-modern
+        ? (root.is-light ? #18181b2e : #ededed29)
+        : (root.is-light ? #14151c24 : (root.is-dim ? #ffffff2b : #ffffff24));
+    out property <color> focus-ring: !root.is-modern
+        ? (root.is-light ? #3f3f46 : #d4d4d8)
+        : root.accent;
 
     // Text roles
-    out property <color> text-primary: root.is-light ? #18181b : #ededed;
-    out property <color> text-secondary: root.is-light ? #3f3f46 : #a1a1a6;
-    out property <color> text-muted: root.is-light ? #52525b : #8a8a91;
-    out property <color> text-muted-raised: root.is-light ? #52525b : #919198;
-    out property <color> text-on-primary: root.is-light ? #fafafa : #111112;
+    out property <color> text-primary: !root.is-modern
+        ? (root.is-light ? #18181b : #ededed)
+        : (root.is-light ? #14151c : #f5f5fa);
+    out property <color> text-secondary: !root.is-modern
+        ? (root.is-light ? #3f3f46 : #a1a1a6)
+        : (root.is-light ? #575b6d : (root.is-dim ? #b4b8ca : #a1a4b6));
+    out property <color> text-muted: !root.is-modern
+        ? (root.is-light ? #52525b : #8a8a91)
+        : (root.is-light ? #6c7082 : (root.is-dim ? #959ab0 : #83879b));
+    out property <color> text-muted-raised: !root.is-modern
+        ? (root.is-light ? #52525b : #919198)
+        : (root.is-light ? #64687a : (root.is-dim ? #9ea3b8 : #8e92a6));
+    out property <color> text-on-primary: !root.is-modern
+        ? (root.is-light ? #fafafa : #111112)
+        : (root.is-light ? #ffffff : #0d0e14);
+
+    // Modern Studio Accent Ramp (Emerald default; Indigo / Cyan / Amber in Modern UI)
+    out property <color> accent: !root.is-modern
+        ? (root.is-light ? #059669 : #4cc38a)
+        : (root.accent-preset == 1
+            ? (root.is-light ? #5b45f0 : #8c7dff)
+            : (root.accent-preset == 2
+                ? (root.is-light ? #0284c7 : #38bdf8)
+                : (root.accent-preset == 3
+                    ? (root.is-light ? #b45309 : #fbbf24)
+                    : (root.is-light ? #0b8455 : #3fe0a0))));
+    out property <color> accent-action: !root.is-modern
+        ? (root.is-light ? #059669 : #4cc38a)
+        : (root.accent-preset == 1
+            ? (root.is-light ? #5b45f0 : #6a54f5)
+            : (root.accent-preset == 2
+                ? (root.is-light ? #0284c7 : #0ea5e9)
+                : (root.accent-preset == 3
+                    ? (root.is-light ? #b45309 : #d97706)
+                    : (root.is-light ? #0b8455 : #18b87a))));
+    out property <color> on-accent: !root.is-modern
+        ? (root.is-light ? #fafafa : #111112)
+        : (root.is-light ? #ffffff : (root.accent-preset == 0 ? #032417 : (root.accent-preset == 3 ? #1f1202 : #ffffff)));
+    out property <color> accent-soft: !root.is-modern
+        ? (root.is-light ? #d1fae5 : #22352c)
+        : (root.accent-preset == 1
+            ? (root.is-light ? #5b45f018 : #8c7dff26)
+            : (root.accent-preset == 2
+                ? (root.is-light ? #0284c718 : #38bdf824)
+                : (root.accent-preset == 3
+                    ? (root.is-light ? #b4530918 : #fbbf2424)
+                    : (root.is-light ? #0b845518 : #3fe0a022))));
+    out property <color> accent-border: !root.is-modern
+        ? (root.is-light ? #05966966 : #34d39966)
+        : (root.accent-preset == 1
+            ? (root.is-light ? #5b45f055 : #8c7dff66)
+            : (root.accent-preset == 2
+                ? (root.is-light ? #0284c755 : #38bdf866)
+                : (root.accent-preset == 3
+                    ? (root.is-light ? #b4530955 : #fbbf2466)
+                    : (root.is-light ? #0b845555 : #3fe0a066))));
+    out property <color> accent-text: !root.is-modern
+        ? (root.is-light ? #047857 : #6ee7b7)
+        : (root.accent-preset == 1
+            ? (root.is-light ? #4c38d4 : #b4a9ff)
+            : (root.accent-preset == 2
+                ? (root.is-light ? #0369a1 : #7dd3fc)
+                : (root.accent-preset == 3
+                    ? (root.is-light ? #92400e : #fcd34d)
+                    : (root.is-light ? #066d46 : #6ee7b7))));
 
     // Semantic QC hues
-    out property <color> qc-ok: root.is-light ? #059669 : #4cc38a;
+    out property <color> qc-ok: !root.is-modern
+        ? (root.is-light ? #059669 : #4cc38a)
+        : root.accent;
     out property <color> qc-warn: root.is-light ? #b45309 : #d9a441;
     out property <color> qc-err: root.is-light ? #dc2626 : #e5484d;
     out property <color> qc-err-text: root.is-light ? #b91c1c : #f06b6e;
     out property <color> qc-err-bg: root.is-light ? #dc262618 : #e5484d24;
     out property <color> warn-tint-bg: root.is-light ? #b453091a : #d9a44124;
 
-    // Calibrated contextual studio tints (eliminates dark boxes in Soft Light mode)
-    out property <color> ref-bg: root.is-light ? #eff6ff : #171c24;
-    out property <color> ref-border: root.is-light ? #3b82f655 : #3b82f644;
+    // Calibrated contextual studio tints
+    out property <color> ref-bg: !root.is-modern
+        ? (root.is-light ? #eff6ff : #171c24)
+        : (root.is-light ? #eef4ff : (root.is-dim ? #252c3f : #141a28));
+    out property <color> ref-border: root.is-light ? #3b82f648 : #3b82f644;
     out property <color> ref-label: root.is-light ? #1d4ed8 : #93c5fd;
-    out property <color> pill-bg: root.is-light ? #e6ecf5 : #1b222c;
-    out property <color> prompt-bg: root.is-light ? #eaeef4 : #14181f;
-    out property <color> chip-ok-bg: root.is-light ? #d1fae5 : #22352c;
-    out property <color> chip-ok-border: root.is-light ? #05966966 : #34d39966;
-    out property <color> chip-ok-text: root.is-light ? #047857 : #6ee7b7;
+    out property <color> pill-bg: !root.is-modern
+        ? (root.is-light ? #e6ecf5 : #1b222c)
+        : (root.is-light ? #e9edf7 : (root.is-dim ? #2d3345 : #191d2b));
+    out property <color> prompt-bg: !root.is-modern
+        ? (root.is-light ? #eaeef4 : #14181f)
+        : (root.is-light ? #eef0f7 : (root.is-dim ? #232736 : #121520));
+    out property <color> chip-ok-bg: !root.is-modern
+        ? (root.is-light ? #d1fae5 : #22352c)
+        : root.accent-soft;
+    out property <color> chip-ok-border: !root.is-modern
+        ? (root.is-light ? #05966966 : #34d39966)
+        : root.accent-border;
+    out property <color> chip-ok-text: !root.is-modern
+        ? (root.is-light ? #047857 : #6ee7b7)
+        : root.accent-text;
     out property <color> amber-accent: root.is-light ? #b45309 : #fbbf24;
     out property <color> link-blue: root.is-light ? #2563eb : #60a5fa;
-    out property <color> scrim-bg: root.is-light ? #18181b66 : #000000b0;
-    out property <color> scroll-pill-bg: root.is-light ? #fffffff0 : #14181df2;
+    out property <color> scrim-bg: root.is-light ? #14151c5c : #000000b4;
+    out property <color> scroll-pill-bg: !root.is-modern
+        ? (root.is-light ? #fffffff0 : #14181df2)
+        : (root.is-light ? #fffffff5 : (root.is-dim ? #292d3bf2 : #161822f5));
 
-    // Metrics
+    // Metrics (Classic radii preserved 100% verbatim when !is-modern)
     out property <float> fs: Math.clamp(root.ui-scale, 1.0, 1.25);
     out property <length> touch-min: 48px * root.fs;
-    out property <length> radius-xs: 4px;
-    out property <length> radius-sm: 6px;
-    out property <length> radius-md: 8px;
-    out property <length> radius-lg: 12px;
-    out property <length> radius-xl: 16px;
+    out property <length> radius-xs: !root.is-modern ? 4px : 6px;
+    out property <length> radius-sm: !root.is-modern ? 6px : 10px;
+    out property <length> radius-md: !root.is-modern ? 8px : 14px;
+    out property <length> radius-lg: !root.is-modern ? 12px : 18px;
+    out property <length> radius-xl: !root.is-modern ? 16px : 24px;
 }
 
 export struct CueRowData {

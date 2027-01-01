@@ -1,4 +1,6 @@
 import { Tokens, GuideChapterData } from "../tokens.slint";
+import { ModernTokens } from "../modern/modern_tokens.slint";
+import { ModernDragHandle } from "../modern/modern_kit.slint";
 import { ChevronIcon, HelpIcon, CloseIcon } from "../components/icons.slint";
 
 // Original Monochrome Graphite Studio Guide (2-level expandable manual: Chapters -> Lessons -> Steps & Tip)
@@ -23,7 +25,7 @@ export component GuideContentView inherits Rectangle {
         VerticalLayout {
             alignment: start;
             padding-top: 16px;
-            padding-bottom: 28px;
+            padding-bottom: Tokens.is-modern ? 104px : 28px;
             padding-left: root.is-wide ? Math.max(16px, (root.width - 660px) / 2) : 14px;
             padding-right: root.is-wide ? Math.max(16px, (root.width - 660px) / 2) : 14px;
             spacing: 12px;
@@ -418,6 +420,8 @@ export component GuideSheet inherits Rectangle {
 
     callback close();
 
+    private property <bool> is-bottom-sheet: Tokens.is-modern && root.width < 840px;
+
     background: transparent;
 
     Rectangle {
@@ -428,20 +432,30 @@ export component GuideSheet inherits Rectangle {
     }
 
     Rectangle {
-        width: Math.min(parent.width - 16px, 560px);
-        height: Math.min(parent.height - 40px, 760px);
-        x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2 + (1.0 - root.anim-progress) * 44px;
+        private property <length> sheet-vis-h: Math.min(parent.height - 28px, 760px);
+        width: root.is-bottom-sheet ? parent.width : Math.min(parent.width - 16px, 560px);
+        height: root.is-bottom-sheet ? (self.sheet-vis-h + 26px) : Math.min(parent.height - 40px, 760px);
+        x: root.is-bottom-sheet ? 0px : ((parent.width - self.width) / 2);
+        y: root.is-bottom-sheet
+            ? (parent.height - self.sheet-vis-h + (1.0 - root.anim-progress) * 140px)
+            : ((parent.height - self.height) / 2 + (1.0 - root.anim-progress) * 44px);
         opacity: Math.clamp(root.anim-progress * 1.45, 0.0, 1.0);
-        border-radius: Tokens.radius-lg;
+        border-radius: root.is-bottom-sheet ? 26px : Tokens.radius-lg;
         background: Tokens.bg-base;
         border-width: 1px;
-        border-color: Tokens.border-strong;
+        border-color: root.is-bottom-sheet ? ModernTokens.dock-rim : ModernTokens.strong-rim;
         clip: true;
 
         TouchArea {}
 
         VerticalLayout {
+            padding-bottom: root.is-bottom-sheet ? 26px : 0px;
+
+            if root.is-bottom-sheet: Rectangle {
+                height: 18px;
+                background: Tokens.bg-deep;
+                ModernDragHandle { width: parent.width; }
+            }
             Rectangle {
                 height: 48px;
                 background: Tokens.bg-deep;

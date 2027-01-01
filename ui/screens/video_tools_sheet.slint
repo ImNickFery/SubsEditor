@@ -1,4 +1,6 @@
 import { Tokens, AttachedSubData } from "../tokens.slint";
+import { ModernTokens } from "../modern/modern_tokens.slint";
+import { ModernDragHandle, ModernStepTrack } from "../modern/modern_kit.slint";
 import { CloseIcon, FilmIcon, FolderIcon } from "../components/icons.slint";
 
 // Dedicated FFmpeg 9.1 Video Tools modal sheet:
@@ -79,6 +81,7 @@ export component VideoToolsSheet inherits Rectangle {
     property <bool> ready-to-start: !root.is-running
         && root.input-video-path != ""
         && (root.mode != 1 || root.attached-subs.length > 0);
+    private property <bool> is-bottom-sheet: Tokens.is-modern && root.width < 840px;
 
     background: transparent;
 
@@ -97,20 +100,30 @@ export component VideoToolsSheet inherits Rectangle {
     }
 
     Rectangle {
-        width: Math.min(parent.width - 18px, 556px);
-        height: Math.min(parent.height - 24px, 720px);
-        x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2 + (1.0 - root.anim-progress) * 44px;
+        private property <length> sheet-vis-h: Math.min(parent.height - 28px, 740px);
+        width: root.is-bottom-sheet ? parent.width : Math.min(parent.width - 18px, 556px);
+        height: root.is-bottom-sheet ? (self.sheet-vis-h + 26px) : Math.min(parent.height - 24px, 720px);
+        x: root.is-bottom-sheet ? 0px : ((parent.width - self.width) / 2);
+        y: root.is-bottom-sheet
+            ? (parent.height - self.sheet-vis-h + (1.0 - root.anim-progress) * 140px)
+            : ((parent.height - self.height) / 2 + (1.0 - root.anim-progress) * 44px);
         opacity: Math.clamp(root.anim-progress * 1.45, 0.0, 1.0);
-        border-radius: Tokens.radius-xl;
+        border-radius: root.is-bottom-sheet ? 26px : Tokens.radius-xl;
         background: Tokens.bg-card;
         border-width: 1px;
-        border-color: Tokens.border-strong;
+        border-color: root.is-bottom-sheet ? ModernTokens.dock-rim : ModernTokens.strong-rim;
         clip: true;
 
         TouchArea {}
 
         VerticalLayout {
+            padding-bottom: root.is-bottom-sheet ? 26px : 0px;
+
+            if root.is-bottom-sheet: Rectangle {
+                height: 18px;
+                background: Tokens.bg-deep;
+                ModernDragHandle { width: parent.width; }
+            }
             // Top Header (RTL-mirrored)
             Rectangle {
                 height: 50px;
@@ -1063,6 +1076,16 @@ export component VideoToolsSheet inherits Rectangle {
                         vt-prog-col := VerticalLayout {
                             padding: 12px;
                             spacing: 8px;
+
+                            if Tokens.is-modern: ModernStepTrack {
+                                is-persian: root.is-persian;
+                                ui-font-family: root.ui-font-family;
+                                active-step: root.is-running ? 1 : (root.result-ok ? 2 : 1);
+                                has-error: root.result-is-error;
+                                step-0: root.is-persian ? "ورودی" : "Input";
+                                step-1: root.is-persian ? "پردازش FFmpeg" : "FFmpeg";
+                                step-2: root.is-persian ? "خروجی آماده" : "Saved";
+                            }
 
                             if root.is-running: HorizontalLayout {
                                 spacing: 8px;

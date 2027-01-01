@@ -1,0 +1,46 @@
+import { Tokens } from "../tokens.slint";
+
+// Isolated Modern Studio material system:
+// - Specular vertical rim gradients (`@linear-gradient(180deg, ...)`) give floating docks,
+//   cards, and active capsules crisp top-edge physical light catch with near-zero GPU cost.
+// - Completely isolated from Classic Studio tokens.
+export global ModernTokens {
+    out property <color> canvas: Tokens.bg-base;
+    out property <color> surface: Tokens.bg-card;
+    out property <color> surface-subtle: Tokens.bg-raised;
+    out property <color> surface-pressed: Tokens.bg-active;
+    out property <color> dock-bg: Tokens.is-light ? #fffffff5 : (Tokens.theme-mode == 2 ? #272b39f5 : #141620f5);
+    out property <color> quiet-fill: Tokens.is-light ? #14151c0c : #ffffff0f;
+    out property <color> quiet-fill-pressed: Tokens.is-light ? #14151c16 : #ffffff1a;
+    out property <color> handle-color: Tokens.is-light ? #14151c2e : #ffffff36;
+
+    // Specular 1px rim brushes (bright top highlight -> soft fade -> delicate bottom catch)
+    out property <brush> card-rim: Tokens.is-light
+        ? @linear-gradient(180deg, #ffffff 0%, #14151c12 45%, #14151c1c 100%)
+        : @linear-gradient(180deg, #ffffff28 0%, #ffffff0c 42%, #ffffff16 100%);
+
+    out property <brush> dock-rim: Tokens.is-light
+        ? @linear-gradient(180deg, #ffffff 0%, #14151c16 55%, #14151c22 100%)
+        : @linear-gradient(180deg, #ffffff38 0%, #ffffff0e 50%, #ffffff1e 100%);
+
+    out property <brush> active-capsule-fill: Tokens.is-light
+        ? @linear-gradient(180deg, Tokens.accent-soft 0%, Tokens.accent-soft 100%)
+        : @linear-gradient(180deg, Tokens.accent-soft 0%, #00000000 100%);
+
+    out property <brush> active-capsule-rim: Tokens.is-light
+        ? @linear-gradient(180deg, #ffffffaa 0%, Tokens.accent-border 100%)
+        : @linear-gradient(180deg, #ffffff2c 0%, Tokens.accent-border 100%);
+
+    // Brush-typed aliases for strict Slint ternary type safety (`brush ? brush : brush`)
+    out property <brush> accent-rim: Tokens.accent-border;
+    out property <brush> ref-rim: Tokens.ref-border;
+    out property <brush> strong-rim: Tokens.border-strong;
+
+    // Generous nested Modern geometry (20px panel -> 14px control -> 12px icon badge)
+    out property <length> r-sheet: 26px;
+    out property <length> r-panel: 20px;
+    out property <length> r-card: 18px;
+    out property <length> r-inner: 14px;
+    out property <length> r-badge: 12px;
+    out property <length> r-chip: 10px;
+}

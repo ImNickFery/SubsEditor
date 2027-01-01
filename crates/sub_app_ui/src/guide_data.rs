@@ -350,7 +350,7 @@ const CHAPTERS_FA: &[ChapterSpec] = &[
                 steps: &[
                     "از نوار پایین صفحه نخست یا منوی همبرگری وارد «تنظیمات» شوید.",
                     "فونت فارسی (وزیرمتن و فونت‌های همراه برنامه) و فونت انگلیسی را جداگانه انتخاب کنید؛ تغییر زبان منوها روی فونت زیرنویس شما تاثیری ندارد.",
-                    "گزینه‌های «شخصی‌سازی ظاهر و چیدمان» (تم تیره پیش‌فرض یا روشن ملایم، اندازه نوشته‌ها 1.0× / 1.12× / 1.24× و جابه‌جایی نوار تب‌ها، ویوفورم، منو/پرچم و کارت مرجع)، «حرکت خودکار لیست همراه با تایم‌لاین»، «اصلاح خودکار غلط املایی کیبورد» و «کیفیت پخش ویدیو (480p / 720p / 960p)» همگی ذخیره می‌شوند.",
+                    "گزینه‌های «سبک رابط کاربری» (سوییچ آنی و ایزوله بین ظاهر کلاسیک پیش‌فرض و ظاهر مدرن شناور با نوار کپسولی، پنجره‌های کشویی از پایین، تم ذغالی و ۴ رنگ تأکید زمردی/نیلی/آبی یخی/کهربایی)، تم تیره یا روشن ملایم، اندازه نوشته‌ها (1.0× / 1.12× / 1.24×)، جابه‌جایی بخش‌ها، «حرکت خودکار لیست همراه با تایم‌لاین»، «اصلاح خودکار غلط املایی کیبورد» و «کیفیت پخش ویدیو (480p / 720p / 960p)» همگی ذخیره می‌شوند.",
                     "دکمه بازگشت (Back) گوشی مرحله‌به‌مرحله عمل می‌کند: ابتدا پنجره‌ها و منوهای باز را می‌بندد، سپس از تب ترجمه/زمان به مرور برمی‌گردد (با حفظ دقیق محل اسکرول)، بعد به صفحه پروژه‌ها می‌رود و با دو بار زدن از برنامه خارج می‌شود.",
                 ],
                 tip: "برای گوشی‌های با حافظه یا پردازنده ضعیف‌تر، انتخاب حالت «اقتصادی 480p» در تنظیمات کمترین مصرف باتری را دارد و حالت «HD 720p» بهترین تعادل کیفیت و سرعت است.",
@@ -703,7 +703,7 @@ const CHAPTERS_EN: &[ChapterSpec] = &[
                 steps: &[
                     "Open Settings from the Home bottom bar or navigation drawer.",
                     "Assign separate Persian and English subtitle fonts; changing the UI language never resets your subtitle typography.",
-                    "Configure Theme (Dark / Soft Light), Text & Element Scale (1.0× / 1.12× / 1.24×), Layout Rearrangement (Tab bar top/bottom, Waveform above video, Left/Right handed Menu & QC Flag, Reference below editor), Auto-Follow Timeline, Keyboard Auto-Correct, and Video Playback Quality (Eco 480p / HD 720p / High 960p).",
+                    "Configure Interface Style (instant lossless switch between Classic Default and isolated Modern Floating UI with capsule dock, adaptive bottom sheets, Dim Charcoal theme & 4 Studio Accents), Theme (Dark / Dim / Soft Light), Text & Element Scale (1.0× / 1.12× / 1.24×), Layout Rearrangement, Auto-Follow Timeline, Keyboard Auto-Correct, and Video Playback Quality (Eco 480p / HD 720p / High 960p).",
                     "Android Back works step by step: closes open overlays/sheets first, returns from Translate or Timing back to Browse (preserving scroll), returns to Project Hub, and double-back exits cleanly.",
                 ],
                 tip: "HD 720p offers the sharpest everyday balance on phones, while Eco 480p maximizes battery life on long editing sessions.",

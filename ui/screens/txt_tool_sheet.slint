@@ -1,4 +1,6 @@
 import { Tokens, TxtRangeChipData } from "../tokens.slint";
+import { ModernTokens } from "../modern/modern_tokens.slint";
+import { ModernDragHandle } from "../modern/modern_kit.slint";
 import { CloseIcon, FolderIcon, CopyIcon, CheckIcon, ExportIcon } from "../components/icons.slint";
 
 // Standalone Home Subtitle-to-TXT converter:
@@ -37,6 +39,8 @@ export component TxtToolSheet inherits Rectangle {
     callback pick-output-folder();
     callback save-txt();
 
+    private property <bool> is-bottom-sheet: Tokens.is-modern && root.width < 840px;
+
     background: transparent;
 
     Rectangle {
@@ -47,20 +51,30 @@ export component TxtToolSheet inherits Rectangle {
     }
 
     Rectangle {
-        width: Math.min(parent.width - 20px, 540px);
-        height: Math.min(parent.height - 28px, 680px);
-        x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2 + (1.0 - root.anim-progress) * 44px;
+        private property <length> sheet-vis-h: Math.min(parent.height - 28px, 700px);
+        width: root.is-bottom-sheet ? parent.width : Math.min(parent.width - 20px, 540px);
+        height: root.is-bottom-sheet ? (self.sheet-vis-h + 26px) : Math.min(parent.height - 28px, 680px);
+        x: root.is-bottom-sheet ? 0px : ((parent.width - self.width) / 2);
+        y: root.is-bottom-sheet
+            ? (parent.height - self.sheet-vis-h + (1.0 - root.anim-progress) * 140px)
+            : ((parent.height - self.height) / 2 + (1.0 - root.anim-progress) * 44px);
         opacity: Math.clamp(root.anim-progress * 1.45, 0.0, 1.0);
-        border-radius: Tokens.radius-xl;
+        border-radius: root.is-bottom-sheet ? 26px : Tokens.radius-xl;
         background: Tokens.bg-card;
         border-width: 1px;
-        border-color: Tokens.border-strong;
+        border-color: root.is-bottom-sheet ? ModernTokens.dock-rim : ModernTokens.strong-rim;
         clip: true;
 
         TouchArea {}
 
         VerticalLayout {
+            padding-bottom: root.is-bottom-sheet ? 26px : 0px;
+
+            if root.is-bottom-sheet: Rectangle {
+                height: 18px;
+                background: Tokens.bg-deep;
+                ModernDragHandle { width: parent.width; }
+            }
             // Header (RTL-mirrored)
             Rectangle {
                 height: 50px;

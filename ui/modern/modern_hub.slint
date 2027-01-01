@@ -1,0 +1,1018 @@
+import { Tokens, ProjectItemData, GuideChapterData } from "../tokens.slint";
+import { ModernTokens } from "modern_tokens.slint";
+import { ModernIconBadge, ModernRoundTool } from "modern_kit.slint";
+import {
+    SettingsIcon, DownloadIcon, FolderIcon, PlusCircleIcon, ArrowIcon,
+    HomeIcon, HelpIcon, CloseIcon, FilmIcon, GlobeIcon, CopyIcon, PlayIcon
+} from "../components/icons.slint";
+import { GuideContentView } from "../screens/guide_view.slint";
+
+// 100% Isolated Modern Studio Project Hub:
+// - Airy canvas header with brand monogram + round top tools
+// - Specular-rimmed elevated cards with nested 20px/14px/12px geometry
+// - Active project spotlight & Recent Project cards with live translation progress bars
+// - Signature floating capsule bottom dock with fluid sliding tinted pill
+export component ModernProjectHubScreen inherits Rectangle {
+    in property <bool> is-wide: false;
+    in property <bool> is-persian: false;
+    in property <string> ui-font-family: "";
+    in property <string> current-version: "V0.2.0";
+    in property <bool> has-active-project: false;
+    in property <string> active-project-name: "";
+    in property <string> active-project-meta: "";
+    in property <int> active-project-progress: 0;
+    in property <[ProjectItemData]> projects;
+    in property <[GuideChapterData]> guide-chapters;
+    in property <bool> update-available: false;
+    in property <string> update-tag: "";
+    in property <string> update-notes: "";
+    in property <bool> update-downloading: false;
+    in property <int> update-progress: 0;
+
+    in-out property <bool> help-open: false;
+
+    // Fast non-overlapping cross-glide driver (Projects <-> Guide)
+    private property <float> help-anim: root.help-open ? 1.0 : 0.0;
+    animate help-anim { duration: 280ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+    callback open-editor();
+    callback open-recent-project(int);
+    callback remove-recent-project(int);
+    callback create-new-project();
+    callback open-import();
+    callback open-video-tools();
+    callback open-txt-tool();
+    callback toggle-language();
+    callback open-settings();
+    callback download-install-update();
+
+    background: ModernTokens.canvas;
+    animate background { duration: 260ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
+
+    property <length> h-pad: root.is-wide ? Math.max(16px, (root.width - 680px) / 2) : 16px;
+    property <length> dock-h: 58px * Math.min(1.12, Tokens.fs);
+
+    // Main content stage fills full height so content scrolls smoothly behind floating capsule dock
+    hub-stage := Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        background: transparent;
+        clip: true;
+
+        // =====================================================================
+        // TAB A: Modern Studio Home (Projects)
+        // =====================================================================
+        if !root.help-open || root.help-anim < 0.995: Flickable {
+            x: -hub-stage.width * 0.08 * root.help-anim;
+            y: 0px;
+            width: hub-stage.width;
+            height: hub-stage.height;
+            opacity: Math.clamp(1.0 - root.help-anim * 1.4, 0.0, 1.0);
+            content-width: self.width;
+
+            VerticalLayout {
+                alignment: start;
+                padding-top: 12px;
+                padding-bottom: root.dock-h + 32px;
+                padding-left: root.h-pad;
+                padding-right: root.h-pad;
+                spacing: 14px;
+
+                // 1. Airy Editorial Header (brand mark + round tools — no heavy bar)
+                HorizontalLayout {
+                    height: 44px;
+                    spacing: 10px;
+
+                    if root.is-persian: ModernRoundTool {
+                        y: 3px;
+                        clicked => { root.toggle-language(); }
+                        Text {
+                            text: "EN";
+                            font-size: 11px;
+                            font-weight: 600;
+                            color: Tokens.text-primary;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    if !root.is-persian: Rectangle {
+                        width: 34px; height: 34px;
+                        y: 5px;
+                        border-radius: 11px;
+                        background: Tokens.accent-soft;
+                        border-width: 1px;
+                        border-color: Tokens.accent-border;
+                        // Subtle subtitle-bars monogram
+                        Rectangle { x: 8px; y: 11px; width: 18px; height: 2.5px; border-radius: 1.5px; background: Tokens.accent; }
+                        Rectangle { x: 8px; y: 16.5px; width: 13px; height: 2.5px; border-radius: 1.5px; background: Tokens.accent; opacity: 0.72; }
+                        Rectangle { x: 8px; y: 22px; width: 16px; height: 2.5px; border-radius: 1.5px; background: Tokens.accent; opacity: 0.45; }
+                    }
+
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        min-width: 0px;
+                        alignment: center;
+                        spacing: 1px;
+                        Text {
+                            text: root.is-persian ? "ویرایشگر زیرنویس" : "Subs Editor";
+                            font-family: root.ui-font-family;
+                            font-size: 17px * Math.min(1.12, Tokens.fs);
+                            font-weight: 600;
+                            color: Tokens.text-primary;
+                            horizontal-alignment: root.is-persian ? right : left;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: root.is-persian
+                                ? ("استودیوی مدرن · " + root.current-version)
+                                : ("Modern Studio · " + root.current-version);
+                            font-family: root.ui-font-family;
+                            font-size: 10.5px;
+                            color: Tokens.text-muted;
+                            horizontal-alignment: root.is-persian ? right : left;
+                            overflow: elide;
+                        }
+                    }
+
+                    if root.is-persian: Rectangle {
+                        width: 34px; height: 34px;
+                        y: 5px;
+                        border-radius: 11px;
+                        background: Tokens.accent-soft;
+                        border-width: 1px;
+                        border-color: Tokens.accent-border;
+                        Rectangle { x: 8px; y: 11px; width: 18px; height: 2.5px; border-radius: 1.5px; background: Tokens.accent; }
+                        Rectangle { x: 13px; y: 16.5px; width: 13px; height: 2.5px; border-radius: 1.5px; background: Tokens.accent; opacity: 0.72; }
+                        Rectangle { x: 10px; y: 22px; width: 16px; height: 2.5px; border-radius: 1.5px; background: Tokens.accent; opacity: 0.45; }
+                    }
+
+                    if !root.is-persian: ModernRoundTool {
+                        y: 3px;
+                        clicked => { root.toggle-language(); }
+                        Text {
+                            text: "FA";
+                            font-size: 11px;
+                            font-weight: 600;
+                            color: Tokens.text-primary;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+
+                // 2. Floating Auto-Update Banner (when new release available)
+                if root.update-available: Rectangle {
+                    height: upd-col.preferred-height;
+                    border-radius: ModernTokens.r-card;
+                    background: ModernTokens.surface;
+                    border-width: 1px;
+                    border-color: Tokens.accent-border;
+                    clip: true;
+
+                    upd-col := HorizontalLayout {
+                        padding: 12px;
+                        spacing: 10px;
+
+                        if root.is-persian: Rectangle {
+                            horizontal-stretch: 0;
+                            width: upd-btn-rtl.preferred-width;
+                            height: 34px;
+                            y: (parent.height - self.height) / 2;
+                            border-radius: ModernTokens.r-inner;
+                            background: Tokens.accent-action;
+                            clip: true;
+                            upd-btn-rtl := HorizontalLayout {
+                                padding-left: 12px; padding-right: 12px; spacing: 5px;
+                                Text {
+                                    text: root.update-downloading ? (root.update-progress + "%") : "نصب";
+                                    font-family: root.ui-font-family;
+                                    font-size: 11.5px;
+                                    font-weight: 600;
+                                    color: Tokens.on-accent;
+                                    vertical-alignment: center;
+                                }
+                                DownloadIcon { width: 13px; height: 13px; y: (parent.height - self.height) / 2; icon-color: Tokens.on-accent; }
+                            }
+                            TouchArea { enabled: !root.update-downloading; clicked => { root.download-install-update(); } }
+                        }
+
+                        if !root.is-persian: ModernIconBadge {
+                            badge-size: 36px;
+                            accented: true;
+                            y: (parent.height - self.height) / 2;
+                            DownloadIcon { width: 17px; height: 17px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.accent; }
+                        }
+
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            min-width: 0px;
+                            alignment: center;
+                            spacing: 2px;
+                            Text {
+                                text: root.is-persian
+                                    ? ("نسخه جدید " + root.update-tag + " آماده است")
+                                    : ("Update " + root.update-tag + " ready");
+                                font-family: root.ui-font-family;
+                                font-size: 12.5px * Math.min(1.1, Tokens.fs);
+                                font-weight: 600;
+                                color: Tokens.text-primary;
+                                horizontal-alignment: root.is-persian ? right : left;
+                                wrap: word-wrap;
+                            }
+                            Text {
+                                text: root.update-downloading
+                                    ? (root.is-persian ? ("در حال دریافت · " + root.update-progress + "%") : ("Downloading · " + root.update-progress + "%"))
+                                    : (root.is-persian ? "نصب مستقیم از داخل برنامه" : "Install directly inside the app");
+                                font-family: root.ui-font-family;
+                                font-size: 10.5px;
+                                color: Tokens.text-muted;
+                                horizontal-alignment: root.is-persian ? right : left;
+                                overflow: elide;
+                            }
+                        }
+
+                        if root.is-persian: ModernIconBadge {
+                            badge-size: 36px;
+                            accented: true;
+                            y: (parent.height - self.height) / 2;
+                            DownloadIcon { width: 17px; height: 17px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.accent; }
+                        }
+
+                        if !root.is-persian: Rectangle {
+                            horizontal-stretch: 0;
+                            width: upd-btn-ltr.preferred-width;
+                            height: 34px;
+                            y: (parent.height - self.height) / 2;
+                            border-radius: ModernTokens.r-inner;
+                            background: Tokens.accent-action;
+                            clip: true;
+                            upd-btn-ltr := HorizontalLayout {
+                                padding-left: 12px; padding-right: 12px; spacing: 5px;
+                                DownloadIcon { width: 13px; height: 13px; y: (parent.height - self.height) / 2; icon-color: Tokens.on-accent; }
+                                Text {
+                                    text: root.update-downloading ? (root.update-progress + "%") : "Install";
+                                    font-family: root.ui-font-family;
+                                    font-size: 11.5px;
+                                    font-weight: 600;
+                                    color: Tokens.on-accent;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            TouchArea { enabled: !root.update-downloading; clicked => { root.download-install-update(); } }
+                        }
+                    }
+                }
+
+                // 3. Active Session Spotlight Card (when a project is currently loaded)
+                if root.has-active-project: Rectangle {
+                    height: act-col.preferred-height;
+                    border-radius: ModernTokens.r-panel;
+                    background: act-ta.pressed ? ModernTokens.surface-pressed : ModernTokens.surface;
+                    border-width: 1px;
+                    border-color: ModernTokens.card-rim;
+                    animate background { duration: 140ms; }
+                    clip: true;
+
+                    act-col := VerticalLayout {
+                        padding: 14px;
+                        spacing: 10px;
+
+                        HorizontalLayout {
+                            spacing: 10px;
+
+                            if root.is-persian: Rectangle {
+                                horizontal-stretch: 0;
+                                width: res-rtl.preferred-width;
+                                height: 34px;
+                                y: (parent.height - self.height) / 2;
+                                border-radius: ModernTokens.r-inner;
+                                background: Tokens.accent-action;
+                                clip: true;
+                                res-rtl := HorizontalLayout {
+                                    padding-left: 12px; padding-right: 12px; spacing: 5px;
+                                    Text {
+                                        text: "ادامه";
+                                        font-family: root.ui-font-family;
+                                        font-size: 12px;
+                                        font-weight: 600;
+                                        color: Tokens.on-accent;
+                                        vertical-alignment: center;
+                                    }
+                                    PlayIcon { width: 12px; height: 12px; y: (parent.height - self.height) / 2; icon-color: Tokens.on-accent; }
+                                }
+                            }
+
+                            if !root.is-persian: ModernIconBadge {
+                                badge-size: 40px;
+                                accented: true;
+                                y: (parent.height - self.height) / 2;
+                                PlayIcon { width: 16px; height: 16px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.accent; }
+                            }
+
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                min-width: 0px;
+                                alignment: center;
+                                spacing: 2px;
+                                Text {
+                                    text: root.active-project-name;
+                                    font-size: 13.5px * Math.min(1.1, Tokens.fs);
+                                    font-weight: 600;
+                                    color: Tokens.text-primary;
+                                    horizontal-alignment: root.is-persian ? right : left;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: root.active-project-meta;
+                                    font-family: root.ui-font-family;
+                                    font-size: 10.5px;
+                                    color: Tokens.text-muted;
+                                    horizontal-alignment: root.is-persian ? right : left;
+                                    overflow: elide;
+                                }
+                            }
+
+                            if root.is-persian: ModernIconBadge {
+                                badge-size: 40px;
+                                accented: true;
+                                y: (parent.height - self.height) / 2;
+                                PlayIcon { width: 16px; height: 16px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.accent; }
+                            }
+
+                            if !root.is-persian: Rectangle {
+                                horizontal-stretch: 0;
+                                width: res-ltr.preferred-width;
+                                height: 34px;
+                                y: (parent.height - self.height) / 2;
+                                border-radius: ModernTokens.r-inner;
+                                background: Tokens.accent-action;
+                                clip: true;
+                                res-ltr := HorizontalLayout {
+                                    padding-left: 12px; padding-right: 12px; spacing: 5px;
+                                    PlayIcon { width: 12px; height: 12px; y: (parent.height - self.height) / 2; icon-color: Tokens.on-accent; }
+                                    Text {
+                                        text: "Resume";
+                                        font-family: root.ui-font-family;
+                                        font-size: 12px;
+                                        font-weight: 600;
+                                        color: Tokens.on-accent;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+                        }
+
+                        // Translation progress bar
+                        HorizontalLayout {
+                            spacing: 8px;
+                            if root.is-persian: Text {
+                                text: root.active-project-progress + "%";
+                                font-size: 10.5px;
+                                font-weight: 600;
+                                color: Tokens.accent-text;
+                                vertical-alignment: center;
+                            }
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                height: 5px;
+                                y: 4px;
+                                border-radius: 3px;
+                                background: ModernTokens.quiet-fill;
+                                clip: true;
+                                Rectangle {
+                                    x: root.is-persian ? (parent.width - self.width) : 0px;
+                                    width: parent.width * Math.clamp(root.active-project-progress, 0, 100) / 100;
+                                    height: parent.height;
+                                    border-radius: 3px;
+                                    background: Tokens.accent;
+                                }
+                            }
+                            if !root.is-persian: Text {
+                                text: root.active-project-progress + "%";
+                                font-size: 10.5px;
+                                font-weight: 600;
+                                color: Tokens.accent-text;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+
+                    act-ta := TouchArea { clicked => { root.open-editor(); } }
+                }
+
+                // 4. Twin Hero Workspace Cards (Open / Import + New Subtitle)
+                HorizontalLayout {
+                    spacing: 12px;
+
+                    // Left card (English = Open, Persian = New)
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        min-width: 0px;
+                        min-height: 148px * Math.min(1.16, Tokens.fs);
+                        border-radius: ModernTokens.r-panel;
+                        background: hero-l-ta.pressed ? ModernTokens.surface-pressed : ModernTokens.surface;
+                        border-width: 1px;
+                        border-color: !root.is-persian ? ModernTokens.accent-rim : ModernTokens.card-rim;
+                        animate background { duration: 140ms; }
+                        clip: true;
+
+                        VerticalLayout {
+                            padding: 15px;
+                            spacing: 10px;
+
+                            HorizontalLayout {
+                                if root.is-persian: Rectangle { horizontal-stretch: 1; }
+                                ModernIconBadge {
+                                    badge-size: 42px;
+                                    accented: !root.is-persian;
+                                    if !root.is-persian: FolderIcon { width: 20px; height: 20px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.accent; }
+                                    if root.is-persian: PlusCircleIcon { width: 20px; height: 20px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.text-primary; }
+                                }
+                                if !root.is-persian: Rectangle { horizontal-stretch: 1; }
+                            }
+
+                            VerticalLayout {
+                                vertical-stretch: 1;
+                                spacing: 4px;
+                                Text {
+                                    text: root.is-persian ? "زیرنویس تازه" : "Open & Import";
+                                    font-family: root.ui-font-family;
+                                    font-size: 14.5px * Math.min(1.12, Tokens.fs);
+                                    font-weight: 600;
+                                    color: Tokens.text-primary;
+                                    horizontal-alignment: root.is-persian ? right : left;
+                                    wrap: word-wrap;
+                                }
+                                Text {
+                                    text: root.is-persian
+                                        ? "شروع پروژه خالی و زمان‌بندی از صفر"
+                                        : "Video, online link, SRT, ASS & VTT";
+                                    font-family: root.ui-font-family;
+                                    font-size: 11px * Math.min(1.08, Tokens.fs);
+                                    color: Tokens.text-muted;
+                                    horizontal-alignment: root.is-persian ? right : left;
+                                    wrap: word-wrap;
+                                }
+                            }
+
+                            HorizontalLayout {
+                                if !root.is-persian: Rectangle { horizontal-stretch: 1; }
+                                ArrowIcon {
+                                    width: 15px; height: 15px;
+                                    flip-left: root.is-persian;
+                                    icon-color: !root.is-persian ? Tokens.accent : Tokens.text-muted;
+                                }
+                                if root.is-persian: Rectangle { horizontal-stretch: 1; }
+                            }
+                        }
+
+                        hero-l-ta := TouchArea {
+                            clicked => {
+                                if (root.is-persian) { root.create-new-project(); }
+                                else { root.open-import(); }
+                            }
+                        }
+                    }
+
+                    // Right card (English = New, Persian = Open)
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        min-width: 0px;
+                        min-height: 148px * Math.min(1.16, Tokens.fs);
+                        border-radius: ModernTokens.r-panel;
+                        background: hero-r-ta.pressed ? ModernTokens.surface-pressed : ModernTokens.surface;
+                        border-width: 1px;
+                        border-color: root.is-persian ? ModernTokens.accent-rim : ModernTokens.card-rim;
+                        animate background { duration: 140ms; }
+                        clip: true;
+
+                        VerticalLayout {
+                            padding: 15px;
+                            spacing: 10px;
+
+                            HorizontalLayout {
+                                if root.is-persian: Rectangle { horizontal-stretch: 1; }
+                                ModernIconBadge {
+                                    badge-size: 42px;
+                                    accented: root.is-persian;
+                                    if root.is-persian: FolderIcon { width: 20px; height: 20px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.accent; }
+                                    if !root.is-persian: PlusCircleIcon { width: 20px; height: 20px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.text-primary; }
+                                }
+                                if !root.is-persian: Rectangle { horizontal-stretch: 1; }
+                            }
+
+                            VerticalLayout {
+                                vertical-stretch: 1;
+                                spacing: 4px;
+                                Text {
+                                    text: root.is-persian ? "باز کردن پروژه" : "New Subtitle";
+                                    font-family: root.ui-font-family;
+                                    font-size: 14.5px * Math.min(1.12, Tokens.fs);
+                                    font-weight: 600;
+                                    color: Tokens.text-primary;
+                                    horizontal-alignment: root.is-persian ? right : left;
+                                    wrap: word-wrap;
+                                }
+                                Text {
+                                    text: root.is-persian
+                                        ? "ویدیو، لینک آنلاین، SRT، ASS و VTT"
+                                        : "Start a blank project from scratch";
+                                    font-family: root.ui-font-family;
+                                    font-size: 11px * Math.min(1.08, Tokens.fs);
+                                    color: Tokens.text-muted;
+                                    horizontal-alignment: root.is-persian ? right : left;
+                                    wrap: word-wrap;
+                                }
+                            }
+
+                            HorizontalLayout {
+                                if !root.is-persian: Rectangle { horizontal-stretch: 1; }
+                                ArrowIcon {
+                                    width: 15px; height: 15px;
+                                    flip-left: root.is-persian;
+                                    icon-color: root.is-persian ? Tokens.accent : Tokens.text-muted;
+                                }
+                                if root.is-persian: Rectangle { horizontal-stretch: 1; }
+                            }
+                        }
+
+                        hero-r-ta := TouchArea {
+                            clicked => {
+                                if (root.is-persian) { root.open-import(); }
+                                else { root.create-new-project(); }
+                            }
+                        }
+                    }
+                }
+
+                // 5. Studio Utilities Row (FFmpeg Video Tools + Quick Subtitle-to-TXT)
+                HorizontalLayout {
+                    spacing: 10px;
+
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        min-width: 0px;
+                        height: util1-row.preferred-height;
+                        border-radius: ModernTokens.r-card;
+                        background: u1-ta.pressed ? ModernTokens.surface-pressed : ModernTokens.surface;
+                        border-width: 1px;
+                        border-color: ModernTokens.card-rim;
+                        animate background { duration: 140ms; }
+                        clip: true;
+
+                        util1-row := HorizontalLayout {
+                            padding: 12px;
+                            spacing: 10px;
+                            if !root.is-persian: ModernIconBadge {
+                                badge-size: 36px;
+                                accented: true;
+                                y: (parent.height - self.height) / 2;
+                                FilmIcon { width: 17px; height: 17px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.accent; }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                min-width: 0px;
+                                alignment: center;
+                                spacing: 2px;
+                                Text {
+                                    text: root.is-persian ? "ابزار ویدیو" : "Video Tools";
+                                    font-family: root.ui-font-family;
+                                    font-size: 12.5px * Math.min(1.1, Tokens.fs);
+                                    font-weight: 600;
+                                    color: Tokens.text-primary;
+                                    horizontal-alignment: root.is-persian ? right : left;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: root.is-persian ? "ریماکس · سافت‌ساب" : "Remux · Softsub";
+                                    font-family: root.ui-font-family;
+                                    font-size: 10px;
+                                    color: Tokens.text-muted;
+                                    horizontal-alignment: root.is-persian ? right : left;
+                                    overflow: elide;
+                                }
+                            }
+                            if root.is-persian: ModernIconBadge {
+                                badge-size: 36px;
+                                accented: true;
+                                y: (parent.height - self.height) / 2;
+                                FilmIcon { width: 17px; height: 17px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.accent; }
+                            }
+                        }
+                        u1-ta := TouchArea { clicked => { root.open-video-tools(); } }
+                    }
+
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        min-width: 0px;
+                        height: util2-row.preferred-height;
+                        border-radius: ModernTokens.r-card;
+                        background: u2-ta.pressed ? ModernTokens.surface-pressed : ModernTokens.surface;
+                        border-width: 1px;
+                        border-color: ModernTokens.card-rim;
+                        animate background { duration: 140ms; }
+                        clip: true;
+
+                        util2-row := HorizontalLayout {
+                            padding: 12px;
+                            spacing: 10px;
+                            if !root.is-persian: ModernIconBadge {
+                                badge-size: 36px;
+                                y: (parent.height - self.height) / 2;
+                                CopyIcon { width: 16px; height: 16px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.text-primary; }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                min-width: 0px;
+                                alignment: center;
+                                spacing: 2px;
+                                Text {
+                                    text: root.is-persian ? "خروجی TXT" : "Sub → TXT";
+                                    font-family: root.ui-font-family;
+                                    font-size: 12.5px * Math.min(1.1, Tokens.fs);
+                                    font-weight: 600;
+                                    color: Tokens.text-primary;
+                                    horizontal-alignment: root.is-persian ? right : left;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: root.is-persian ? "کپی بازه‌ای ۲۰۰ خطی" : "Copy & chunk ranges";
+                                    font-family: root.ui-font-family;
+                                    font-size: 10px;
+                                    color: Tokens.text-muted;
+                                    horizontal-alignment: root.is-persian ? right : left;
+                                    overflow: elide;
+                                }
+                            }
+                            if root.is-persian: ModernIconBadge {
+                                badge-size: 36px;
+                                y: (parent.height - self.height) / 2;
+                                CopyIcon { width: 16px; height: 16px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.text-primary; }
+                            }
+                        }
+                        u2-ta := TouchArea { clicked => { root.open-txt-tool(); } }
+                    }
+                }
+
+                // 6. Recent Projects Section
+                VerticalLayout {
+                    spacing: 10px;
+
+                    HorizontalLayout {
+                        padding-left: 4px;
+                        padding-right: 4px;
+                        spacing: 8px;
+
+                        if root.is-persian && root.projects.length > 0: Text {
+                            text: root.projects.length + " پروژه";
+                            font-family: root.ui-font-family;
+                            font-size: 11px;
+                            color: Tokens.text-muted;
+                            vertical-alignment: center;
+                        }
+
+                        Text {
+                            text: root.is-persian ? "پروژه‌های اخیر" : "Recent projects";
+                            font-family: root.ui-font-family;
+                            font-size: 13px * Math.min(1.12, Tokens.fs);
+                            font-weight: 600;
+                            color: Tokens.text-secondary;
+                            horizontal-stretch: 1;
+                            horizontal-alignment: root.is-persian ? right : left;
+                            vertical-alignment: center;
+                        }
+
+                        if !root.is-persian && root.projects.length > 0: Text {
+                            text: root.projects.length + " saved";
+                            font-size: 11px;
+                            color: Tokens.text-muted;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    if root.projects.length == 0: Rectangle {
+                        height: empty-col.preferred-height;
+                        border-radius: ModernTokens.r-panel;
+                        background: ModernTokens.surface;
+                        border-width: 1px;
+                        border-color: ModernTokens.card-rim;
+                        clip: true;
+
+                        empty-col := VerticalLayout {
+                            padding: 24px;
+                            spacing: 8px;
+                            alignment: center;
+                            HorizontalLayout {
+                                alignment: center;
+                                ModernIconBadge {
+                                    badge-size: 44px;
+                                    FolderIcon { width: 20px; height: 20px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.text-muted; }
+                                }
+                            }
+                            Text {
+                                text: root.is-persian
+                                    ? "هنوز پروژه‌ای باز نکرده‌اید"
+                                    : "No recent projects yet";
+                                font-family: root.ui-font-family;
+                                font-size: 13px;
+                                font-weight: 600;
+                                color: Tokens.text-primary;
+                                horizontal-alignment: center;
+                            }
+                            Text {
+                                text: root.is-persian
+                                    ? "یک زیرنویس یا ویدیو باز کنید تا با پیشرفت ترجمه اینجا ذخیره شود"
+                                    : "Open a subtitle or video to track and resume it here";
+                                font-family: root.ui-font-family;
+                                font-size: 11px;
+                                color: Tokens.text-muted;
+                                horizontal-alignment: center;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+
+                    for p[idx] in root.projects: Rectangle {
+                        height: proj-col.preferred-height;
+                        border-radius: ModernTokens.r-card;
+                        background: proj-ta.pressed ? ModernTokens.surface-pressed : ModernTokens.surface;
+                        border-width: 1px;
+                        border-color: ModernTokens.card-rim;
+                        animate background { duration: 140ms; }
+                        clip: true;
+
+                        // Main card tap target BEFORE layout so trailing Close button sits above in z-order
+                        proj-ta := TouchArea { clicked => { root.open-recent-project(idx); } }
+
+                        proj-col := VerticalLayout {
+                            padding: 13px;
+                            spacing: 9px;
+
+                            HorizontalLayout {
+                                spacing: 10px;
+
+                                // RTL: Remove button on far left
+                                if root.is-persian: Rectangle {
+                                    width: 30px; height: 30px;
+                                    y: (parent.height - self.height) / 2;
+                                    border-radius: 15px;
+                                    background: rm-rtl.pressed ? Tokens.qc-err-bg : ModernTokens.quiet-fill;
+                                    CloseIcon {
+                                        width: 12px; height: 12px;
+                                        x: (parent.width - self.width) / 2;
+                                        y: (parent.height - self.height) / 2;
+                                        icon-color: Tokens.text-muted;
+                                    }
+                                    rm-rtl := TouchArea { clicked => { root.remove-recent-project(idx); } }
+                                }
+
+                                // LTR: Format / Online IconBadge on far left
+                                if !root.is-persian: ModernIconBadge {
+                                    badge-size: 40px;
+                                    accented: p.is-online || p.progress >= 100;
+                                    y: (parent.height - self.height) / 2;
+                                    if p.is-online: GlobeIcon { width: 18px; height: 18px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.accent; }
+                                    if !p.is-online: Text {
+                                        text: p.format;
+                                        font-size: 10px;
+                                        font-weight: 700;
+                                        color: p.progress >= 100 ? Tokens.accent-text : Tokens.text-primary;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                }
+
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    min-width: 0px;
+                                    alignment: center;
+                                    spacing: 2px;
+
+                                    Text {
+                                        text: p.name;
+                                        font-size: 13px * Math.min(1.1, Tokens.fs);
+                                        font-weight: 600;
+                                        color: Tokens.text-primary;
+                                        horizontal-alignment: root.is-persian ? right : left;
+                                        overflow: elide;
+                                    }
+                                    Text {
+                                        text: (p.video-name != "" ? (p.video-name + " · ") : "")
+                                            + p.cue-count + (root.is-persian ? " خط · " : " cues · ")
+                                            + p.updated;
+                                        font-family: root.ui-font-family;
+                                        font-size: 10.5px;
+                                        color: Tokens.text-muted;
+                                        horizontal-alignment: root.is-persian ? right : left;
+                                        overflow: elide;
+                                    }
+                                }
+
+                                // RTL: Format / Online IconBadge on far right
+                                if root.is-persian: ModernIconBadge {
+                                    badge-size: 40px;
+                                    accented: p.is-online || p.progress >= 100;
+                                    y: (parent.height - self.height) / 2;
+                                    if p.is-online: GlobeIcon { width: 18px; height: 18px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; icon-color: Tokens.accent; }
+                                    if !p.is-online: Text {
+                                        text: p.format;
+                                        font-size: 10px;
+                                        font-weight: 700;
+                                        color: p.progress >= 100 ? Tokens.accent-text : Tokens.text-primary;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                }
+
+                                // LTR: Remove button on far right
+                                if !root.is-persian: Rectangle {
+                                    width: 30px; height: 30px;
+                                    y: (parent.height - self.height) / 2;
+                                    border-radius: 15px;
+                                    background: rm-ltr.pressed ? Tokens.qc-err-bg : ModernTokens.quiet-fill;
+                                    CloseIcon {
+                                        width: 12px; height: 12px;
+                                        x: (parent.width - self.width) / 2;
+                                        y: (parent.height - self.height) / 2;
+                                        icon-color: Tokens.text-muted;
+                                    }
+                                    rm-ltr := TouchArea { clicked => { root.remove-recent-project(idx); } }
+                                }
+                            }
+
+                            // Sleek translation progress track inside every Recent Project card
+                            HorizontalLayout {
+                                spacing: 8px;
+                                if root.is-persian: Text {
+                                    text: p.progress + "%";
+                                    font-size: 10px;
+                                    font-weight: 600;
+                                    color: p.progress >= 100 ? Tokens.accent-text : Tokens.text-muted;
+                                    vertical-alignment: center;
+                                }
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                    height: 4px;
+                                    y: 4px;
+                                    border-radius: 2px;
+                                    background: ModernTokens.quiet-fill;
+                                    clip: true;
+                                    Rectangle {
+                                        x: root.is-persian ? (parent.width - self.width) : 0px;
+                                        width: parent.width * Math.clamp(p.progress, 0, 100) / 100;
+                                        height: parent.height;
+                                        border-radius: 2px;
+                                        background: Tokens.accent;
+                                    }
+                                }
+                                if !root.is-persian: Text {
+                                    text: p.progress + "%";
+                                    font-size: 10px;
+                                    font-weight: 600;
+                                    color: p.progress >= 100 ? Tokens.accent-text : Tokens.text-muted;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // =====================================================================
+        // TAB B: Interactive User Guide (cross-glides smoothly above floating dock)
+        // =====================================================================
+        if root.help-open || root.help-anim > 0.005: Rectangle {
+            x: hub-stage.width * 0.12 * (1.0 - root.help-anim);
+            y: 0px;
+            width: hub-stage.width;
+            height: hub-stage.height;
+            opacity: Math.clamp(root.help-anim * 1.4, 0.0, 1.0);
+            background: ModernTokens.canvas;
+
+            VerticalLayout {
+                padding-top: 10px;
+                padding-bottom: root.dock-h + 24px;
+                padding-left: root.is-wide ? Math.max(0px, (root.width - 700px) / 2) : 0px;
+                padding-right: root.is-wide ? Math.max(0px, (root.width - 700px) / 2) : 0px;
+
+                GuideContentView {
+                    vertical-stretch: 1;
+                    is-persian: root.is-persian;
+                    ui-font-family: root.ui-font-family;
+                    chapters: root.guide-chapters;
+                }
+            }
+        }
+    }
+
+    // =========================================================================
+    // Signature Floating Capsule Bottom Dock (Specular Rim + Fluid Sliding Pill)
+    // =========================================================================
+    dock := Rectangle {
+        property <int> active-slot: root.help-open ? 2 : 1;
+        width: Math.min(parent.width - 32px, 380px);
+        height: root.dock-h;
+        x: (parent.width - self.width) / 2;
+        y: parent.height - self.height - 12px;
+        border-radius: self.height / 2;
+        background: ModernTokens.dock-bg;
+        border-width: 1px;
+        border-color: ModernTokens.dock-rim;
+        clip: true;
+
+        // Swallow taps on dock background
+        TouchArea {}
+
+        // Fluid sliding tinted active capsule with specular rim
+        Rectangle {
+            x: 5px + dock.active-slot * ((parent.width - 10px) / 3);
+            y: 5px;
+            width: (parent.width - 10px) / 3;
+            height: parent.height - 10px;
+            border-radius: self.height / 2;
+            background: ModernTokens.active-capsule-fill;
+            border-width: 1px;
+            border-color: ModernTokens.active-capsule-rim;
+            animate x { duration: 280ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+        }
+
+        HorizontalLayout {
+            padding-left: 5px;
+            padding-right: 5px;
+            spacing: 0px;
+
+            // Slot 0: Settings
+            Rectangle {
+                horizontal-stretch: 1;
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 2px;
+                    HorizontalLayout {
+                        alignment: center;
+                        SettingsIcon { width: 18px; height: 18px; icon-color: Tokens.text-secondary; }
+                    }
+                    Text {
+                        text: root.is-persian ? "تنظیمات" : "Settings";
+                        font-family: root.ui-font-family;
+                        font-size: 10px * Math.min(1.1, Tokens.fs);
+                        font-weight: 500;
+                        color: Tokens.text-secondary;
+                        horizontal-alignment: center;
+                        overflow: elide;
+                    }
+                }
+                TouchArea { clicked => { root.open-settings(); } }
+            }
+
+            // Slot 1: Projects / Home (center focal tab)
+            Rectangle {
+                horizontal-stretch: 1;
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 2px;
+                    HorizontalLayout {
+                        alignment: center;
+                        HomeIcon { width: 18px; height: 18px; icon-color: !root.help-open ? Tokens.accent : Tokens.text-secondary; }
+                    }
+                    Text {
+                        text: root.is-persian ? "پروژه‌ها" : "Projects";
+                        font-family: root.ui-font-family;
+                        font-size: 10px * Math.min(1.1, Tokens.fs);
+                        font-weight: !root.help-open ? 600 : 500;
+                        color: !root.help-open ? Tokens.accent-text : Tokens.text-secondary;
+                        horizontal-alignment: center;
+                        overflow: elide;
+                    }
+                }
+                TouchArea { clicked => { root.help-open = false; } }
+            }
+
+            // Slot 2: User Guide
+            Rectangle {
+                horizontal-stretch: 1;
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 2px;
+                    HorizontalLayout {
+                        alignment: center;
+                        HelpIcon { width: 18px; height: 18px; icon-color: root.help-open ? Tokens.accent : Tokens.text-secondary; }
+                    }
+                    Text {
+                        text: root.is-persian ? "راهنما" : "Guide";
+                        font-family: root.ui-font-family;
+                        font-size: 10px * Math.min(1.1, Tokens.fs);
+                        font-weight: root.help-open ? 600 : 500;
+                        color: root.help-open ? Tokens.accent-text : Tokens.text-secondary;
+                        horizontal-alignment: center;
+                        overflow: elide;
+                    }
+                }
+                TouchArea { clicked => { root.help-open = true; } }
+            }
+        }
+    }
+}

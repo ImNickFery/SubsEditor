@@ -1,4 +1,6 @@
 import { Tokens, FontOptionData } from "../tokens.slint";
+import { ModernTokens } from "../modern/modern_tokens.slint";
+import { ModernDragHandle } from "../modern/modern_kit.slint";
 import { CloseIcon, DownloadIcon, CheckIcon } from "../components/icons.slint";
 
 component SettingsSwitch inherits Rectangle {
@@ -7,7 +9,7 @@ component SettingsSwitch inherits Rectangle {
     width: 44px;
     height: 24px;
     border-radius: 12px;
-    background: root.checked ? Tokens.qc-ok : Tokens.bg-active;
+    background: root.checked ? Tokens.accent : Tokens.bg-active;
     animate background { duration: 220ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
 
     Rectangle {
@@ -16,7 +18,7 @@ component SettingsSwitch inherits Rectangle {
         width: root.pressed ? 24px : 20px;
         height: 20px;
         border-radius: 10px;
-        background: root.checked ? Tokens.text-on-primary : Tokens.text-secondary;
+        background: root.checked ? Tokens.on-accent : Tokens.text-secondary;
         animate x, width { duration: 260ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
         animate background { duration: 200ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
     }
@@ -213,7 +215,9 @@ export component SettingsSheet inherits Rectangle {
     in property <bool> editor-auto-correct: false;
     in property <int> playback-quality: 1; // 0=Eco 480p, 1=HD 720p, 2=High 960p
     in property <string> playback-engine-label: "";
-    in property <int> theme-mode: 0; // 0=Dark, 1=SoftLight
+    in property <int> ui-style: 0; // 0=Classic (Default), 1=Modern
+    in property <int> accent-preset: 0; // 0=Emerald, 1=Indigo, 2=Cyan, 3=Amber
+    in property <int> theme-mode: 0; // 0=Dark, 1=SoftLight, 2=Dim (Modern)
     in property <int> ui-scale-preset: 0; // 0=1.0x, 1=1.12x, 2=1.24x
     in property <bool> nav-bar-top: false;
     in property <bool> waveform-above-video: false;
@@ -224,7 +228,7 @@ export component SettingsSheet inherits Rectangle {
     in-out property <int> active-tab: 0;
 
     // Auto-update state
-    in property <string> current-version: "V0.1.9";
+    in property <string> current-version: "V0.2.0";
     in property <bool> auto-check-updates: true;
     in property <bool> update-available: false;
     in property <string> update-tag: "";
@@ -247,6 +251,8 @@ export component SettingsSheet inherits Rectangle {
     callback toggle-follow-timeline();
     callback toggle-editor-auto-correct();
     callback set-playback-quality(int);
+    callback set-ui-style(int);
+    callback set-accent-preset(int);
     callback set-theme-mode(int);
     callback set-ui-scale-preset(int);
     callback toggle-nav-bar-top();
@@ -259,6 +265,8 @@ export component SettingsSheet inherits Rectangle {
     callback download-install-update();
     callback save-update-config(string, string);
 
+    private property <bool> is-bottom-sheet: Tokens.is-modern && root.width < 840px;
+
     // Dim backdrop (fades independently while card glides like iOS sheet)
     background: transparent;
 
@@ -270,20 +278,30 @@ export component SettingsSheet inherits Rectangle {
     }
 
     Rectangle {
-        width: Math.min(parent.width - 20px, 560px);
-        height: Math.min(parent.height - 28px, 720px);
-        x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2 + (1.0 - root.anim-progress) * 44px;
+        private property <length> sheet-vis-h: Math.min(parent.height - 34px, 740px);
+        width: root.is-bottom-sheet ? parent.width : Math.min(parent.width - 20px, 560px);
+        height: root.is-bottom-sheet ? (self.sheet-vis-h + 26px) : Math.min(parent.height - 28px, 720px);
+        x: root.is-bottom-sheet ? 0px : ((parent.width - self.width) / 2);
+        y: root.is-bottom-sheet
+            ? (parent.height - self.sheet-vis-h + (1.0 - root.anim-progress) * 140px)
+            : ((parent.height - self.height) / 2 + (1.0 - root.anim-progress) * 44px);
         opacity: Math.clamp(root.anim-progress * 1.45, 0.0, 1.0);
-        border-radius: Tokens.radius-xl;
+        border-radius: root.is-bottom-sheet ? 26px : Tokens.radius-xl;
         background: Tokens.bg-card;
         border-width: 1px;
-        border-color: Tokens.border-strong;
+        border-color: root.is-bottom-sheet ? ModernTokens.dock-rim : ModernTokens.strong-rim;
         clip: true;
 
         TouchArea {}
 
         VerticalLayout {
+            padding-bottom: root.is-bottom-sheet ? 26px : 0px;
+
+            if root.is-bottom-sheet: Rectangle {
+                height: 18px;
+                background: Tokens.bg-deep;
+                ModernDragHandle { width: parent.width; }
+            }
             // RTL-aware header (Close button sits left in Persian, right in English)
             Rectangle {
                 height: Math.max(52px, 52px * Math.min(1.1, Tokens.fs));
@@ -494,13 +512,177 @@ export component SettingsSheet inherits Rectangle {
                             }
                         }
 
-                        // Group 2: Theme (miniature live chrome previews eliminate radio-dot confusion)
+                        // Group 1.5: Interface Style (Dual isolated UIs: Classic default vs Modern floating)
+                        VerticalLayout {
+                            spacing: 8px;
+                            SectionCaption {
+                                is-persian: root.is-persian;
+                                ui-font-family: root.ui-font-family;
+                                text: root.is-persian ? "سبک رابط کاربری" : "Interface style";
+                            }
+                            HorizontalLayout {
+                                spacing: 10px;
+
+                                // Style 0: Classic Studio (Default — 100% preserved)
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                    height: st-classic-col.preferred-height;
+                                    border-radius: Tokens.radius-lg;
+                                    background: Tokens.bg-base;
+                                    border-width: root.ui-style == 0 ? 1.5px : 1px;
+                                    border-color: root.ui-style == 0 ? Tokens.accent : Tokens.border-hairline;
+                                    animate border-color { duration: 150ms; }
+                                    clip: true;
+
+                                    st-classic-col := VerticalLayout {
+                                        padding: 10px;
+                                        spacing: 8px;
+                                        // Miniature Classic studio preview (flat header + docked sharp bar)
+                                        Rectangle {
+                                            height: 54px;
+                                            border-radius: 7px;
+                                            background: #141415;
+                                            border-width: 1px;
+                                            border-color: #ededed1c;
+                                            clip: true;
+                                            Rectangle { x: 0; y: 0; width: 100%; height: 11px; background: #1c1c1e; }
+                                            Rectangle { x: 6px; y: 3.5px; width: 18px; height: 4px; border-radius: 1px; background: #4cc38a; }
+                                            Rectangle { x: 6px; y: 16px; width: 44%; height: 18px; border-radius: 3px; background: #262629; border-width: 1px; border-color: #ededed18; }
+                                            Rectangle { x: 54%; y: 16px; width: 40%; height: 18px; border-radius: 3px; background: #262629; border-width: 1px; border-color: #ededed18; }
+                                            Rectangle { x: 0; y: 40px; width: 100%; height: 14px; background: #1c1c1e; border-width: 1px; border-color: #ededed12; }
+                                            Rectangle { x: 35%; y: 44px; width: 30%; height: 6px; border-radius: 2px; background: #36363c; }
+                                        }
+                                        HorizontalLayout {
+                                            spacing: 6px;
+                                            if !root.is-persian: Rectangle {
+                                                width: 16px; height: 16px;
+                                                y: (parent.height - self.height) / 2;
+                                                border-radius: 8px;
+                                                background: root.ui-style == 0 ? Tokens.accent : transparent;
+                                                border-width: root.ui-style == 0 ? 0px : 1.5px;
+                                                border-color: Tokens.border-strong;
+                                                if root.ui-style == 0: CheckIcon { width: 10px; height: 10px; x: 3px; y: 3px; icon-color: Tokens.on-accent; }
+                                            }
+                                            VerticalLayout {
+                                                horizontal-stretch: 1; spacing: 1px;
+                                                Text {
+                                                    text: root.is-persian ? "کلاسیک · پیش‌فرض" : "Classic (Default)";
+                                                    font-family: root.ui-font-family;
+                                                    font-size: 11.5px * Math.min(1.1, Tokens.fs);
+                                                    font-weight: root.ui-style == 0 ? 600 : 400;
+                                                    color: root.ui-style == 0 ? Tokens.text-primary : Tokens.text-secondary;
+                                                    horizontal-alignment: root.is-persian ? right : left;
+                                                    overflow: elide;
+                                                }
+                                                Text {
+                                                    text: root.is-persian ? "ظاهر اصلی و فشرده" : "Original compact layout";
+                                                    font-family: root.ui-font-family;
+                                                    font-size: 9.5px;
+                                                    color: Tokens.text-muted;
+                                                    horizontal-alignment: root.is-persian ? right : left;
+                                                    overflow: elide;
+                                                }
+                                            }
+                                            if root.is-persian: Rectangle {
+                                                width: 16px; height: 16px;
+                                                y: (parent.height - self.height) / 2;
+                                                border-radius: 8px;
+                                                background: root.ui-style == 0 ? Tokens.accent : transparent;
+                                                border-width: root.ui-style == 0 ? 0px : 1.5px;
+                                                border-color: Tokens.border-strong;
+                                                if root.ui-style == 0: CheckIcon { width: 10px; height: 10px; x: 3px; y: 3px; icon-color: Tokens.on-accent; }
+                                            }
+                                        }
+                                    }
+                                    TouchArea { clicked => { root.set-ui-style(0); } }
+                                }
+
+                                // Style 1: Modern Studio (Floating capsule dock + specular cards + accents)
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                    height: st-modern-col.preferred-height;
+                                    border-radius: Tokens.radius-lg;
+                                    background: Tokens.bg-base;
+                                    border-width: root.ui-style == 1 ? 1.5px : 1px;
+                                    border-color: root.ui-style == 1 ? Tokens.accent : Tokens.border-hairline;
+                                    animate border-color { duration: 150ms; }
+                                    clip: true;
+
+                                    st-modern-col := VerticalLayout {
+                                        padding: 10px;
+                                        spacing: 8px;
+                                        // Miniature Modern floating studio preview (rounded cards + floating capsule dock)
+                                        Rectangle {
+                                            height: 54px;
+                                            border-radius: 10px;
+                                            background: #0a0c12;
+                                            border-width: 1px;
+                                            border-color: #ffffff28;
+                                            clip: true;
+                                            Rectangle { x: 6px; y: 6px; width: 44%; height: 22px; border-radius: 6px; background: #161926; border-width: 1px; border-color: #3fe0a055; }
+                                            Rectangle { x: 10px; y: 11px; width: 8px; height: 8px; border-radius: 4px; background: #3fe0a0; }
+                                            Rectangle { x: 54%; y: 6px; width: 40%; height: 22px; border-radius: 6px; background: #161926; border-width: 1px; border-color: #ffffff1f; }
+                                            // Floating capsule dock
+                                            Rectangle {
+                                                x: 10px; y: 34px; width: parent.width - 20px; height: 14px;
+                                                border-radius: 7px; background: #161926; border-width: 1px; border-color: #ffffff34;
+                                                Rectangle { x: 3px; y: 3px; width: 32%; height: 8px; border-radius: 4px; background: #3fe0a038; border-width: 1px; border-color: #3fe0a066; }
+                                            }
+                                        }
+                                        HorizontalLayout {
+                                            spacing: 6px;
+                                            if !root.is-persian: Rectangle {
+                                                width: 16px; height: 16px;
+                                                y: (parent.height - self.height) / 2;
+                                                border-radius: 8px;
+                                                background: root.ui-style == 1 ? Tokens.accent : transparent;
+                                                border-width: root.ui-style == 1 ? 0px : 1.5px;
+                                                border-color: Tokens.border-strong;
+                                                if root.ui-style == 1: CheckIcon { width: 10px; height: 10px; x: 3px; y: 3px; icon-color: Tokens.on-accent; }
+                                            }
+                                            VerticalLayout {
+                                                horizontal-stretch: 1; spacing: 1px;
+                                                Text {
+                                                    text: root.is-persian ? "مدرن · شناور" : "Modern · Floating";
+                                                    font-family: root.ui-font-family;
+                                                    font-size: 11.5px * Math.min(1.1, Tokens.fs);
+                                                    font-weight: root.ui-style == 1 ? 600 : 400;
+                                                    color: root.ui-style == 1 ? Tokens.text-primary : Tokens.text-secondary;
+                                                    horizontal-alignment: root.is-persian ? right : left;
+                                                    overflow: elide;
+                                                }
+                                                Text {
+                                                    text: root.is-persian ? "کپسول شناور + رنگ‌ها" : "Floating dock & accents";
+                                                    font-family: root.ui-font-family;
+                                                    font-size: 9.5px;
+                                                    color: Tokens.text-muted;
+                                                    horizontal-alignment: root.is-persian ? right : left;
+                                                    overflow: elide;
+                                                }
+                                            }
+                                            if root.is-persian: Rectangle {
+                                                width: 16px; height: 16px;
+                                                y: (parent.height - self.height) / 2;
+                                                border-radius: 8px;
+                                                background: root.ui-style == 1 ? Tokens.accent : transparent;
+                                                border-width: root.ui-style == 1 ? 0px : 1.5px;
+                                                border-color: Tokens.border-strong;
+                                                if root.ui-style == 1: CheckIcon { width: 10px; height: 10px; x: 3px; y: 3px; icon-color: Tokens.on-accent; }
+                                            }
+                                        }
+                                    }
+                                    TouchArea { clicked => { root.set-ui-style(1); } }
+                                }
+                            }
+                        }
+
+                        // Group 2: Theme (Classic shows 2 themes; Modern unlocks Dim Charcoal + 4 Studio Accents)
                         VerticalLayout {
                             spacing: 8px;
                             HorizontalLayout {
                                 spacing: 8px;
                                 padding-left: 4px; padding-right: 4px;
-                                if root.is-persian && (root.theme-mode != 0 || root.ui-scale-preset != 0 || root.nav-bar-top || root.waveform-above-video || root.swap-bar-sides || root.ref-below-editor): Rectangle {
+                                if root.is-persian && (root.ui-style != 0 || root.accent-preset != 0 || root.theme-mode != 0 || root.ui-scale-preset != 0 || root.nav-bar-top || root.waveform-above-video || root.swap-bar-sides || root.ref-below-editor): Rectangle {
                                     height: 24px;
                                     border-radius: Tokens.radius-sm;
                                     background: Tokens.bg-raised;
@@ -528,7 +710,7 @@ export component SettingsSheet inherits Rectangle {
                                     horizontal-stretch: 1;
                                     horizontal-alignment: root.is-persian ? right : left;
                                 }
-                                if !root.is-persian && (root.theme-mode != 0 || root.ui-scale-preset != 0 || root.nav-bar-top || root.waveform-above-video || root.swap-bar-sides || root.ref-below-editor): Rectangle {
+                                if !root.is-persian && (root.ui-style != 0 || root.accent-preset != 0 || root.theme-mode != 0 || root.ui-scale-preset != 0 || root.nav-bar-top || root.waveform-above-video || root.swap-bar-sides || root.ref-below-editor): Rectangle {
                                     height: 24px;
                                     border-radius: Tokens.radius-sm;
                                     background: Tokens.bg-raised;
@@ -549,7 +731,7 @@ export component SettingsSheet inherits Rectangle {
                             }
 
                             HorizontalLayout {
-                                spacing: 10px;
+                                spacing: root.ui-style == 1 ? 8px : 10px;
 
                                 // Dark theme preview card
                                 Rectangle {
@@ -558,46 +740,42 @@ export component SettingsSheet inherits Rectangle {
                                     border-radius: Tokens.radius-lg;
                                     background: Tokens.bg-base;
                                     border-width: root.theme-mode == 0 ? 1.5px : 1px;
-                                    border-color: root.theme-mode == 0 ? Tokens.qc-ok : Tokens.border-hairline;
+                                    border-color: root.theme-mode == 0 ? Tokens.accent : Tokens.border-hairline;
                                     animate border-color { duration: 120ms; }
                                     clip: true;
 
                                     th-dark-col := VerticalLayout {
-                                        padding: 10px;
+                                        padding: root.ui-style == 1 ? 8px : 10px;
                                         spacing: 8px;
-                                        // Miniature graphite preview
                                         Rectangle {
                                             height: 44px;
                                             border-radius: 7px;
-                                            background: #141415;
+                                            background: root.ui-style == 1 ? #0a0c12 : #141415;
                                             border-width: 1px;
                                             border-color: #ededed1c;
                                             clip: true;
-                                            Rectangle { x: 0; y: 0; width: 100%; height: 12px; background: #1e1e21; }
-                                            Rectangle { x: 7px; y: 4px; width: 18px; height: 4px; border-radius: 2px; background: #4cc38a; }
+                                            Rectangle { x: 0; y: 0; width: 100%; height: 12px; background: root.ui-style == 1 ? #141722 : #1e1e21; }
+                                            Rectangle { x: 7px; y: 4px; width: 18px; height: 4px; border-radius: 2px; background: Tokens.accent; }
                                             Rectangle { x: 7px; y: 20px; width: 62%; height: 5px; border-radius: 2.5px; background: #edededcc; }
                                             Rectangle { x: 7px; y: 30px; width: 42%; height: 4px; border-radius: 2px; background: #71717a; }
                                         }
                                         HorizontalLayout {
-                                            spacing: 6px;
+                                            spacing: 5px;
                                             if !root.is-persian: Rectangle {
-                                                width: 16px; height: 16px;
+                                                width: 15px; height: 15px;
                                                 y: (parent.height - self.height) / 2;
-                                                border-radius: 8px;
-                                                background: root.theme-mode == 0 ? Tokens.qc-ok : transparent;
+                                                border-radius: 7.5px;
+                                                background: root.theme-mode == 0 ? Tokens.accent : transparent;
                                                 border-width: root.theme-mode == 0 ? 0px : 1.5px;
                                                 border-color: Tokens.border-strong;
-                                                if root.theme-mode == 0: CheckIcon {
-                                                    width: 10px; height: 10px;
-                                                    x: (parent.width - self.width) / 2;
-                                                    y: (parent.height - self.height) / 2;
-                                                    icon-color: Tokens.text-on-primary;
-                                                }
+                                                if root.theme-mode == 0: CheckIcon { width: 9px; height: 9px; x: 3px; y: 3px; icon-color: Tokens.on-accent; }
                                             }
                                             Text {
-                                                text: root.is-persian ? "تیره · پیش‌فرض" : "Dark (Default)";
+                                                text: root.ui-style == 1
+                                                    ? (root.is-persian ? "تیره" : "Dark")
+                                                    : (root.is-persian ? "تیره · پیش‌فرض" : "Dark (Default)");
                                                 font-family: root.ui-font-family;
-                                                font-size: 11.5px * Math.min(1.1, Tokens.fs);
+                                                font-size: 11px * Math.min(1.1, Tokens.fs);
                                                 font-weight: root.theme-mode == 0 ? 600 : 400;
                                                 color: root.theme-mode == 0 ? Tokens.text-primary : Tokens.text-secondary;
                                                 vertical-alignment: center;
@@ -607,22 +785,80 @@ export component SettingsSheet inherits Rectangle {
                                                 overflow: elide;
                                             }
                                             if root.is-persian: Rectangle {
-                                                width: 16px; height: 16px;
+                                                width: 15px; height: 15px;
                                                 y: (parent.height - self.height) / 2;
-                                                border-radius: 8px;
-                                                background: root.theme-mode == 0 ? Tokens.qc-ok : transparent;
+                                                border-radius: 7.5px;
+                                                background: root.theme-mode == 0 ? Tokens.accent : transparent;
                                                 border-width: root.theme-mode == 0 ? 0px : 1.5px;
                                                 border-color: Tokens.border-strong;
-                                                if root.theme-mode == 0: CheckIcon {
-                                                    width: 10px; height: 10px;
-                                                    x: (parent.width - self.width) / 2;
-                                                    y: (parent.height - self.height) / 2;
-                                                    icon-color: Tokens.text-on-primary;
-                                                }
+                                                if root.theme-mode == 0: CheckIcon { width: 9px; height: 9px; x: 3px; y: 3px; icon-color: Tokens.on-accent; }
                                             }
                                         }
                                     }
                                     TouchArea { clicked => { root.set-theme-mode(0); } }
+                                }
+
+                                // Dim Charcoal theme preview card (Modern style exclusive)
+                                if root.ui-style == 1: Rectangle {
+                                    horizontal-stretch: 1;
+                                    height: th-dim-col.preferred-height;
+                                    border-radius: Tokens.radius-lg;
+                                    background: Tokens.bg-base;
+                                    border-width: root.theme-mode == 2 ? 1.5px : 1px;
+                                    border-color: root.theme-mode == 2 ? Tokens.accent : Tokens.border-hairline;
+                                    animate border-color { duration: 120ms; }
+                                    clip: true;
+
+                                    th-dim-col := VerticalLayout {
+                                        padding: 8px;
+                                        spacing: 8px;
+                                        Rectangle {
+                                            height: 44px;
+                                            border-radius: 7px;
+                                            background: #1f222d;
+                                            border-width: 1px;
+                                            border-color: #ffffff20;
+                                            clip: true;
+                                            Rectangle { x: 0; y: 0; width: 100%; height: 12px; background: #292d3b; }
+                                            Rectangle { x: 7px; y: 4px; width: 18px; height: 4px; border-radius: 2px; background: Tokens.accent; }
+                                            Rectangle { x: 7px; y: 20px; width: 62%; height: 5px; border-radius: 2.5px; background: #f0f2facc; }
+                                            Rectangle { x: 7px; y: 30px; width: 42%; height: 4px; border-radius: 2px; background: #8e96ad; }
+                                        }
+                                        HorizontalLayout {
+                                            spacing: 5px;
+                                            if !root.is-persian: Rectangle {
+                                                width: 15px; height: 15px;
+                                                y: (parent.height - self.height) / 2;
+                                                border-radius: 7.5px;
+                                                background: root.theme-mode == 2 ? Tokens.accent : transparent;
+                                                border-width: root.theme-mode == 2 ? 0px : 1.5px;
+                                                border-color: Tokens.border-strong;
+                                                if root.theme-mode == 2: CheckIcon { width: 9px; height: 9px; x: 3px; y: 3px; icon-color: Tokens.on-accent; }
+                                            }
+                                            Text {
+                                                text: root.is-persian ? "ذغالی" : "Dim";
+                                                font-family: root.ui-font-family;
+                                                font-size: 11px * Math.min(1.1, Tokens.fs);
+                                                font-weight: root.theme-mode == 2 ? 600 : 400;
+                                                color: root.theme-mode == 2 ? Tokens.text-primary : Tokens.text-secondary;
+                                                vertical-alignment: center;
+                                                horizontal-stretch: 1;
+                                                min-width: 0px;
+                                                horizontal-alignment: root.is-persian ? right : left;
+                                                overflow: elide;
+                                            }
+                                            if root.is-persian: Rectangle {
+                                                width: 15px; height: 15px;
+                                                y: (parent.height - self.height) / 2;
+                                                border-radius: 7.5px;
+                                                background: root.theme-mode == 2 ? Tokens.accent : transparent;
+                                                border-width: root.theme-mode == 2 ? 0px : 1.5px;
+                                                border-color: Tokens.border-strong;
+                                                if root.theme-mode == 2: CheckIcon { width: 9px; height: 9px; x: 3px; y: 3px; icon-color: Tokens.on-accent; }
+                                            }
+                                        }
+                                    }
+                                    TouchArea { clicked => { root.set-theme-mode(2); } }
                                 }
 
                                 // Soft Light theme preview card
@@ -632,46 +868,42 @@ export component SettingsSheet inherits Rectangle {
                                     border-radius: Tokens.radius-lg;
                                     background: Tokens.bg-base;
                                     border-width: root.theme-mode == 1 ? 1.5px : 1px;
-                                    border-color: root.theme-mode == 1 ? Tokens.qc-ok : Tokens.border-hairline;
+                                    border-color: root.theme-mode == 1 ? Tokens.accent : Tokens.border-hairline;
                                     animate border-color { duration: 120ms; }
                                     clip: true;
 
                                     th-light-col := VerticalLayout {
-                                        padding: 10px;
+                                        padding: root.ui-style == 1 ? 8px : 10px;
                                         spacing: 8px;
-                                        // Miniature soft light preview
                                         Rectangle {
                                             height: 44px;
                                             border-radius: 7px;
-                                            background: #f3f4f6;
+                                            background: root.ui-style == 1 ? #f4f5fa : #f3f4f6;
                                             border-width: 1px;
                                             border-color: #18181b22;
                                             clip: true;
-                                            Rectangle { x: 0; y: 0; width: 100%; height: 12px; background: #e4e7ec; }
-                                            Rectangle { x: 7px; y: 4px; width: 18px; height: 4px; border-radius: 2px; background: #059669; }
+                                            Rectangle { x: 0; y: 0; width: 100%; height: 12px; background: root.ui-style == 1 ? #ffffff : #e4e7ec; }
+                                            Rectangle { x: 7px; y: 4px; width: 18px; height: 4px; border-radius: 2px; background: Tokens.accent; }
                                             Rectangle { x: 7px; y: 20px; width: 62%; height: 5px; border-radius: 2.5px; background: #18181bcc; }
                                             Rectangle { x: 7px; y: 30px; width: 42%; height: 4px; border-radius: 2px; background: #71717a; }
                                         }
                                         HorizontalLayout {
-                                            spacing: 6px;
+                                            spacing: 5px;
                                             if !root.is-persian: Rectangle {
-                                                width: 16px; height: 16px;
+                                                width: 15px; height: 15px;
                                                 y: (parent.height - self.height) / 2;
-                                                border-radius: 8px;
-                                                background: root.theme-mode == 1 ? Tokens.qc-ok : transparent;
+                                                border-radius: 7.5px;
+                                                background: root.theme-mode == 1 ? Tokens.accent : transparent;
                                                 border-width: root.theme-mode == 1 ? 0px : 1.5px;
                                                 border-color: Tokens.border-strong;
-                                                if root.theme-mode == 1: CheckIcon {
-                                                    width: 10px; height: 10px;
-                                                    x: (parent.width - self.width) / 2;
-                                                    y: (parent.height - self.height) / 2;
-                                                    icon-color: Tokens.text-on-primary;
-                                                }
+                                                if root.theme-mode == 1: CheckIcon { width: 9px; height: 9px; x: 3px; y: 3px; icon-color: Tokens.on-accent; }
                                             }
                                             Text {
-                                                text: root.is-persian ? "روشن ملایم" : "Soft light";
+                                                text: root.ui-style == 1
+                                                    ? (root.is-persian ? "روشن" : "Light")
+                                                    : (root.is-persian ? "روشن ملایم" : "Soft light");
                                                 font-family: root.ui-font-family;
-                                                font-size: 11.5px * Math.min(1.1, Tokens.fs);
+                                                font-size: 11px * Math.min(1.1, Tokens.fs);
                                                 font-weight: root.theme-mode == 1 ? 600 : 400;
                                                 color: root.theme-mode == 1 ? Tokens.text-primary : Tokens.text-secondary;
                                                 vertical-alignment: center;
@@ -681,22 +913,130 @@ export component SettingsSheet inherits Rectangle {
                                                 overflow: elide;
                                             }
                                             if root.is-persian: Rectangle {
-                                                width: 16px; height: 16px;
+                                                width: 15px; height: 15px;
                                                 y: (parent.height - self.height) / 2;
-                                                border-radius: 8px;
-                                                background: root.theme-mode == 1 ? Tokens.qc-ok : transparent;
+                                                border-radius: 7.5px;
+                                                background: root.theme-mode == 1 ? Tokens.accent : transparent;
                                                 border-width: root.theme-mode == 1 ? 0px : 1.5px;
                                                 border-color: Tokens.border-strong;
-                                                if root.theme-mode == 1: CheckIcon {
-                                                    width: 10px; height: 10px;
-                                                    x: (parent.width - self.width) / 2;
-                                                    y: (parent.height - self.height) / 2;
-                                                    icon-color: Tokens.text-on-primary;
-                                                }
+                                                if root.theme-mode == 1: CheckIcon { width: 9px; height: 9px; x: 3px; y: 3px; icon-color: Tokens.on-accent; }
                                             }
                                         }
                                     }
                                     TouchArea { clicked => { root.set-theme-mode(1); } }
+                                }
+                            }
+                        }
+
+                        // Group 2.5: Studio Accent Color (Modern style exclusive)
+                        if root.ui-style == 1: VerticalLayout {
+                            spacing: 8px;
+                            SectionCaption {
+                                is-persian: root.is-persian;
+                                ui-font-family: root.ui-font-family;
+                                text: root.is-persian ? "رنگ تأکید رابط کاربری" : "Studio accent color";
+                            }
+                            Rectangle {
+                                border-radius: Tokens.radius-lg;
+                                background: Tokens.bg-base;
+                                border-width: 1px;
+                                border-color: Tokens.border-hairline;
+                                height: acc-row.preferred-height;
+                                acc-row := HorizontalLayout {
+                                    padding: 10px;
+                                    spacing: 8px;
+
+                                    // 0: Emerald
+                                    Rectangle {
+                                        horizontal-stretch: 1;
+                                        height: 54px;
+                                        border-radius: ModernTokens.r-badge;
+                                        background: root.accent-preset == 0 ? Tokens.accent-soft : transparent;
+                                        border-width: root.accent-preset == 0 ? 1px : 0px;
+                                        border-color: Tokens.accent-border;
+                                        VerticalLayout {
+                                            alignment: center; spacing: 5px;
+                                            HorizontalLayout {
+                                                alignment: center;
+                                                Rectangle {
+                                                    width: 24px; height: 24px; border-radius: 12px;
+                                                    background: #3fe0a0;
+                                                    if root.accent-preset == 0: CheckIcon { width: 13px; height: 13px; x: 5.5px; y: 5.5px; icon-color: #062118; }
+                                                }
+                                            }
+                                            Text { text: root.is-persian ? "زمردی" : "Emerald"; font-family: root.ui-font-family; font-size: 10px; font-weight: root.accent-preset == 0 ? 600 : 400; color: root.accent-preset == 0 ? Tokens.accent-text : Tokens.text-muted; horizontal-alignment: center; }
+                                        }
+                                        TouchArea { clicked => { root.set-accent-preset(0); } }
+                                    }
+
+                                    // 1: Indigo
+                                    Rectangle {
+                                        horizontal-stretch: 1;
+                                        height: 54px;
+                                        border-radius: ModernTokens.r-badge;
+                                        background: root.accent-preset == 1 ? Tokens.accent-soft : transparent;
+                                        border-width: root.accent-preset == 1 ? 1px : 0px;
+                                        border-color: Tokens.accent-border;
+                                        VerticalLayout {
+                                            alignment: center; spacing: 5px;
+                                            HorizontalLayout {
+                                                alignment: center;
+                                                Rectangle {
+                                                    width: 24px; height: 24px; border-radius: 12px;
+                                                    background: #8c7dff;
+                                                    if root.accent-preset == 1: CheckIcon { width: 13px; height: 13px; x: 5.5px; y: 5.5px; icon-color: #ffffff; }
+                                                }
+                                            }
+                                            Text { text: root.is-persian ? "نیلی" : "Indigo"; font-family: root.ui-font-family; font-size: 10px; font-weight: root.accent-preset == 1 ? 600 : 400; color: root.accent-preset == 1 ? Tokens.accent-text : Tokens.text-muted; horizontal-alignment: center; }
+                                        }
+                                        TouchArea { clicked => { root.set-accent-preset(1); } }
+                                    }
+
+                                    // 2: Cyan
+                                    Rectangle {
+                                        horizontal-stretch: 1;
+                                        height: 54px;
+                                        border-radius: ModernTokens.r-badge;
+                                        background: root.accent-preset == 2 ? Tokens.accent-soft : transparent;
+                                        border-width: root.accent-preset == 2 ? 1px : 0px;
+                                        border-color: Tokens.accent-border;
+                                        VerticalLayout {
+                                            alignment: center; spacing: 5px;
+                                            HorizontalLayout {
+                                                alignment: center;
+                                                Rectangle {
+                                                    width: 24px; height: 24px; border-radius: 12px;
+                                                    background: #38bdf8;
+                                                    if root.accent-preset == 2: CheckIcon { width: 13px; height: 13px; x: 5.5px; y: 5.5px; icon-color: #06202e; }
+                                                }
+                                            }
+                                            Text { text: root.is-persian ? "آبی یخی" : "Cyan"; font-family: root.ui-font-family; font-size: 10px; font-weight: root.accent-preset == 2 ? 600 : 400; color: root.accent-preset == 2 ? Tokens.accent-text : Tokens.text-muted; horizontal-alignment: center; }
+                                        }
+                                        TouchArea { clicked => { root.set-accent-preset(2); } }
+                                    }
+
+                                    // 3: Amber
+                                    Rectangle {
+                                        horizontal-stretch: 1;
+                                        height: 54px;
+                                        border-radius: ModernTokens.r-badge;
+                                        background: root.accent-preset == 3 ? Tokens.accent-soft : transparent;
+                                        border-width: root.accent-preset == 3 ? 1px : 0px;
+                                        border-color: Tokens.accent-border;
+                                        VerticalLayout {
+                                            alignment: center; spacing: 5px;
+                                            HorizontalLayout {
+                                                alignment: center;
+                                                Rectangle {
+                                                    width: 24px; height: 24px; border-radius: 12px;
+                                                    background: #fbbf24;
+                                                    if root.accent-preset == 3: CheckIcon { width: 13px; height: 13px; x: 5.5px; y: 5.5px; icon-color: #241803; }
+                                                }
+                                            }
+                                            Text { text: root.is-persian ? "کهربایی" : "Amber"; font-family: root.ui-font-family; font-size: 10px; font-weight: root.accent-preset == 3 ? 600 : 400; color: root.accent-preset == 3 ? Tokens.accent-text : Tokens.text-muted; horizontal-alignment: center; }
+                                        }
+                                        TouchArea { clicked => { root.set-accent-preset(3); } }
+                                    }
                                 }
                             }
                         }

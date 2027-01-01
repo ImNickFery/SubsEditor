@@ -14,6 +14,8 @@ import "./fonts/FarKhodkar-Regular.ttf";
 import { Tokens, CueRowData, ProjectItemData, QcIssueItemData, FontOptionData, DirEntryData, ShortcutData, TxtRangeChipData, SubTrackData, SearchHitData, AttachedSubData, RulerTickData, WaveformBlockLabel, OverlaySpanData, OverlayLineData, OverlayCueData, AssStyleItemData, GuideLessonData, GuideChapterData, DeleteCueRowData } from "tokens.slint";
 import { ProjectHubScreen } from "screens/project_hub.slint";
 import { EditorScreen } from "screens/editor.slint";
+import { ModernProjectHubScreen } from "modern/modern_hub.slint";
+import { ModernEditorScreen } from "modern/modern_editor.slint";
 import { SettingsSheet } from "screens/settings_sheet.slint";
 import { ImportSheet } from "screens/import_sheet.slint";
 import { FileBrowserSheet } from "screens/file_browser_sheet.slint";
@@ -114,11 +116,14 @@ export component AppWindow inherits Window {
     in property <int> sub-font-en-idx: 0;
 
     // Auto-update state
-    in property <string> current-version: "V0.1.9";
+    in property <string> current-version: "V0.2.0";
     in property <bool> follow-timeline: true;
     in property <bool> editor-auto-correct: false;
     in property <int> playback-quality: 1;
     in property <string> playback-engine-label: "";
+    in property <int> ui-style: 0; // 0=Classic (Default), 1=Modern
+    in property <int> accent-preset: 0; // 0=Emerald, 1=Indigo, 2=Cyan, 3=Amber
+    property <bool> is-modern-ui: root.ui-style == 1;
     in property <int> theme-mode: 0;
     in property <int> ui-scale-preset: 0;
     in property <bool> nav-bar-top: false;
@@ -490,6 +495,8 @@ export component AppWindow inherits Window {
     callback toggle-follow-timeline();
     callback toggle-editor-auto-correct();
     callback set-playback-quality(int);
+    callback set-ui-style(int);
+    callback set-accent-preset(int);
     callback set-theme-mode(int);
     callback set-ui-scale-preset(int);
     callback toggle-nav-bar-top();
@@ -615,7 +622,7 @@ export component AppWindow inherits Window {
         Rectangle {
             width: 100%;
             height: 100%;
-            background: Tokens.bg-deep;
+            background: root.is-modern-ui ? Tokens.bg-base : Tokens.bg-deep;
             animate background { duration: 260ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
 
             stage := Rectangle {
@@ -673,7 +680,8 @@ export component AppWindow inherits Window {
                 property <float> browser-anim: root.browser-open ? 1.0 : 0.0;
                 animate browser-anim { duration: 320ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
 
-                if !root.in-editor || stage.editor-anim < 0.995: ProjectHubScreen {
+                // Classic Hub (Default — 100% isolated)
+                if !root.is-modern-ui && (!root.in-editor || stage.editor-anim < 0.995): ProjectHubScreen {
                     x: (root.is-persian ? 1.0 : -1.0) * stage.width * 0.14 * stage.editor-anim;
                     y: 0px;
                     width: stage.width;
@@ -683,30 +691,239 @@ export component AppWindow inherits Window {
                     is-persian: root.is-persian;
                     ui-font-family: root.ui-font-family;
                     help-open <=> root.hub-help-open;
-                has-active-project: root.has-active-project;
-                active-project-name: root.active-project-name;
-                active-project-meta: root.active-project-meta;
-                active-project-progress: root.active-project-progress;
-                projects: root.projects;
-                guide-chapters: root.guide-chapters;
-                update-available: root.update-available;
-                update-tag: root.update-tag;
-                update-notes: root.update-notes;
-                update-downloading: root.update-downloading;
-                update-progress: root.update-progress;
-                open-editor => { root.open-editor(); }
-                open-recent-project(i) => { root.open-recent-project(i); }
-                remove-recent-project(i) => { root.remove-recent-project(i); }
-                create-new-project => { root.create-new-project(); }
+                    has-active-project: root.has-active-project;
+                    active-project-name: root.active-project-name;
+                    active-project-meta: root.active-project-meta;
+                    active-project-progress: root.active-project-progress;
+                    projects: root.projects;
+                    guide-chapters: root.guide-chapters;
+                    update-available: root.update-available;
+                    update-tag: root.update-tag;
+                    update-notes: root.update-notes;
+                    update-downloading: root.update-downloading;
+                    update-progress: root.update-progress;
+                    open-editor => { root.open-editor(); }
+                    open-recent-project(i) => { root.open-recent-project(i); }
+                    remove-recent-project(i) => { root.remove-recent-project(i); }
+                    create-new-project => { root.create-new-project(); }
+                    open-import => { root.open-import(); }
+                    open-video-tools => { root.open-video-tools(); }
+                    open-txt-tool => { root.open-txt-tool(); }
+                    toggle-language => { root.toggle-language(); }
+                    open-settings => { root.open-settings(); }
+                    download-install-update => { root.download-install-update(); }
+                }
+
+                // Modern Studio Hub (100% isolated option)
+                if root.is-modern-ui && (!root.in-editor || stage.editor-anim < 0.995): ModernProjectHubScreen {
+                    x: (root.is-persian ? 1.0 : -1.0) * stage.width * 0.14 * stage.editor-anim;
+                    y: 0px;
+                    width: stage.width;
+                    height: stage.height;
+                    opacity: 1.0 - stage.editor-anim * 0.35;
+                    is-wide: stage.width >= 600px;
+                    is-persian: root.is-persian;
+                    ui-font-family: root.ui-font-family;
+                    current-version: root.current-version;
+                    help-open <=> root.hub-help-open;
+                    has-active-project: root.has-active-project;
+                    active-project-name: root.active-project-name;
+                    active-project-meta: root.active-project-meta;
+                    active-project-progress: root.active-project-progress;
+                    projects: root.projects;
+                    guide-chapters: root.guide-chapters;
+                    update-available: root.update-available;
+                    update-tag: root.update-tag;
+                    update-notes: root.update-notes;
+                    update-downloading: root.update-downloading;
+                    update-progress: root.update-progress;
+                    open-editor => { root.open-editor(); }
+                    open-recent-project(i) => { root.open-recent-project(i); }
+                    remove-recent-project(i) => { root.remove-recent-project(i); }
+                    create-new-project => { root.create-new-project(); }
+                    open-import => { root.open-import(); }
+                    open-video-tools => { root.open-video-tools(); }
+                    open-txt-tool => { root.open-txt-tool(); }
+                    toggle-language => { root.toggle-language(); }
+                    open-settings => { root.open-settings(); }
+                    download-install-update => { root.download-install-update(); }
+                }
+
+            // Classic Studio Editor (Default — 100% isolated)
+            if !root.is-modern-ui && (root.in-editor || stage.editor-anim > 0.005): EditorScreen {
+                x: (root.is-persian ? -1.0 : 1.0) * stage.width * 0.24 * (1.0 - stage.editor-anim);
+                y: 0px;
+                width: stage.width;
+                height: stage.height;
+                opacity: Math.clamp(stage.editor-anim * 1.45, 0.0, 1.0);
+                is-desktop: stage.width >= 840px;
+                is-wide-push: stage.width >= 1200px;
+                is-persian: root.is-persian;
+                ui-font-family: root.ui-font-family;
+                active-font-family: root.active-font-family;
+                active-is-rtl: root.active-is-rtl;
+                sub-dir-mode: root.sub-dir-mode;
+                file-name: root.file-name;
+                file-meta: root.file-meta;
+                has-unsaved-changes: root.has-unsaved-changes;
+                has-disk-sub-path: root.has-disk-sub-path;
+                rtl-player-punct-preview: root.rtl-player-punct-preview;
+                current-version: root.current-version;
+                drawer-open <=> root.editor-drawer-open;
+                qc-sheet-open <=> root.editor-qc-open;
+                cues: root.cues;
+                qc-issues: root.qc-issues;
+                issue-count: root.issue-count;
+                untranslated-count: root.untranslated-count;
+                browse-filter: root.browse-filter;
+                total-cue-count: root.total-cue-count;
+                can-undo: root.can-undo;
+                can-redo: root.can-redo;
+                lock-timing: root.lock-timing;
+                follow-timeline: root.follow-timeline;
+                editor-auto-correct: root.editor-auto-correct;
+                nav-bar-top: root.nav-bar-top;
+                waveform-above-video: root.waveform-above-video;
+                swap-bar-sides: root.swap-bar-sides;
+                ref-below-editor: root.ref-below-editor;
+                inspector-open: root.inspector-open;
+                spotting-armed: root.spotting-armed;
+                mobile-tab: root.mobile-tab;
+                studio-preset: root.studio-preset;
+                active-cue-id: root.active-cue-id;
+                active-text <=> root.active-text;
+                active-preview-line: root.active-preview-line;
+                active-player-preview: root.active-player-preview;
+                active-ref: root.active-ref;
+                active-ref-single-line: root.active-ref-single-line;
+                active-has-color: root.active-has-color;
+                active-color: root.active-color;
+                active-color-hex: root.active-color-hex;
+                active-is-italic: root.active-is-italic;
+                active-is-bold: root.active-is-bold;
+                active-is-underline: root.active-is-underline;
+                active-align: root.active-align;
+                active-align-label: root.active-align-label;
+                active-has-ass-fx: root.active-has-ass-fx;
+                active-ass-style-name: root.active-ass-style-name;
+                active-is-multi-span: root.active-is-multi-span;
+                active-has-broken-tags: root.active-has-broken-tags;
+                active-raw-mode: root.active-raw-mode;
+                auto-inherit-ref-style: root.auto-inherit-ref-style;
+                overlay-top-cues: root.overlay-top-cues;
+                overlay-mid-cues: root.overlay-mid-cues;
+                overlay-bot-cues: root.overlay-bot-cues;
+                overlay-pos-cues: root.overlay-pos-cues;
+                overlay-overlap-count: root.overlay-overlap-count;
+                browse-scroll-row: root.browse-scroll-row;
+                browse-scroll-y: root.browse-scroll-y;
+                desktop-browse-scroll-y: root.desktop-browse-scroll-y;
+                browse-scroll-seq: root.browse-scroll-seq;
+                active-start-tc: root.active-start-tc;
+                active-end-tc: root.active-end-tc;
+                active-duration-label: root.active-duration-label;
+                active-tc-range: root.active-tc-range;
+                active-cue-index-label: root.active-cue-index-label;
+                has-prev-cue: root.has-prev-cue;
+                has-next-cue: root.has-next-cue;
+                prev-cue-label: root.prev-cue-label;
+                prev-cue-text: root.prev-cue-text;
+                next-cue-label: root.next-cue-label;
+                next-cue-text: root.next-cue-text;
+                active-cps-label: root.active-cps-label;
+                active-line-stats: root.active-line-stats;
+                active-line-over: root.active-line-over;
+                active-vu-percent: root.active-vu-percent;
+                active-severity: root.active-severity;
+                waveform-image: root.waveform-image;
+                ruler-ticks: root.ruler-ticks;
+                block-labels: root.block-labels;
+                video-frame-image: root.video-frame-image;
+                has-video-frame: root.has-video-frame;
+                video-is-online: root.video-is-online;
+                video-online-seekable: root.video-online-seekable;
+                video-online-status-label: root.video-online-status-label;
+                has-waveform: root.has-waveform;
+                online-wf-enabled: root.online-wf-enabled;
+                online-wf-loading: root.online-wf-loading;
+                is-playing: root.is-playing;
+                playback-speed-label: root.playback-speed-label;
+                playhead-tc: root.playhead-tc;
+                playhead-ratio: root.playhead-ratio;
+                waveform-scroll-ratio: root.waveform-scroll-ratio;
+                waveform-thumb-ratio: root.waveform-thumb-ratio;
+                zoom-label: root.zoom-label;
+                snap-cut: root.snap-cut;
+                snap-vad: root.snap-vad;
+                back-to-hub => { root.back-to-hub(); }
                 open-import => { root.open-import(); }
                 open-video-tools => { root.open-video-tools(); }
-                open-txt-tool => { root.open-txt-tool(); }
-                toggle-language => { root.toggle-language(); }
+                undo => { root.undo(); }
+                redo => { root.redo(); }
+                toggle-lock => { root.toggle-lock(); }
+                toggle-follow-timeline => { root.toggle-follow-timeline(); }
+                next-qc => { root.next-qc(); }
+                jump-to-cue(id) => { root.jump-to-cue(id); }
+                toggle-inspector => { root.toggle-inspector(); }
+                cycle-preset => { root.cycle-preset(); }
                 open-settings => { root.open-settings(); }
-                download-install-update => { root.download-install-update(); }
+                open-guide => { root.open-guide(); }
+                open-about => { root.open-about(); }
+                save-in-place => { root.save-in-place(); }
+                open-export => { root.open-export(); }
+                open-bulk-delete => { root.open-bulk-delete(); }
+                toggle-rtl-player-punct-preview => { root.toggle-rtl-player-punct-preview(); }
+                open-sync => { root.open-sync(); }
+                open-search => { root.open-search(); }
+                open-goto => { root.open-goto(); }
+                nudge-start(ms) => { root.nudge-start(ms); }
+                nudge-end(ms) => { root.nudge-end(ms); }
+                set-start-playhead => { root.set-start-playhead(); }
+                set-end-playhead => { root.set-end-playhead(); }
+                toggle-play => { root.toggle-play(); }
+                rewind-2s => { root.rewind-2s(); }
+                play-active-cue => { root.play-active-cue(); }
+                cycle-speed => { root.cycle-speed(); }
+                cycle-sub-dir => { root.cycle-sub-dir(); }
+                select-mobile-tab(t) => { root.select-mobile-tab(t); }
+                set-browse-filter(f) => { root.set-browse-filter(f); }
+                select-cue(id) => { root.select-cue(id); }
+                edit-cue(id) => { root.edit-cue(id); }
+                text-edited(s) => { root.text-edited(s); }
+                insert-zwnj => { root.insert-zwnj(); }
+                auto-balance => { root.auto-balance(); }
+                split-cue => { root.split-cue(); }
+                prev-cue => { root.prev-cue(); }
+                next-cue => { root.next-cue(); }
+                add-cue-after => { root.add-cue-after(); }
+                copy-ref-to-active => { root.copy-ref-to-active(); }
+                format-active(k) => { root.format-active(k); }
+                set-active-color(h) => { root.set-active-color(h); }
+                set-active-align(a) => { root.set-active-align(a); }
+                toggle-raw-mode => { root.toggle-raw-mode(); }
+                fix-active-tags => { root.fix-active-tags(); }
+                clear-active-styles => { root.clear-active-styles(); }
+                open-styles-sheet => { root.open-styles-sheet(); }
+                toggle-auto-inherit-ref-style => { root.toggle-auto-inherit-ref-style(); }
+                mark-spot-toggle => { root.mark-spot-toggle(); }
+                zoom-in => { root.zoom-in(); }
+                zoom-out => { root.zoom-out(); }
+                toggle-snap-cut => { root.toggle-snap-cut(); }
+                toggle-snap-vad => { root.toggle-snap-vad(); }
+                scrub-ratio(r) => { root.scrub-ratio(r); }
+                scroll-timeline-down => { root.scroll-timeline-down(); }
+                scroll-timeline(r) => { root.scroll-timeline(r); }
+                scroll-timeline-up => { root.scroll-timeline-up(); }
+                waveform-down(rx, ry) => { root.waveform-down(rx, ry); }
+                waveform-move(r) => { root.waveform-move(r); }
+                waveform-up => { root.waveform-up(); }
+                waveform-cancel => { root.waveform-cancel(); }
+                waveform-resized(w, h) => { root.waveform-resized(w, h); }
+                toggle-online-waveform => { root.toggle-online-waveform(); }
             }
 
-            if root.in-editor || stage.editor-anim > 0.005: EditorScreen {
+            // Modern Studio Editor (100% isolated option)
+            if root.is-modern-ui && (root.in-editor || stage.editor-anim > 0.005): ModernEditorScreen {
                 x: (root.is-persian ? -1.0 : 1.0) * stage.width * 0.24 * (1.0 - stage.editor-anim);
                 y: 0px;
                 width: stage.width;
@@ -1151,6 +1368,8 @@ export component AppWindow inherits Window {
                 editor-auto-correct: root.editor-auto-correct;
                 playback-quality: root.playback-quality;
                 playback-engine-label: root.playback-engine-label;
+                ui-style: root.ui-style;
+                accent-preset: root.accent-preset;
                 theme-mode: root.theme-mode;
                 ui-scale-preset: root.ui-scale-preset;
                 nav-bar-top: root.nav-bar-top;
@@ -1179,6 +1398,8 @@ export component AppWindow inherits Window {
                 toggle-follow-timeline => { root.toggle-follow-timeline(); }
                 toggle-editor-auto-correct => { root.toggle-editor-auto-correct(); }
                 set-playback-quality(q) => { root.set-playback-quality(q); }
+                set-ui-style(s) => { root.set-ui-style(s); }
+                set-accent-preset(a) => { root.set-accent-preset(a); }
                 set-theme-mode(m) => { root.set-theme-mode(m); }
                 set-ui-scale-preset(p) => { root.set-ui-scale-preset(p); }
                 toggle-nav-bar-top => { root.toggle-nav-bar-top(); }
@@ -1291,14 +1512,17 @@ export component AppWindow inherits Window {
                 grant-storage => { root.grant-storage(); }
             }
 
-            // Global Floating Toast Bar (iOS spring glide pill; never overlaps Hub or mobile bottom bar)
+            // Global Floating Toast Bar (iOS spring glide pill; never overlaps Hub or mobile bottom bar / floating dock)
             Rectangle {
                 property <bool> has-bottom-bar: !root.in-editor || (stage.width < 840px && !root.nav-bar-top);
+                property <length> dock-clearance: root.is-modern-ui
+                    ? (self.has-bottom-bar ? (64px * Math.min(1.16, Tokens.fs) + 18px) : 16px)
+                    : (self.has-bottom-bar ? (44px * Tokens.fs + 10px) : 14px);
                 x: Math.max(14px, (parent.width - self.width) / 2);
-                y: parent.height - (self.has-bottom-bar ? (44px * Tokens.fs + 10px) : 14px) - self.height + (root.toast-visible ? 0px : 18px);
+                y: parent.height - self.dock-clearance - self.height + (root.toast-visible ? 0px : 18px);
                 width: Math.min(parent.width - 28px, 340px);
                 height: 34px;
-                border-radius: Tokens.radius-md;
+                border-radius: root.is-modern-ui ? 17px : Tokens.radius-md;
                 background: Tokens.scroll-pill-bg;
                 border-width: 1px;
                 border-color: root.toast-kind == 1 ? Tokens.qc-ok :

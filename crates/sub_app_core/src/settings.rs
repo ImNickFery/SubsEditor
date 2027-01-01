@@ -130,22 +130,125 @@ impl PlaybackQuality {
     }
 }
 
-/// Application surface theme (`Dark` default Graphite vs gentle daylight `SoftLight`).
+/// Isolated visual UI shell preset (`Classic` default original studio vs `Modern` floating-dock studio).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum UiStyle {
+    /// Exact original Monochrome Graphite Studio interface (default — 100% preserved).
+    #[default]
+    Classic,
+    /// Isolated Modern Studio interface with floating capsule dock, specular rims & bottom sheets.
+    Modern,
+}
+
+impl UiStyle {
+    /// Integer code used across the UI boundary (`0=Classic, 1=Modern`).
+    pub const fn to_int(self) -> i32 {
+        match self {
+            Self::Classic => 0,
+            Self::Modern => 1,
+        }
+    }
+
+    /// Converts a UI integer code back into [`UiStyle`].
+    pub const fn from_int(v: i32) -> Self {
+        match v {
+            1 => Self::Modern,
+            _ => Self::Classic,
+        }
+    }
+
+    /// Human-readable label for persistence.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Classic => "classic",
+            Self::Modern => "modern",
+        }
+    }
+
+    /// Parses a persisted UI style label.
+    pub fn parse(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "modern" | "aurora" | "floating" => Self::Modern,
+            _ => Self::Classic,
+        }
+    }
+}
+
+/// Curated studio accent palette for the Modern UI style (always >= 4.5:1 text contrast).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AccentColor {
+    /// Studio Emerald (default).
+    #[default]
+    Emerald,
+    /// Aurora Indigo.
+    Indigo,
+    /// Broadcast Cyan.
+    Cyan,
+    /// Cinema Amber.
+    Amber,
+}
+
+impl AccentColor {
+    /// Integer code used across the UI boundary (`0=Emerald, 1=Indigo, 2=Cyan, 3=Amber`).
+    pub const fn to_int(self) -> i32 {
+        match self {
+            Self::Emerald => 0,
+            Self::Indigo => 1,
+            Self::Cyan => 2,
+            Self::Amber => 3,
+        }
+    }
+
+    /// Converts a UI integer code back into [`AccentColor`].
+    pub const fn from_int(v: i32) -> Self {
+        match v {
+            1 => Self::Indigo,
+            2 => Self::Cyan,
+            3 => Self::Amber,
+            _ => Self::Emerald,
+        }
+    }
+
+    /// Human-readable label for persistence.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Emerald => "emerald",
+            Self::Indigo => "indigo",
+            Self::Cyan => "cyan",
+            Self::Amber => "amber",
+        }
+    }
+
+    /// Parses a persisted accent label.
+    pub fn parse(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "indigo" | "violet" => Self::Indigo,
+            "cyan" | "blue" | "ocean" => Self::Cyan,
+            "amber" | "gold" | "cinema" => Self::Amber,
+            _ => Self::Emerald,
+        }
+    }
+}
+
+/// Application surface theme (`Dark` default Graphite/Obsidian, daylight `SoftLight`, or soft night `Dim`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ThemeMode {
-    /// Original Monochrome Graphite Dark studio theme (default).
+    /// Original Monochrome Graphite / Obsidian Dark studio theme (default).
     #[default]
     Dark,
-    /// Gentle warm-neutral daylight theme with dark video/waveform studio canvas.
+    /// Gentle daylight theme with crisp elevated cards and dark video/waveform studio canvas.
     SoftLight,
+    /// Soft charcoal midnight surface for extended low-strain editing (Modern UI).
+    Dim,
 }
 
 impl ThemeMode {
-    /// Integer code used across the UI boundary (`0=Dark, 1=SoftLight`).
+    /// Integer code used across the UI boundary (`0=Dark, 1=SoftLight, 2=Dim`).
     pub const fn to_int(self) -> i32 {
         match self {
             Self::Dark => 0,
             Self::SoftLight => 1,
+            Self::Dim => 2,
         }
     }
 
@@ -153,6 +256,7 @@ impl ThemeMode {
     pub const fn from_int(v: i32) -> Self {
         match v {
             1 => Self::SoftLight,
+            2 => Self::Dim,
             _ => Self::Dark,
         }
     }
@@ -162,6 +266,7 @@ impl ThemeMode {
         match self {
             Self::Dark => "dark",
             Self::SoftLight => "soft_light",
+            Self::Dim => "dim",
         }
     }
 
@@ -169,6 +274,7 @@ impl ThemeMode {
     pub fn parse(s: &str) -> Self {
         match s.trim().to_ascii_lowercase().as_str() {
             "light" | "soft_light" | "softlight" => Self::SoftLight,
+            "dim" | "slate" | "charcoal" => Self::Dim,
             _ => Self::Dark,
         }
     }
@@ -493,7 +599,11 @@ pub struct AppSettings {
     pub editor_auto_correct: bool,
     /// Video preview quality preset during playback & scrubbing (`Eco` / `Balanced` / `High`).
     pub playback_quality: PlaybackQuality,
-    /// Visual theme (`Dark` default / `SoftLight`).
+    /// Isolated UI style (`Classic` default original studio vs `Modern` floating-dock studio).
+    pub ui_style: UiStyle,
+    /// Studio accent color used by the Modern UI style (`Emerald` / `Indigo` / `Cyan` / `Amber`).
+    pub accent_color: AccentColor,
+    /// Visual theme (`Dark` default / `SoftLight` / `Dim` in Modern UI).
     pub theme_mode: ThemeMode,
     /// UI text & element size preset (`Normal = 1.0x` default / `Large = 1.12x` / `ExtraLarge = 1.24x`).
     pub ui_scale: UiScalePreset,
@@ -527,6 +637,8 @@ impl Default for AppSettings {
             follow_timeline: true,
             editor_auto_correct: false,
             playback_quality: PlaybackQuality::Balanced,
+            ui_style: UiStyle::Classic,
+            accent_color: AccentColor::Emerald,
             theme_mode: ThemeMode::Dark,
             ui_scale: UiScalePreset::Normal,
             nav_bar_top: false,
@@ -602,7 +714,7 @@ impl AppSettings {
     pub fn encode(&self) -> String {
         let clean = |s: &str| s.replace(['\r', '\n'], "");
         format!(
-            "ui_persian={}\nui_font_fa={}\nui_font_en={}\nsub_font_fa={}\nsub_font_en={}\nsub_dir_mode={}\nrtl_player_punct_preview={}\nauto_inherit_ref_style={}\nfollow_timeline={}\neditor_auto_correct={}\nplayback_quality={}\ntheme_mode={}\nui_scale={}\nnav_bar_top={}\nwaveform_above_video={}\nswap_bar_sides={}\nref_below_editor={}\nauto_check_updates={}\nupdate_url={}\nupdate_token={}\n",
+            "ui_persian={}\nui_font_fa={}\nui_font_en={}\nsub_font_fa={}\nsub_font_en={}\nsub_dir_mode={}\nrtl_player_punct_preview={}\nauto_inherit_ref_style={}\nfollow_timeline={}\neditor_auto_correct={}\nplayback_quality={}\nui_style={}\naccent_color={}\ntheme_mode={}\nui_scale={}\nnav_bar_top={}\nwaveform_above_video={}\nswap_bar_sides={}\nref_below_editor={}\nauto_check_updates={}\nupdate_url={}\nupdate_token={}\n",
             self.ui_persian,
             clean(&self.ui_font_fa),
             clean(&self.ui_font_en),
@@ -614,6 +726,8 @@ impl AppSettings {
             self.follow_timeline,
             self.editor_auto_correct,
             self.playback_quality.as_str(),
+            self.ui_style.as_str(),
+            self.accent_color.as_str(),
             self.theme_mode.as_str(),
             self.ui_scale.as_str(),
             self.nav_bar_top,
@@ -648,6 +762,8 @@ impl AppSettings {
                 "follow_timeline" => s.follow_timeline = v == "true" || v == "1",
                 "editor_auto_correct" => s.editor_auto_correct = v == "true" || v == "1",
                 "playback_quality" => s.playback_quality = PlaybackQuality::parse(v),
+                "ui_style" => s.ui_style = UiStyle::parse(v),
+                "accent_color" => s.accent_color = AccentColor::parse(v),
                 "theme_mode" => s.theme_mode = ThemeMode::parse(v),
                 "ui_scale" => s.ui_scale = UiScalePreset::parse(v),
                 "nav_bar_top" => s.nav_bar_top = v == "true" || v == "1",
@@ -715,7 +831,9 @@ mod tests {
             follow_timeline: false,
             editor_auto_correct: true,
             playback_quality: PlaybackQuality::High,
-            theme_mode: ThemeMode::SoftLight,
+            ui_style: UiStyle::Modern,
+            accent_color: AccentColor::Indigo,
+            theme_mode: ThemeMode::Dim,
             ui_scale: UiScalePreset::Large,
             nav_bar_top: true,
             waveform_above_video: true,

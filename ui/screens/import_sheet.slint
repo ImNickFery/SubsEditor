@@ -1,4 +1,6 @@
 import { Tokens, SubTrackData } from "../tokens.slint";
+import { ModernTokens } from "../modern/modern_tokens.slint";
+import { ModernDragHandle, ModernStepTrack } from "../modern/modern_kit.slint";
 import { CloseIcon, FolderIcon, GlobeIcon, ChevronIcon, LockIcon } from "../components/icons.slint";
 
 // Clean 3-slot translator import sheet:
@@ -43,6 +45,8 @@ export component ImportSheet inherits Rectangle {
     callback grant-storage();
     callback open-imported-project();
 
+    private property <bool> is-bottom-sheet: Tokens.is-modern && root.width < 840px;
+
     background: transparent;
 
     Rectangle {
@@ -53,20 +57,30 @@ export component ImportSheet inherits Rectangle {
     }
 
     Rectangle {
-        width: Math.min(parent.width - 24px, 540px);
-        height: Math.min(parent.height - 32px, 640px);
-        x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2 + (1.0 - root.anim-progress) * 44px;
+        private property <length> sheet-vis-h: Math.min(parent.height - 34px, 660px);
+        width: root.is-bottom-sheet ? parent.width : Math.min(parent.width - 24px, 540px);
+        height: root.is-bottom-sheet ? (self.sheet-vis-h + 26px) : Math.min(parent.height - 32px, 640px);
+        x: root.is-bottom-sheet ? 0px : ((parent.width - self.width) / 2);
+        y: root.is-bottom-sheet
+            ? (parent.height - self.sheet-vis-h + (1.0 - root.anim-progress) * 140px)
+            : ((parent.height - self.height) / 2 + (1.0 - root.anim-progress) * 44px);
         opacity: Math.clamp(root.anim-progress * 1.45, 0.0, 1.0);
-        border-radius: Tokens.radius-xl;
+        border-radius: root.is-bottom-sheet ? 26px : Tokens.radius-xl;
         background: Tokens.bg-card;
         border-width: 1px;
-        border-color: Tokens.border-strong;
+        border-color: root.is-bottom-sheet ? ModernTokens.dock-rim : ModernTokens.strong-rim;
         clip: true;
 
         TouchArea {}
 
         VerticalLayout {
+            padding-bottom: root.is-bottom-sheet ? 26px : 0px;
+
+            if root.is-bottom-sheet: Rectangle {
+                height: 18px;
+                background: Tokens.bg-deep;
+                ModernDragHandle { width: parent.width; }
+            }
             Rectangle {
                 height: 52px;
                 background: Tokens.bg-deep;
@@ -281,6 +295,16 @@ export component ImportSheet inherits Rectangle {
                             // Mode 1: Online Streaming Link (Direct MP4/MKV/WebM, HLS .m3u8, GDrive, Dropbox, Pixeldrain)
                             if root.video-source-mode == 1: VerticalLayout {
                                 spacing: 7px;
+
+                                if Tokens.is-modern && (root.online-connecting || root.online-connected || root.online-auth-required || root.import-status-error): ModernStepTrack {
+                                    is-persian: root.is-persian;
+                                    ui-font-family: root.ui-font-family;
+                                    active-step: root.online-connected ? 2 : ((root.online-connecting || root.online-auth-required || root.import-status-error) ? 1 : 0);
+                                    has-error: root.import-status-error && !root.online-connected;
+                                    step-0: root.is-persian ? "لینک" : "Link";
+                                    step-1: root.is-persian ? "بررسی استریم" : "Probe stream";
+                                    step-2: root.is-persian ? "آماده پخش" : "Ready";
+                                }
 
                                 Rectangle {
                                     height: 40px;

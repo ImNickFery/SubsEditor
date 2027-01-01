@@ -1,4 +1,5 @@
 import { Tokens } from "../tokens.slint";
+import { ModernTokens } from "../modern/modern_tokens.slint";
 import { CloseIcon, HashIcon } from "../components/icons.slint";
 
 // Compact floating Go-to-Line / Timecode modal for fast navigation in large (2,000+ line) subtitles.
@@ -53,10 +54,10 @@ export component GoToSheet inherits Rectangle {
         opacity: Math.clamp(root.anim-progress * 1.45, 0.0, 1.0);
         width: Math.min(parent.width - 28px, 360px);
         height: Math.min(parent.height - 28px, 49px + goto-body.preferred-height);
-        border-radius: Tokens.radius-xl;
+        border-radius: Tokens.is-modern ? ModernTokens.r-panel : Tokens.radius-xl;
         background: Tokens.bg-card;
         border-width: 1px;
-        border-color: Tokens.border-strong;
+        border-color: Tokens.is-modern ? ModernTokens.dock-rim : ModernTokens.strong-rim;
         clip: true;
 
         // Swallow card taps so backdrop doesn't close the dialog

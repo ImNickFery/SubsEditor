@@ -40,10 +40,10 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use sub_app_core::{
-    AppController, AppSettings, BulkStylePattern, BulkStyleSpec, CueStyleEnvelope, CueVisualStyle,
-    LATIN_FONTS, MAX_RECENT_PROJECTS, PERSIAN_FONTS, PlaybackQuality, RecentProject, ReleaseInfo,
-    SearchQuery,
-    StyleFlag, TextDirection, ThemeMode, UiScalePreset, apply_bulk_style, clear_all_cue_styles, clear_cue_inline_styles,
+    AccentColor, AppController, AppSettings, BulkStylePattern, BulkStyleSpec, CueStyleEnvelope,
+    CueVisualStyle, LATIN_FONTS, MAX_RECENT_PROJECTS, PERSIAN_FONTS, PlaybackQuality,
+    RecentProject, ReleaseInfo, SearchQuery, StyleFlag, TextDirection, ThemeMode, UiScalePreset,
+    UiStyle, apply_bulk_style, clear_all_cue_styles, clear_cue_inline_styles,
     compute_cue_telemetry, compute_rich_video_overlay_at, count_broken_tag_cues,
     count_bulk_matches, count_cues_using_style, cue_prefers_ass, delete_ass_style,
     ensure_default_ass_style, extract_inheritable_ref_style, find_first_untranslated_cue,
@@ -2207,10 +2207,12 @@ fn request_browse_scroll_to_active(ui: &AppWindow, state: &mut UiState) {
     use slint::Model;
     let cues_model = ui.get_cues();
     let active_id = state.active_cue_id as i32;
+    let is_modern = state.settings.ui_style == UiStyle::Modern;
     let mut found_row = -1i32;
-    let mut y_px = 0.0f32;
-    let mut desktop_y_px = 0.0f32;
+    let mut y_px = if is_modern { 4.0f32 } else { 0.0f32 };
+    let mut desktop_y_px = if is_modern { 8.0f32 } else { 0.0f32 };
     let scale = state.settings.ui_scale.factor();
+    let row_gap = if is_modern { 6.0f32 } else { 0.0f32 };
     for row_idx in 0..cues_model.row_count() {
         let Some(row) = cues_model.row_data(row_idx) else {
             continue;
@@ -2219,11 +2221,23 @@ fn request_browse_scroll_to_active(ui: &AppWindow, state: &mut UiState) {
             found_row = row_idx as i32;
             break;
         }
-        let base_h = if row.ref_text.is_empty() { 64.0 } else { 82.0 };
-        let desk_base_h = if row.ref_text.is_empty() { 60.0 } else { 78.0 };
+        let base_h = if is_modern {
+            if row.ref_text.is_empty() { 66.0 } else { 86.0 }
+        } else if row.ref_text.is_empty() {
+            64.0
+        } else {
+            82.0
+        };
+        let desk_base_h = if is_modern {
+            if row.ref_text.is_empty() { 62.0 } else { 80.0 }
+        } else if row.ref_text.is_empty() {
+            60.0
+        } else {
+            78.0
+        };
         let extra_h = if row.line_count > 1 { 22.0 } else { 0.0 };
-        y_px += (base_h + extra_h) * scale;
-        desktop_y_px += (desk_base_h + extra_h) * scale;
+        y_px += (base_h + extra_h) * scale + row_gap;
+        desktop_y_px += (desk_base_h + extra_h) * scale + row_gap;
     }
     if found_row >= 0 {
         state.browse_scroll_seq = state.browse_scroll_seq.wrapping_add(1);
@@ -2997,6 +3011,8 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
     ui.set_follow_timeline(state.settings.follow_timeline);
     ui.set_editor_auto_correct(state.settings.editor_auto_correct);
     ui.set_playback_quality(state.settings.playback_quality.to_int());
+    ui.set_ui_style(state.settings.ui_style.to_int());
+    ui.set_accent_preset(state.settings.accent_color.to_int());
     ui.set_theme_mode(state.settings.theme_mode.to_int());
     ui.set_ui_scale_preset(state.settings.ui_scale.to_int());
     ui.set_nav_bar_top(state.settings.nav_bar_top);
@@ -3004,6 +3020,9 @@ fn sync_to_window(ui: &AppWindow, state: &UiState) {
     ui.set_swap_bar_sides(state.settings.swap_bar_sides);
     ui.set_ref_below_editor(state.settings.ref_below_editor);
     let tokens = ui.global::<Tokens>();
+    tokens.set_is_modern(state.settings.ui_style == UiStyle::Modern);
+    tokens.set_theme_mode(state.settings.theme_mode.to_int());
+    tokens.set_accent_preset(state.settings.accent_color.to_int());
     tokens.set_is_light(state.settings.theme_mode == ThemeMode::SoftLight);
     tokens.set_ui_scale(state.settings.ui_scale.factor());
     STILL_FRAME_WIDTH.store(
@@ -9155,29 +9174,87 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             }
         });
     }
-    // Appearance & Layout Customization callbacks (Theme, UI Scale & Element Rearrangement)
+    // Appearance & Layout Customization callbacks (Dual UI Style, Accent, Theme, UI Scale & Element Rearrangement)
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_set_ui_style(move |style_idx| {
+            let mut s = st.borrow_mut();
+            let style = UiStyle::from_int(style_idx);
+            s.settings.ui_style = style;
+            // Classic style exposes Dark & SoftLight; gracefully coerce Dim -> Dark on switch back
+            if style == UiStyle::Classic && s.settings.theme_mode == ThemeMode::Dim {
+                s.settings.theme_mode = ThemeMode::Dark;
+            }
+            save_settings(&s.settings);
+            let is_fa = s.settings.ui_persian;
+            let in_editor = s.in_editor;
+            if let Some(u) = uw.upgrade() {
+                sync_to_window(&u, &s);
+                if in_editor {
+                    request_browse_scroll_to_active(&u, &mut s);
+                }
+                show_toast(
+                    &u,
+                    if style == UiStyle::Modern {
+                        if is_fa { "رابط کاربری مدرن فعال شد" } else { "Modern UI style enabled" }
+                    } else if is_fa {
+                        "رابط کاربری کلاسیک (پیش‌فرض) فعال شد"
+                    } else {
+                        "Classic UI (Default) enabled"
+                    },
+                    TOAST_OK,
+                );
+            }
+        });
+    }
+    {
+        let st = Rc::clone(&state);
+        let uw = ui_weak.clone();
+        ui.on_set_accent_preset(move |accent_idx| {
+            let mut s = st.borrow_mut();
+            let accent = AccentColor::from_int(accent_idx);
+            s.settings.accent_color = accent;
+            save_settings(&s.settings);
+            let is_fa = s.settings.ui_persian;
+            if let Some(u) = uw.upgrade() {
+                sync_to_window(&u, &s);
+                let msg = match accent {
+                    AccentColor::Emerald => if is_fa { "رنگ تأکید: زمردی" } else { "Accent color: Emerald" },
+                    AccentColor::Indigo => if is_fa { "رنگ تأکید: نیلی" } else { "Accent color: Indigo" },
+                    AccentColor::Cyan => if is_fa { "رنگ تأکید: آبی یخی" } else { "Accent color: Cyan" },
+                    AccentColor::Amber => if is_fa { "رنگ تأکید: کهربایی" } else { "Accent color: Amber" },
+                };
+                show_toast(&u, msg, TOAST_OK);
+            }
+        });
+    }
     {
         let st = Rc::clone(&state);
         let uw = ui_weak.clone();
         ui.on_set_theme_mode(move |mode_idx| {
             let mut s = st.borrow_mut();
-            let mode = ThemeMode::from_int(mode_idx);
+            let mut mode = ThemeMode::from_int(mode_idx);
+            if mode == ThemeMode::Dim && s.settings.ui_style != UiStyle::Modern {
+                mode = ThemeMode::Dark;
+            }
             s.settings.theme_mode = mode;
             save_settings(&s.settings);
             let is_fa = s.settings.ui_persian;
             if let Some(u) = uw.upgrade() {
                 sync_to_window(&u, &s);
-                show_toast(
-                    &u,
-                    if mode == ThemeMode::SoftLight {
+                let msg = match mode {
+                    ThemeMode::SoftLight => {
                         if is_fa { "تم روشن ملایم فعال شد" } else { "Soft Light theme enabled" }
-                    } else if is_fa {
-                        "تم تیره پیش‌فرض فعال شد"
-                    } else {
-                        "Dark theme enabled"
-                    },
-                    TOAST_OK,
-                );
+                    }
+                    ThemeMode::Dim => {
+                        if is_fa { "تم ذغالی نرم فعال شد" } else { "Dim Charcoal theme enabled" }
+                    }
+                    ThemeMode::Dark => {
+                        if is_fa { "تم تیره پیش‌فرض فعال شد" } else { "Dark theme enabled" }
+                    }
+                };
+                show_toast(&u, msg, TOAST_OK);
             }
         });
     }
@@ -9271,6 +9348,8 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         let uw = ui_weak.clone();
         ui.on_reset_ui_customization(move || {
             let mut s = st.borrow_mut();
+            s.settings.ui_style = UiStyle::Classic;
+            s.settings.accent_color = AccentColor::Emerald;
             s.settings.theme_mode = ThemeMode::Dark;
             s.settings.ui_scale = UiScalePreset::Normal;
             s.settings.nav_bar_top = false;

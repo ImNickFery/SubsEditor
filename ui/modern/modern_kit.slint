@@ -1,0 +1,166 @@
+import { Tokens } from "../tokens.slint";
+import { ModernTokens } from "modern_tokens.slint";
+
+// Soft tinted icon frame (12-14% accent or quiet neutral fill) matching Modern Studio craft.
+export component ModernIconBadge inherits Rectangle {
+    in property <length> badge-size: 38px;
+    in property <bool> accented: false;
+    in property <bool> danger: false;
+    in property <bool> warning: false;
+    in property <color> custom-bg: transparent;
+    in property <bool> use-custom-bg: false;
+
+    width: root.badge-size;
+    height: root.badge-size;
+    border-radius: ModernTokens.r-badge;
+    background: root.use-custom-bg
+        ? root.custom-bg
+        : (root.danger ? Tokens.qc-err-bg
+            : (root.warning ? Tokens.warn-tint-bg
+                : (root.accented ? Tokens.accent-soft : ModernTokens.quiet-fill)));
+    animate background { duration: 200ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
+    clip: true;
+
+    @children
+}
+
+// Circular tactile top-bar utility button (40px pill with subtle hairline).
+export component ModernRoundTool inherits Rectangle {
+    in property <bool> enabled: true;
+    in property <bool> active: false;
+    in property <length> btn-size: 38px;
+    callback clicked();
+
+    width: root.btn-size;
+    height: root.btn-size;
+    border-radius: root.btn-size / 2;
+    background: root.active
+        ? Tokens.accent-soft
+        : (ta.pressed ? ModernTokens.surface-pressed : ModernTokens.surface);
+    border-width: 1px;
+    border-color: root.active ? Tokens.accent-border : Tokens.border-hairline;
+    opacity: root.enabled ? 1.0 : 0.42;
+    animate background, border-color { duration: 150ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
+    clip: true;
+
+    @children
+
+    ta := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Centered 38x4px top drag handle shown on bottom-docked Modern mobile sheets.
+export component ModernDragHandle inherits Rectangle {
+    height: 18px;
+    background: transparent;
+    Rectangle {
+        width: 38px;
+        height: 4px;
+        x: (parent.width - self.width) / 2;
+        y: 8px;
+        border-radius: 2px;
+        background: ModernTokens.handle-color;
+    }
+}
+
+// 3-node visual operation step track (e.g. Link -> Probe -> Ready, or Input -> FFmpeg -> Saved).
+// Automatically mirrors right-to-left in Persian so reading flow stays 100% natural.
+export component ModernStepTrack inherits Rectangle {
+    in property <bool> is-persian: false;
+    in property <string> ui-font-family: "";
+    in property <int> active-step: 0; // 0, 1, or 2
+    in property <bool> has-error: false;
+    in property <string> step-0: "";
+    in property <string> step-1: "";
+    in property <string> step-2: "";
+
+    height: track-col.preferred-height;
+    border-radius: ModernTokens.r-inner;
+    background: ModernTokens.quiet-fill;
+    border-width: 1px;
+    border-color: Tokens.border-hairline;
+    clip: true;
+
+    track-col := VerticalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        padding-top: 9px;
+        padding-bottom: 9px;
+        spacing: 6px;
+
+        // Connected 3-dot bar (zero custom properties on HorizontalLayout for strict Slint compatibility)
+        HorizontalLayout {
+            spacing: 0px;
+            height: 14px;
+
+            // Slot 0 dot (LTR=0, RTL=2)
+            Rectangle {
+                property <int> idx: root.is-persian ? 2 : 0;
+                width: 12px; height: 12px; y: 1px; border-radius: 6px;
+                background: (root.has-error && self.idx == root.active-step)
+                    ? Tokens.qc-err
+                    : (self.idx <= root.active-step ? Tokens.accent : Tokens.border-strong);
+                animate background { duration: 220ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
+                if (root.is-persian ? 2 : 0) == root.active-step: Rectangle {
+                    width: 4px; height: 4px; x: 4px; y: 4px; border-radius: 2px; background: Tokens.on-accent;
+                }
+            }
+            // Bridge 0-1 (LTR=0, RTL=1)
+            Rectangle {
+                horizontal-stretch: 1; height: 2px; y: 6px;
+                background: (root.is-persian ? 1 : 0) < root.active-step ? Tokens.accent : Tokens.border-hairline;
+                animate background { duration: 240ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
+            }
+            // Slot 1 dot (always center step 1)
+            Rectangle {
+                width: 12px; height: 12px; y: 1px; border-radius: 6px;
+                background: (root.has-error && 1 == root.active-step)
+                    ? Tokens.qc-err
+                    : (1 <= root.active-step ? Tokens.accent : Tokens.border-strong);
+                animate background { duration: 220ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
+                if 1 == root.active-step: Rectangle {
+                    width: 4px; height: 4px; x: 4px; y: 4px; border-radius: 2px; background: Tokens.on-accent;
+                }
+            }
+            // Bridge 1-2 (LTR=1, RTL=0)
+            Rectangle {
+                horizontal-stretch: 1; height: 2px; y: 6px;
+                background: (root.is-persian ? 0 : 1) < root.active-step ? Tokens.accent : Tokens.border-hairline;
+                animate background { duration: 240ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
+            }
+            // Slot 2 dot (LTR=2, RTL=0)
+            Rectangle {
+                property <int> idx: root.is-persian ? 0 : 2;
+                width: 12px; height: 12px; y: 1px; border-radius: 6px;
+                background: (root.has-error && self.idx == root.active-step)
+                    ? Tokens.qc-err
+                    : (self.idx <= root.active-step ? Tokens.accent : Tokens.border-strong);
+                animate background { duration: 220ms; easing: cubic-bezier(0.32, 0.72, 0.0, 1.0); }
+                if (root.is-persian ? 0 : 2) == root.active-step: Rectangle {
+                    width: 4px; height: 4px; x: 4px; y: 4px; border-radius: 2px; background: Tokens.on-accent;
+                }
+            }
+        }
+
+        // Step captions
+        HorizontalLayout {
+            spacing: 6px;
+            for slot in [0, 1, 2]: Text {
+                property <int> idx: root.is-persian ? (2 - slot) : slot;
+                horizontal-stretch: 1;
+                min-width: 0px;
+                text: self.idx == 0 ? root.step-0 : (self.idx == 1 ? root.step-1 : root.step-2);
+                font-family: root.ui-font-family;
+                font-size: 9.5px;
+                font-weight: self.idx == root.active-step ? 600 : 400;
+                color: (root.has-error && self.idx == root.active-step)
+                    ? Tokens.qc-err-text
+                    : (self.idx <= root.active-step ? Tokens.accent-text : Tokens.text-muted);
+                horizontal-alignment: slot == 0 ? left : (slot == 2 ? right : center);
+                overflow: elide;
+            }
+        }
+    }
+}
