@@ -548,9 +548,9 @@ export component SettingsSheet inherits Rectangle {
                                             Rectangle { x: 0; y: 0; width: 100%; height: 11px; background: #1c1c1e; }
                                             Rectangle { x: 6px; y: 3.5px; width: 18px; height: 4px; border-radius: 1px; background: #4cc38a; }
                                             Rectangle { x: 6px; y: 16px; width: 44%; height: 18px; border-radius: 3px; background: #262629; border-width: 1px; border-color: #ededed18; }
-                                            Rectangle { x: 54%; y: 16px; width: 40%; height: 18px; border-radius: 3px; background: #262629; border-width: 1px; border-color: #ededed18; }
+                                            Rectangle { x: parent.width * 0.54; y: 16px; width: 40%; height: 18px; border-radius: 3px; background: #262629; border-width: 1px; border-color: #ededed18; }
                                             Rectangle { x: 0; y: 40px; width: 100%; height: 14px; background: #1c1c1e; border-width: 1px; border-color: #ededed12; }
-                                            Rectangle { x: 35%; y: 44px; width: 30%; height: 6px; border-radius: 2px; background: #36363c; }
+                                            Rectangle { x: parent.width * 0.35; y: 44px; width: 30%; height: 6px; border-radius: 2px; background: #36363c; }
                                         }
                                         HorizontalLayout {
                                             spacing: 6px;
@@ -621,7 +621,7 @@ export component SettingsSheet inherits Rectangle {
                                             clip: true;
                                             Rectangle { x: 6px; y: 6px; width: 44%; height: 22px; border-radius: 6px; background: #161926; border-width: 1px; border-color: #3fe0a055; }
                                             Rectangle { x: 10px; y: 11px; width: 8px; height: 8px; border-radius: 4px; background: #3fe0a0; }
-                                            Rectangle { x: 54%; y: 6px; width: 40%; height: 22px; border-radius: 6px; background: #161926; border-width: 1px; border-color: #ffffff1f; }
+                                            Rectangle { x: parent.width * 0.54; y: 6px; width: 40%; height: 22px; border-radius: 6px; background: #161926; border-width: 1px; border-color: #ffffff1f; }
                                             // Floating capsule dock
                                             Rectangle {
                                                 x: 10px; y: 34px; width: parent.width - 20px; height: 14px;
